@@ -244,7 +244,8 @@ paths:
 
         - Needs a fresh verification (`403 reauth_required`) and a verified email address
           (`403 verification_required`).
-        - The seller profile must have been submitted (`409 seller_profile_required`).
+        - The seller profile must have been submitted (`409 seller_profile_required`)
+          and must not be suspended (`403 forbidden`).
         - Only one request can wait at a time (`409 payout_change_pending`).
         - An IBAN whose check digits are wrong fails validation on `iban`.
 
@@ -381,6 +382,8 @@ paths:
         - Choosing `no_reserve` clears a stored reserve.
         - A listing can be changed while it is `draft` or `changes_requested`
           (`409 listing_not_editable` otherwise).
+        - A listing in `changes_requested` still holds its vehicle: giving it the chassis
+          number of another active listing answers `409 duplicate_vehicle`.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -411,8 +414,8 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: |
-            `version_conflict`, carrying the current listing, or `listing_not_editable` as
-            a plain problem.
+            `version_conflict`, carrying the current listing, or `listing_not_editable` or
+            `duplicate_vehicle` as a plain problem.
           content:
             application/problem+json:
               schema:
@@ -822,8 +825,12 @@ paths:
 
         - `422 listing_incomplete` when anything required is missing or inconsistent: a
           section, a required photograph, the ownership document, the owner's authority for
-          an agent, a reserve below the proposed opening bid, or an upload that is still
-          being processed. `errors` has one entry for each thing to correct, its `field`
+          an agent, a disclosure for a declared accident or lien, a reserve below the
+          proposed opening bid, or an upload that is still being processed. A text the lot
+          page publishes (the ownership notes, the service history, the description, the
+          known faults, the viewing notes) must not contain a telephone number, an email
+          address or a web address: such a field is reported with the code
+          `contact_details`. `errors` has one entry for each thing to correct, its `field`
           starting with the section, and `completeness` gives the same picture by section.
         - `409 duplicate_vehicle` when the chassis number already has an active listing,
           under any account. A vehicle can be listed once at a time.
@@ -831,7 +838,7 @@ paths:
         - `409 version_conflict` when the listing changed after the client read it, and
           `409 listing_not_editable` when it is not a draft.
         - `403 verification_required` until the email address and the mobile number are
-          both verified.
+          both verified, and `403 forbidden` while the seller profile is suspended.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -1830,6 +1837,14 @@ components:
         `accident_history` and `lien_status` declarations; the `pickup_city`; a
         `reserve_choice`, with a `reserve` when the choice is `reserve`; and a processed
         photograph in every required photo slot of `GET /v1/meta`.
+
+        Beyond those, a section also asks for: the chassis number, and the registration
+        number of a registered vehicle (`identification`); the ownership document, and
+        the owner's authority when an agent is selling (`authority`, as
+        `ownership_document` and `authority_document`); a disclosure of the kind for a
+        declared accident or lien (`history`, as `disclosures.accident` and
+        `disclosures.lien`); the private pickup address (`collection`); and public texts
+        free of contact details, each named by its own property.
       required: [complete, sections]
       additionalProperties: false
       properties:
