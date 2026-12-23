@@ -284,8 +284,8 @@ type ResolveInput struct {
 	// resolved. The resolver runs either way and is told which.
 	Dismiss bool
 	// PaymentDueAt is the buyer's new payment deadline. Only the default_review
-	// outcome "extend_deadline" takes it; the resolver of that type reads it and
-	// refuses the outcome without it.
+	// outcome "extend_deadline" takes it; the resolver of that type refuses the
+	// outcome without it. Resolve passes it on and does nothing else with it.
 	PaymentDueAt *time.Time
 }
 

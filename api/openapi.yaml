@@ -471,7 +471,10 @@ paths:
         - `409 approval_expired`: `expires_at` has passed. The request is now `expired`
           and a new one is needed.
         - `409 approval_not_executable`: the action is no longer possible, for example
-          the auction has closed in the meantime. The request stays pending. Reject it.
+          the auction has closed in the meantime, or this deployment has nothing that
+          could carry the action out. The request stays pending. Reject it.
+
+        The person who made the request is told of the decision by email.
 
         Permission: the approve permission of the request's action,
         `auctions.approve_live_cancellation` or `payout_destinations.approve_change`,
@@ -534,7 +537,8 @@ paths:
       description: |
         Closes the request without carrying out its action. A rejected cancellation leaves
         the auction running. A rejected payout destination becomes `rejected`, and the
-        seller's current destination stays in use.
+        seller's current destination stays in use. The person who made the request is told
+        of the decision by email.
 
         - `409 same_person_approval`: the person who made the request cannot decide it.
           They withdraw it instead, with `withdrawAdminApproval`.
@@ -1062,6 +1066,10 @@ paths:
         entries are being written. Send `next_before` of one page as `before` to get the
         next, older page.
 
+        Reading the log is itself recorded, as `audit_log.viewed` with the filters used.
+        There is no operation that changes or removes an entry, and the database refuses
+        both to every role.
+
         Permission: `audit_log.view`.
       operationId: listAdminAuditLog
       parameters:
@@ -1554,11 +1562,19 @@ paths:
         settlement, or the person who sent the report or support request.
 
         The text is itself the record, so this is the one staff request without a separate
-        `reason`. A resolved or dismissed case still accepts notes and messages: a
-        follow-up is part of the record.
+        `reason`: the audit entry carries the text. A resolved or dismissed case still
+        accepts notes and messages: a follow-up is part of the record.
 
-        `422 message_not_allowed`: a `suspicious_bidding` case has no parties to write
-        to. The accounts under review are never told about it through the case.
+        How a message reaches the people involved depends on the case. The buyer and the
+        seller of a settlement read it on the settlement's page. The person who sent a
+        report or a support request has no such page, so the message is sent to them by
+        email, to the address the report or the request came from.
+
+        `422 message_not_allowed`: the case has nobody a message could reach. A
+        `suspicious_bidding` case has no parties to write to: the accounts under review
+        are never told about it through the case. A `report` or `support_request` case
+        cannot be written to while this deployment has no email sender, or when it was
+        opened without an address. `detail` says which. Add a note instead.
 
         Permission: the permission of the case's type (see `listAdminCases`).
       operationId: addAdminCaseEvent
@@ -1645,13 +1661,19 @@ paths:
 
         Problems:
 
+        - `400 validation_failed`: `resolution_code` is missing, or was sent together
+          with `dismiss`; `payment_due_at` is missing with `extend_deadline`, was sent
+          with another code, or is not in the future.
         - `409 case_closed`: the case is already resolved or dismissed.
         - `422 resolution_not_applicable`: the code is not an outcome of this case's type.
         - `422 resolution_blocked`: the outcome cannot take effect, for example a refund
           after the seller's proceeds have been released, or `manual_reconcile` while the
-          provider still disagrees. `detail` says what stands in the way.
+          provider still disagrees. It is also the answer when this deployment has
+          nothing that could carry out the outcomes of the case's type. `detail` says
+          what stands in the way, and nothing has changed.
 
         Permission: the permission of the case's type (see `listAdminCases`).
+        `suspend_accounts` needs `users.suspend` as well: `403 forbidden` without it.
       operationId: resolveAdminCase
       requestBody:
         content:
@@ -2425,8 +2447,9 @@ paths:
         null when the session's roles do not grant the permission named for it, so a
         console shows exactly the queues its user can work.
 
-        The health signals are shown to every member of staff. Any of them staying above
-        zero means something needs attention that no queue will surface.
+        The health signals are shown to every member of staff. They are counted from the
+        database when the request arrives, so they describe this moment. Any of them
+        staying above zero means something needs attention that no queue will surface.
 
         Permission: any staff role.
       operationId: getAdminOverview
@@ -2696,16 +2719,26 @@ paths:
 
         | Type | Matches |
         |---|---|
-        | `user` | Email address, display name, legal name and phone number |
-        | `listing` | Make, model and trim |
-        | `auction` | Lot number (`24`, `024` or `Lot 24`), make, model and trim |
-        | `settlement` | Lot number, and invoice or statement number |
-        | `case` | Case number and title |
+        | `user` | The whole email address, the whole phone number, or part of the display name or the legal name |
+        | `listing` | Lot number, the whole chassis number or its last six characters, or part of the make, model and trim |
+        | `auction` | Lot number (`24`, `024` or `Lot 24`), or part of the make, model and trim |
+        | `settlement` | Lot number, or the whole invoice or statement number |
+        | `case` | Case number, or part of the title |
+
+        An email address, a phone number and a chassis number are matched whole and never
+        in part, so the search cannot be used to collect them. A chassis number is
+        compared through its keyed index: the number itself is not read.
 
         Results are grouped by type in the order of the table and are newest first within
-        a type. A result names the record and nothing more. Open the record through its
-        own endpoint, which applies that record's permission. Users are included only
-        when the session also holds `users.view`.
+        a type. A result names the record and nothing more: it never carries a chassis or
+        registration number, a phone number, a legal name or a reserve, whatever `q`
+        matched on. Open the record through its own endpoint, which applies that record's
+        permission. Users are included only when the session also holds `users.view`,
+        and cases only of the types the session may work (see `listAdminCases`).
+
+        Every search is recorded in the audit log with the kind of query (an email
+        address, a phone number, a number, an identifier or words) and never with `q`
+        itself.
 
         Permission: `records.view`.
       operationId: searchAdminRecords
@@ -9855,6 +9888,13 @@ paths:
         linked to the account and, as for any POST, the `X-CSRF-Token` header is required.
         The form is rate limited per client address. `201` means the message was stored for
         the support team, not that anyone has read it.
+
+        A case is opened for the message, and an acknowledgement with its case number is
+        sent to the address given. `acknowledgement` in the receipt says what happened to
+        that email: with `unavailable` this deployment has no email sender and nothing was
+        sent, so show the case number and do not promise an email.
+
+        `400 validation_failed` names each field that is missing, too short or too long.
       operationId: createSupportRequest
       requestBody:
         content:
@@ -9867,7 +9907,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SubmissionReceipt'
+                $ref: '#/components/schemas/SupportRequestReceipt'
           description: The message was stored.
         "400":
           $ref: '#/components/responses/BadRequest'
@@ -13207,8 +13247,16 @@ components:
       type: object
     AdminHealthSignals:
       additionalProperties: false
-      description: Signs that the platform is not keeping up with itself. All three are zero when it is.
+      description: Signs that the platform is not keeping up with itself. All of them are zero when it is.
       properties:
+        expiring_approvals:
+          description: Pending two-person requests that expire within the next two hours.
+          minimum: 0
+          type: integer
+        failed_emails:
+          description: Emails of the last 24 hours whose delivery failed, which includes a deployment without an email sender.
+          minimum: 0
+          type: integer
         failed_jobs:
           description: |
             Background jobs whose last attempt failed: those waiting to be retried and
@@ -13222,14 +13270,29 @@ components:
             means the closing worker is not running.
           minimum: 0
           type: integer
+        stalled_jobs:
+          description: |
+            Background jobs nothing is working through: due for more than five minutes
+            without a worker taking them, or running for more than five minutes. A
+            number that stays above zero means no worker is running, or none knows how
+            to do the job.
+          minimum: 0
+          type: integer
         unreconciled_payments:
-          description: Payment orders listed by `listAdminPaymentDiscrepancies`.
+          description: |
+            Payments on which the provider and the platform disagree: those with a
+            provider event of the last seven days that was recorded as a mismatch or as
+            naming no order of ours, and that no later event has been applied to.
+            `listAdminPaymentDiscrepancies` lists the orders concerned.
           minimum: 0
           type: integer
       required:
         - overdue_auctions
         - failed_jobs
+        - stalled_jobs
         - unreconciled_payments
+        - failed_emails
+        - expiring_approvals
       type: object
     AdminInspection:
       additionalProperties: false
@@ -14529,8 +14592,11 @@ components:
       example:
         generated_at: "2026-12-23T11:00:00Z"
         health:
+          expiring_approvals: 0
+          failed_emails: 0
           failed_jobs: 0
           overdue_auctions: 0
+          stalled_jobs: 0
           unreconciled_payments: 0
         queues:
           auctions_awaiting_approval: null
@@ -14538,6 +14604,7 @@ components:
           default_reviews: null
           disputes: null
           listing_reviews: null
+          media_redaction_reviews: null
           payout_destinations: null
           pending_approvals: null
           questions_to_moderate: 3
@@ -15080,6 +15147,13 @@ components:
           minimum: 0
           nullable: true
           type: integer
+        media_redaction_reviews:
+          description: |
+            Processed photographs of submitted listings whose redaction review is
+            `not_reviewed` or `required`. Needs `media.review`.
+          minimum: 0
+          nullable: true
+          type: integer
         payout_destinations:
           description: |
             Payout destinations that are `pending_approval` and for which nobody has
@@ -15128,6 +15202,7 @@ components:
         - seller_reviews
         - bidder_reviews
         - listing_reviews
+        - media_redaction_reviews
         - auctions_awaiting_approval
         - questions_to_moderate
         - reports
@@ -15264,6 +15339,7 @@ components:
         case_number: null
         detail: Seller Sana Javed, Lahore
         id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        link_path: /admin/auctions/0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
         lot_number: 24
         status: live
         title: 2022 Honda Civic RS
@@ -15280,6 +15356,14 @@ components:
           type: string
         id:
           format: uuid
+          type: string
+        link_path:
+          description: |
+            The page of the staff console that shows the record: `/admin/users/{id}`,
+            `/admin/reviews/listings/{id}`, `/admin/auctions/{id}`,
+            `/admin/settlements/{id}` or `/admin/cases/{id}`. The page reads the record
+            through its own endpoint, which applies that record's permission.
+          pattern: ^/admin/[a-z/]+/[0-9a-f-]{36}$
           type: string
         lot_number:
           description: Set for an auction, and for a listing or settlement that has a lot.
@@ -15303,6 +15387,7 @@ components:
         - status
         - lot_number
         - case_number
+        - link_path
       type: object
     AdminSearchResultList:
       additionalProperties: false
@@ -25710,6 +25795,39 @@ components:
         - email
         - topic
         - message
+      type: object
+    SupportRequestReceipt:
+      additionalProperties: false
+      description: |
+        Acknowledges that a support request was stored and a case opened for it, and says
+        honestly what happened to the acknowledgement email.
+      example:
+        acknowledgement: queued
+        case_number: 1042
+        created_at: "2026-12-23T11:20:05Z"
+        id: 4f5e6d7c-8b9a-4a1b-9c2d-3e4f5a6b7c8d
+      properties:
+        acknowledgement:
+          allOf:
+            - $ref: '#/components/schemas/MessageDelivery'
+          description: |
+            What happened to the acknowledgement email. `unavailable` means that none was
+            sent and none will be.
+        case_number:
+          description: Reference to quote in later correspondence.
+          minimum: 1
+          type: integer
+        created_at:
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+      required:
+        - id
+        - case_number
+        - created_at
+        - acknowledgement
       type: object
     SupportTopic:
       enum:

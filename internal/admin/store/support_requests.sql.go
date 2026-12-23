@@ -7,9 +7,42 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const createSupportRequest = `-- name: CreateSupportRequest :one
+INSERT INTO support_requests (user_id, name, email, topic, message)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, created_at
+`
+
+type CreateSupportRequestParams struct {
+	UserID  *uuid.UUID
+	Name    string
+	Email   string
+	Topic   string
+	Message string
+}
+
+type CreateSupportRequestRow struct {
+	ID        uuid.UUID
+	CreatedAt time.Time
+}
+
+func (q *Queries) CreateSupportRequest(ctx context.Context, arg CreateSupportRequestParams) (CreateSupportRequestRow, error) {
+	row := q.db.QueryRow(ctx, createSupportRequest,
+		arg.UserID,
+		arg.Name,
+		arg.Email,
+		arg.Topic,
+		arg.Message,
+	)
+	var i CreateSupportRequestRow
+	err := row.Scan(&i.ID, &i.CreatedAt)
+	return i, err
+}
 
 const getSupportRequest = `-- name: GetSupportRequest :one
 SELECT id, user_id, name, email, topic, message, case_id, created_at
@@ -32,4 +65,18 @@ func (q *Queries) GetSupportRequest(ctx context.Context, id uuid.UUID) (SupportR
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const linkSupportRequestCase = `-- name: LinkSupportRequestCase :exec
+UPDATE support_requests SET case_id = $2 WHERE id = $1
+`
+
+type LinkSupportRequestCaseParams struct {
+	ID     uuid.UUID
+	CaseID *uuid.UUID
+}
+
+func (q *Queries) LinkSupportRequestCase(ctx context.Context, arg LinkSupportRequestCaseParams) error {
+	_, err := q.db.Exec(ctx, linkSupportRequestCase, arg.ID, arg.CaseID)
+	return err
 }

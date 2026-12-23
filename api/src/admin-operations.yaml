@@ -57,8 +57,9 @@ paths:
         null when the session's roles do not grant the permission named for it, so a
         console shows exactly the queues its user can work.
 
-        The health signals are shown to every member of staff. Any of them staying above
-        zero means something needs attention that no queue will surface.
+        The health signals are shown to every member of staff. They are counted from the
+        database when the request arrives, so they describe this moment. Any of them
+        staying above zero means something needs attention that no queue will surface.
 
         Permission: any staff role.
       security:
@@ -178,11 +179,19 @@ paths:
         settlement, or the person who sent the report or support request.
 
         The text is itself the record, so this is the one staff request without a separate
-        `reason`. A resolved or dismissed case still accepts notes and messages: a
-        follow-up is part of the record.
+        `reason`: the audit entry carries the text. A resolved or dismissed case still
+        accepts notes and messages: a follow-up is part of the record.
 
-        `422 message_not_allowed`: a `suspicious_bidding` case has no parties to write
-        to. The accounts under review are never told about it through the case.
+        How a message reaches the people involved depends on the case. The buyer and the
+        seller of a settlement read it on the settlement's page. The person who sent a
+        report or a support request has no such page, so the message is sent to them by
+        email, to the address the report or the request came from.
+
+        `422 message_not_allowed`: the case has nobody a message could reach. A
+        `suspicious_bidding` case has no parties to write to: the accounts under review
+        are never told about it through the case. A `report` or `support_request` case
+        cannot be written to while this deployment has no email sender, or when it was
+        opened without an address. `detail` says which. Add a note instead.
 
         Permission: the permission of the case's type (see `listAdminCases`).
       security:
@@ -339,13 +348,19 @@ paths:
 
         Problems:
 
+        - `400 validation_failed`: `resolution_code` is missing, or was sent together
+          with `dismiss`; `payment_due_at` is missing with `extend_deadline`, was sent
+          with another code, or is not in the future.
         - `409 case_closed`: the case is already resolved or dismissed.
         - `422 resolution_not_applicable`: the code is not an outcome of this case's type.
         - `422 resolution_blocked`: the outcome cannot take effect, for example a refund
           after the seller's proceeds have been released, or `manual_reconcile` while the
-          provider still disagrees. `detail` says what stands in the way.
+          provider still disagrees. It is also the answer when this deployment has
+          nothing that could carry out the outcomes of the case's type. `detail` says
+          what stands in the way, and nothing has changed.
 
         Permission: the permission of the case's type (see `listAdminCases`).
+        `suspend_accounts` needs `users.suspend` as well: `403 forbidden` without it.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -471,7 +486,10 @@ paths:
         - `409 approval_expired`: `expires_at` has passed. The request is now `expired`
           and a new one is needed.
         - `409 approval_not_executable`: the action is no longer possible, for example
-          the auction has closed in the meantime. The request stays pending. Reject it.
+          the auction has closed in the meantime, or this deployment has nothing that
+          could carry the action out. The request stays pending. Reject it.
+
+        The person who made the request is told of the decision by email.
 
         Permission: the approve permission of the request's action,
         `auctions.approve_live_cancellation` or `payout_destinations.approve_change`,
@@ -525,7 +543,8 @@ paths:
       description: |
         Closes the request without carrying out its action. A rejected cancellation leaves
         the auction running. A rejected payout destination becomes `rejected`, and the
-        seller's current destination stays in use.
+        seller's current destination stays in use. The person who made the request is told
+        of the decision by email.
 
         - `409 same_person_approval`: the person who made the request cannot decide it.
           They withdraw it instead, with `withdrawAdminApproval`.
@@ -948,16 +967,26 @@ paths:
 
         | Type | Matches |
         |---|---|
-        | `user` | Email address, display name, legal name and phone number |
-        | `listing` | Make, model and trim |
-        | `auction` | Lot number (`24`, `024` or `Lot 24`), make, model and trim |
-        | `settlement` | Lot number, and invoice or statement number |
-        | `case` | Case number and title |
+        | `user` | The whole email address, the whole phone number, or part of the display name or the legal name |
+        | `listing` | Lot number, the whole chassis number or its last six characters, or part of the make, model and trim |
+        | `auction` | Lot number (`24`, `024` or `Lot 24`), or part of the make, model and trim |
+        | `settlement` | Lot number, or the whole invoice or statement number |
+        | `case` | Case number, or part of the title |
+
+        An email address, a phone number and a chassis number are matched whole and never
+        in part, so the search cannot be used to collect them. A chassis number is
+        compared through its keyed index: the number itself is not read.
 
         Results are grouped by type in the order of the table and are newest first within
-        a type. A result names the record and nothing more. Open the record through its
-        own endpoint, which applies that record's permission. Users are included only
-        when the session also holds `users.view`.
+        a type. A result names the record and nothing more: it never carries a chassis or
+        registration number, a phone number, a legal name or a reserve, whatever `q`
+        matched on. Open the record through its own endpoint, which applies that record's
+        permission. Users are included only when the session also holds `users.view`,
+        and cases only of the types the session may work (see `listAdminCases`).
+
+        Every search is recorded in the audit log with the kind of query (an email
+        address, a phone number, a number, an identifier or words) and never with `q`
+        itself.
 
         Permission: `records.view`.
       security:
@@ -1007,6 +1036,10 @@ paths:
         The log is paged by entry id, not by page number, so pages stay exact while new
         entries are being written. Send `next_before` of one page as `before` to get the
         next, older page.
+
+        Reading the log is itself recorded, as `audit_log.viewed` with the filters used.
+        There is no operation that changes or removes an entry, and the database refuses
+        both to every role.
 
         Permission: `audit_log.view`.
       security:
@@ -1124,6 +1157,7 @@ components:
           seller_reviews: null
           bidder_reviews: null
           listing_reviews: null
+          media_redaction_reviews: null
           auctions_awaiting_approval: null
           questions_to_moderate: 3
           reports: 1
@@ -1137,7 +1171,10 @@ components:
         health:
           overdue_auctions: 0
           failed_jobs: 0
+          stalled_jobs: 0
           unreconciled_payments: 0
+          failed_emails: 0
+          expiring_approvals: 0
         generated_at: "2026-12-23T11:00:00Z"
     AdminQueueCounts:
       type: object
@@ -1148,6 +1185,7 @@ components:
         - seller_reviews
         - bidder_reviews
         - listing_reviews
+        - media_redaction_reviews
         - auctions_awaiting_approval
         - questions_to_moderate
         - reports
@@ -1175,6 +1213,13 @@ components:
           nullable: true
           minimum: 0
           description: Submitted listings awaiting review. Needs `listings.review`.
+        media_redaction_reviews:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: |
+            Processed photographs of submitted listings whose redaction review is
+            `not_reviewed` or `required`. Needs `media.review`.
         auctions_awaiting_approval:
           type: integer
           nullable: true
@@ -1231,8 +1276,8 @@ components:
             requested approval yet. Needs `payout_destinations.request_change`.
     AdminHealthSignals:
       type: object
-      description: Signs that the platform is not keeping up with itself. All three are zero when it is.
-      required: [overdue_auctions, failed_jobs, unreconciled_payments]
+      description: Signs that the platform is not keeping up with itself. All of them are zero when it is.
+      required: [overdue_auctions, failed_jobs, stalled_jobs, unreconciled_payments, failed_emails, expiring_approvals]
       additionalProperties: false
       properties:
         overdue_auctions:
@@ -1248,10 +1293,30 @@ components:
           description: |
             Background jobs whose last attempt failed: those waiting to be retried and
             those that have used up their attempts.
+        stalled_jobs:
+          type: integer
+          minimum: 0
+          description: |
+            Background jobs nothing is working through: due for more than five minutes
+            without a worker taking them, or running for more than five minutes. A
+            number that stays above zero means no worker is running, or none knows how
+            to do the job.
         unreconciled_payments:
           type: integer
           minimum: 0
-          description: Payment orders listed by `listAdminPaymentDiscrepancies`.
+          description: |
+            Payments on which the provider and the platform disagree: those with a
+            provider event of the last seven days that was recorded as a mismatch or as
+            naming no order of ours, and that no later event has been applied to.
+            `listAdminPaymentDiscrepancies` lists the orders concerned.
+        failed_emails:
+          type: integer
+          minimum: 0
+          description: Emails of the last 24 hours whose delivery failed, which includes a deployment without an email sender.
+        expiring_approvals:
+          type: integer
+          minimum: 0
+          description: Pending two-person requests that expire within the next two hours.
 
     # Cases
     AdminCaseType:
@@ -2654,7 +2719,7 @@ components:
     AdminSearchResult:
       type: object
       description: A record that matched a search. It names the record without revealing its private fields.
-      required: [type, id, title, detail, status, lot_number, case_number]
+      required: [type, id, title, detail, status, lot_number, case_number, link_path]
       additionalProperties: false
       properties:
         type: { $ref: '#/components/schemas/AdminSearchType' }
@@ -2676,6 +2741,14 @@ components:
           minimum: 1
           description: Set for an auction, and for a listing or settlement that has a lot.
         case_number: { type: integer, nullable: true, minimum: 1, description: Set for a case. }
+        link_path:
+          type: string
+          pattern: '^/admin/[a-z/]+/[0-9a-f-]{36}$'
+          description: |
+            The page of the staff console that shows the record: `/admin/users/{id}`,
+            `/admin/reviews/listings/{id}`, `/admin/auctions/{id}`,
+            `/admin/settlements/{id}` or `/admin/cases/{id}`. The page reads the record
+            through its own endpoint, which applies that record's permission.
       example:
         type: auction
         id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
@@ -2684,6 +2757,7 @@ components:
         status: live
         lot_number: 24
         case_number: null
+        link_path: /admin/auctions/0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
     AdminSearchResultList:
       type: object
       required: [items, page]
