@@ -98,6 +98,10 @@ func parse(vars map[string]string, envFromFile bool) Config {
 
 		RedisURL: l.text("REDIS_URL", ""),
 
+		PasswordHashMemoryKiB:   l.integer("PASSWORD_HASH_MEMORY_KIB", DefaultPasswordHashMemoryKiB),
+		PasswordHashIterations:  l.integer("PASSWORD_HASH_ITERATIONS", DefaultPasswordHashIterations),
+		PasswordHashParallelism: l.integer("PASSWORD_HASH_PARALLELISM", DefaultPasswordHashParallelism),
+
 		WebAuthnRPID:      l.text("WEBAUTHN_RP_ID", ""),
 		WebAuthnRPName:    l.text("WEBAUTHN_RP_NAME", ""),
 		WebAuthnRPOrigins: l.list("WEBAUTHN_RP_ORIGINS"),

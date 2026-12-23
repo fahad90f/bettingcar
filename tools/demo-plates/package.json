@@ -10,6 +10,7 @@
   "scripts": {
     "generate": "node src/cli.js generate",
     "validate": "node src/cli.js validate",
+    "overlay": "node src/cli.js overlay",
     "test": "node --test"
   },
   "dependencies": {

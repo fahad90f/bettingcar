@@ -232,7 +232,11 @@ func TestRequestsLargerThanTheCeilingAreRefused(t *testing.T) {
 		}
 		defer func() { _ = conn.Close() }()
 		_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-		_, err = fmt.Fprintf(conn, "POST /v1/uploads/anything HTTP/1.1\r\nHost: api\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", length)
+		// A visitor's CSRF pair, so that the request gets as far as the router.
+		pair := h.Deps.Auth.CSRF.NewCookie()
+		_, err = fmt.Fprintf(conn, "POST /v1/uploads/anything HTTP/1.1\r\nHost: api\r\nContent-Type: image/jpeg\r\n"+
+			"Cookie: %s=%s\r\nX-CSRF-Token: %s\r\nContent-Length: %d\r\n\r\n",
+			pair.Name, pair.Value, h.Deps.Auth.CSRF.Token(pair.Value), length)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -452,6 +456,9 @@ func productionConfig(t *testing.T, databaseURL string) config.Config {
 	cfg.PaymentsProvider, cfg.SandboxWebhookSecret = config.PaymentsNone, ""
 	cfg.Scanner, cfg.ClamAVAddr = config.ScannerClamAV, "clamav:3310"
 	cfg.WebAuthnRPID, cfg.WebAuthnRPOrigins = "alder.example", []string{"https://alder.example"}
+	// The cost of ForTest is refused in production.
+	cfg.PasswordHashMemoryKiB = config.DefaultPasswordHashMemoryKiB
+	cfg.PasswordHashIterations = config.DefaultPasswordHashIterations
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("the production configuration of this test is not valid: %v", err)
 	}

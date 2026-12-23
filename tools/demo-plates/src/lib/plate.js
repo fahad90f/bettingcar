@@ -2,19 +2,27 @@
 // honest when it is opened on its own.
 
 import { FONT_FAMILY, INK, LINE, PAPER, PLATE_HEIGHT, PLATE_WIDTH } from './style.js';
-import { circle, el, ellipse, group, rect, text } from './svg.js';
+import { circle, el, ellipse, group, rect, text, unescapeText } from './svg.js';
 
 export const NOTICE = 'Illustration \u2014 demo vehicle, not a photograph';
+export const DOCUMENT_NOTICE = 'Illustration \u2014 demo document, not a real registration book';
+
+/** The notice a plate of the given category shows: the registration book has its own wording. */
+export const noticeFor = (category) => (category === 'documents' ? DOCUMENT_NOTICE : NOTICE);
 
 const MARGIN_X = 64;
 const CAPTION_BASELINE = PLATE_HEIGHT - 42;
 const SOFT = 'soft-shadow';
+const NOTICE_ID = 'notice';
+
+/** The band along the foot of a plate that holds the caption and nothing else. */
+export const CAPTION_BAND = { top: PLATE_HEIGHT - 84, bottom: PLATE_HEIGHT - 22 };
 
 function caption(notice, label) {
   const base = { 'font-family': FONT_FAMILY, 'font-size': 23, fill: INK };
   return group(
     null,
-    text(MARGIN_X, CAPTION_BASELINE, notice, { ...base, 'font-weight': 500 }),
+    text(MARGIN_X, CAPTION_BASELINE, notice, { ...base, 'font-weight': 500, id: NOTICE_ID }),
     label &&
       text(PLATE_WIDTH - MARGIN_X, CAPTION_BASELINE, label, {
         ...base,
@@ -54,6 +62,13 @@ export function plate({ content, label, notice = NOTICE }) {
     content,
     caption(notice, label),
   );
+}
+
+/** The notice a plate carries, read back from its markup. */
+export function noticeOf(svg) {
+  const match = new RegExp(`<text [^>]*id="${NOTICE_ID}"[^>]*>([^<]*)</text>`).exec(svg);
+  if (!match) throw new Error('The plate has no illustration notice');
+  return unescapeText(match[1]);
 }
 
 /** Soft contact shadow on the ground under an object spanning x0..x1. */

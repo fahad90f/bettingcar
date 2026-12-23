@@ -157,7 +157,12 @@ func newApp(t *testing.T) *app {
 
 	done := func(w http.ResponseWriter, _ *http.Request) error { return httpx.OK(w) }
 	api.Handle("GET /whoami", whoami)
+	api.Handle("GET /session", func(w http.ResponseWriter, r *http.Request) error {
+		// What the session endpoint does for a visitor.
+		return httpx.JSON(w, http.StatusOK, map[string]any{"csrf_token": auth.CSRF.Issue(w, r)})
+	})
 	api.Handle("POST /public", done)
+	api.Handle("POST /v1/webhooks/payments/{provider}", done)
 	api.Handle("GET /user", done, RequireUser)
 	api.Handle("POST /user", done, RequireUser)
 	api.Handle("DELETE /user", done, RequireUser)
@@ -212,12 +217,48 @@ func (r response) code() string {
 // be empty.
 func (a *app) request(method, path, token, csrf string) response {
 	a.t.Helper()
+	var cookies []*http.Cookie
+	if token != "" {
+		cookies = append(cookies, &http.Cookie{Name: a.auth.Cookies.Name, Value: token})
+	}
+	return a.send(method, path, csrf, cookies...)
+}
+
+// visitor sends a request without a session, with the given alder_csrf cookie
+// value and CSRF token; either may be empty.
+func (a *app) visitor(method, path, cookie, csrf string) response {
+	a.t.Helper()
+	var cookies []*http.Cookie
+	if cookie != "" {
+		cookies = append(cookies, &http.Cookie{Name: a.auth.CSRF.CookieName, Value: cookie})
+	}
+	return a.send(method, path, csrf, cookies...)
+}
+
+// visitorPair asks the session route for a visitor's CSRF pair.
+func (a *app) visitorPair() (cookie, token string) {
+	a.t.Helper()
+	r := a.send(http.MethodGet, "/session", "")
+	token, _ = r.body["csrf_token"].(string)
+	for _, c := range (&http.Response{Header: r.header}).Cookies() {
+		if c.Name == a.auth.CSRF.CookieName {
+			cookie = c.Value
+		}
+	}
+	if cookie == "" || token == "" {
+		a.t.Fatalf("the session route issued no pair: cookie %q, token %q", cookie, token)
+	}
+	return cookie, token
+}
+
+func (a *app) send(method, path, csrf string, cookies ...*http.Cookie) response {
+	a.t.Helper()
 	req, err := http.NewRequest(method, a.server.URL+path, nil)
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	if token != "" {
-		req.AddCookie(&http.Cookie{Name: a.auth.Cookies.Name, Value: token})
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
 	}
 	if csrf != "" {
 		req.Header.Set(HeaderCSRFToken, csrf)

@@ -2,7 +2,7 @@
 // that the listing already publishes are legible; every personal detail and
 // every identifier is a solid redaction bar, as it would be after review.
 
-import { plate } from '../lib/plate.js';
+import { DOCUMENT_NOTICE, plate } from '../lib/plate.js';
 import { FONT_FAMILY, INK, PLATE_WIDTH } from '../lib/style.js';
 import { circle, el, group, line, rect, text } from '../lib/svg.js';
 
@@ -137,7 +137,7 @@ export function documentPlate({ vehicle }) {
     svg: plate({
       content,
       label: 'Registration book',
-      notice: 'Illustration \u2014 demo document, not a real registration book',
+      notice: DOCUMENT_NOTICE,
     }),
     anchors: {},
   };

@@ -63,7 +63,10 @@ components:
       type: apiKey
       in: header
       name: X-CSRF-Token
-      description: Required with the session cookie on POST, PUT, PATCH and DELETE.
+      description: |
+        Required on POST, PUT, PATCH and DELETE: the token of the session, or without a
+        session the visitor's token, both from `GET /v1/session`. Only the payment
+        provider's signed webhook is exempt.
   headers:
     NoStore:
       description: |

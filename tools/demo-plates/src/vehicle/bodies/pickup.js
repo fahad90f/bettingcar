@@ -4,6 +4,7 @@
 import { lerp, pt } from '../../lib/geom.js';
 import { INK, LINE, LINE_FINE, MATERIAL } from '../../lib/style.js';
 import {
+  DRIVER_SIDE,
   NOSE_X,
   archOpening,
   bonnetAt,
@@ -18,6 +19,7 @@ import {
   lowerBody,
   screenGeometry,
   screenSliver,
+  sideShown,
   sideStep,
   wheelHousings,
   wheels,
@@ -204,10 +206,12 @@ function panelLines(sk, s, g, paint, lamp) {
 
 function fittings(sk, s, g, paint) {
   const handleY = (x) => g.belt(x) - 102;
-  doorHandle(sk, s.bPillarX - 190, handleY(s.bPillarX - 190), paint);
+  doorHandle(sk, s.bPillarX - 190, handleY(s.bPillarX - 190), paint, {
+    lock: sideShown(sk) === DRIVER_SIDE,
+  });
   doorHandle(sk, g.rearDoorX - 180, handleY(g.rearDoorX - 180), paint);
   doorMirror(sk, g.screen.aBaseX + 40, s.beltF - 20, paint);
-  if (!sk.view.mirror) fuelDoor(sk, s.xr - 0.72 * s.Ra, g.bedTop - 300, paint);
+  fuelDoor(sk, s.xr - 0.72 * s.Ra, g.bedTop - 300, paint);
   sk.shape(
     [
       pt(g.bedEnd - 118, g.bedTop - 100, 14),

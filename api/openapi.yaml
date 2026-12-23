@@ -120,8 +120,18 @@ tags:
       development, `Secure`. `GET /v1/session` describes the session and carries the CSRF
       token that every POST, PUT, PATCH and DELETE must send in `X-CSRF-Token`. Whenever
       the authentication state changes (sign-up, sign-in, the second step, a fresh
-      verification, a password change, password recovery, sign-out) the server issues a
-      new cookie and the CSRF token changes with it: read `GET /v1/session` again.
+      verification, enrolling a second factor, a password change, password recovery,
+      sign-out) the server issues a new cookie and the CSRF token changes with it: read
+      `GET /v1/session` again.
+
+      **CSRF token.** A signed-in request sends the token of its session. A visitor has
+      a token too: `GET /v1/session` sets the HttpOnly cookie `alder_csrf`
+      (`__Host-alder_csrf` in production) and returns the token that belongs to it, and
+      every POST, PUT, PATCH and DELETE without a session must send that token, so
+      that signing in, signing up and the public forms cannot be driven from another
+      site. The one exception is the payment provider's webhook, which is signed
+      instead. The origin check (`cross_origin_forbidden`) applies to every request as
+      well.
 
       **Suspended and closed accounts.** Only an `active` account has a session. When
       staff suspend an account, or it is closed, its sessions end at once and every
@@ -134,9 +144,17 @@ tags:
       **Fresh verification.** Changes that could hand the account, or its money, to someone
       else need proof that the person at the keyboard is still the account holder: a
       password (`POST /v1/auth/reauth`) or a passkey (`/v1/auth/passkeys/reauth/...`) given
-      a few minutes ago at most. Signing in counts. `FreshAuth.fresh_until` says how long
-      the proof lasts. Operations that need it say so and answer `403 reauth_required`
-      without it.
+      ten minutes ago at most. Signing in counts. A passkey is sufficient on its own. A
+      password is sufficient only for an account without a confirmed authenticator app:
+      with one, the app's current code is required as well. `FreshAuth.fresh_until` says
+      how long the proof lasts. Operations that need it say so and answer
+      `403 reauth_required` without it.
+
+      **Second factors of staff accounts.** A staff account that already has a second
+      factor manages its factors (adding or removing a passkey or an authenticator app)
+      only in a session that has passed one: `403 mfa_required` otherwise. A staff
+      account that has none yet may enrol its first with a fresh verification, and
+      until it has, that is all its session is good for among the staff operations.
 
       **Refusals that concern the session.** Every operation that needs a session can
       answer with these, whatever else it documents:
@@ -144,7 +162,7 @@ tags:
       | Status | `code` | Meaning | What the client does |
       |---|---|---|---|
       | 401 | `unauthenticated` | No session, or it expired or was revoked. | Send the visitor to sign in. |
-      | 403 | `csrf_invalid` | The `X-CSRF-Token` header is missing or does not belong to this session. | Read `GET /v1/session` and repeat the request once. |
+      | 403 | `csrf_invalid` | The `X-CSRF-Token` header is missing, or does not belong to this session or, without a session, to the visitor's `alder_csrf` cookie. | Read `GET /v1/session` and repeat the request once. |
       | 403 | `cross_origin_forbidden` | A browser sent the state-changing request from another site. | Nothing: the request is not legitimate. |
       | 403 | `verification_required` | The action needs a verified email address, or a verified mobile number where the operation says so. `detail` names what is missing, and the problem's `missing` member lists it as `email`, `phone` or both. | Offer `/verify/email` or `/verify/contact`. |
       | 403 | `reauth_required` | The action needs a fresh verification. | Ask for the password or a passkey, then repeat the request. |
@@ -153,7 +171,8 @@ tags:
 
       A `401` on an attempt to authenticate carries its own code instead: `invalid_credentials`
       or `invalid_code`, and an attempt that would otherwise succeed on a suspended account
-      answers `403 account_suspended`. Clients decide by `code`, never by the status alone.
+      answers `403 account_suspended`, whose `reason` member carries what staff wrote for
+      the account holder. Clients decide by `code`, never by the status alone.
       Each refusal is a problem document like this one:
 
       ```json
@@ -1225,6 +1244,7 @@ paths:
         - `422 staff_account`: a staff account can never be approved to bid.
         - `422 identity_document_missing`: approval needs an identity document on file
           that has passed the malware scan.
+        - `422 cannot_act_on_own_account`: nobody decides their own profile.
 
         Permission: `bidders.review`.
       operationId: decideAdminBidderProfile
@@ -4531,9 +4551,10 @@ paths:
   /v1/auth/passkeys/reauth/verify:
     post:
       description: |
-        The passkey counterpart of `reauthenticate`, with the same result. An assertion
-        that does not verify answers `422 invalid_credentials`, a stale challenge
-        `422 challenge_expired`; in both cases the session stays valid.
+        The passkey counterpart of `reauthenticate`, with the same result. The ceremony
+        requires user verification, so the session has also passed a second factor. An
+        assertion that does not verify answers `422 invalid_credentials`, a stale
+        challenge `422 challenge_expired`; in both cases the session stays valid.
       operationId: finishPasskeyReauth
       requestBody:
         content:
@@ -4659,6 +4680,11 @@ paths:
         Proves that the person using the session is still the account holder. Afterwards
         the operations that need a fresh verification succeed until `fresh_until`. The
         session cookie is replaced and the CSRF token changes.
+
+        A password alone is enough only for an account without a confirmed authenticator
+        app. An account that has one sends the app's current `code` as well:
+        `422 code_required` when it is left out, `422 invalid_code` when it is wrong or
+        was already used. A session that gives the code has also passed a second factor.
 
         A wrong password answers `422 invalid_credentials`; the session stays valid.
         An account that has no password answers `409 password_not_set` and uses a passkey
@@ -4986,9 +5012,9 @@ paths:
         any other address is refused with `422 not_a_demo_account`, whether or not an
         account exists for it.
 
-        No session is needed. As with any POST, a request that already carries a
-        session cookie needs the `X-CSRF-Token` header, and one sent by another site is
-        refused: `403`.
+        No session is needed. As with any POST, the request needs the `X-CSRF-Token`
+        header (the session's token, or a visitor's from `GET /v1/session`), and one
+        sent by another site is refused: `403`.
 
         Registered only when `APP_ENV=local` and `DEMO_MODE=true`.
       operationId: signInAsDemoAccount
@@ -6349,7 +6375,9 @@ paths:
     post:
       description: |
         Verifies the browser's attestation against the stored challenge and saves the
-        passkey. The account holder is told by notification.
+        passkey. The ceremony requires user verification, so the current session is
+        marked as having passed a second factor; it continues with a new cookie and CSRF
+        token. The account holder is told by notification.
 
         An attestation that does not verify answers `422 passkey_verification_failed`, a
         stale challenge `422 challenge_expired`, and a passkey that is already registered
@@ -6368,6 +6396,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Passkey'
           description: The passkey was saved.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionSetCookie'
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -7533,8 +7564,8 @@ paths:
         are kept.
 
         From now on a password sign-in answers `mfa_required`. The current session is
-        marked as having passed a second factor, and the account holder is told by
-        notification.
+        marked as having passed a second factor and continues with a new cookie and CSRF
+        token, and the account holder is told by notification.
 
         A wrong code answers `422 invalid_code`. Without a pending secret the answer is
         `409 totp_not_pending`.
@@ -7554,6 +7585,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/TotpConfirmation'
           description: The authenticator is active. Store the recovery codes now.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionSetCookie'
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -9434,8 +9468,10 @@ paths:
     get:
       description: |
         Answers for visitors as well as signed-in accounts, so it never returns `401`: a
-        request without a valid session cookie gets `authenticated: false` and an anonymous
-        CSRF token. An expired or revoked cookie is treated the same way and is cleared.
+        request without a valid session cookie gets `authenticated: false` and a
+        visitor's CSRF token, together with the `alder_csrf` cookie the token belongs to
+        when the browser does not hold one yet. An expired or revoked session cookie is
+        treated the same way and is cleared.
 
         Call it on page load and again after anything that changes the authentication
         state. The response is never cached.
@@ -9457,6 +9493,7 @@ paths:
                       enrolled: false
                       required: false
                       verified: false
+                    permissions: []
                     phone_verified: true
                     roles: []
                     seller_status: null
@@ -9465,6 +9502,33 @@ paths:
                       display_name: Ayesha Khan
                       email: ayesha.buyer@demo.alder.example
                       id: 2f6b9d3c-5a1e-4c7f-8b20-9e4d1a6c3f58
+                staff:
+                  summary: A reviewer whose session has passed a second factor
+                  value:
+                    authenticated: true
+                    bidder_status: null
+                    csrf_token: c3RhZmYtc2FtcGxlLWNzcmYtdG9rZW4tbm90LXNlY3JldA
+                    email_verified: true
+                    is_staff: true
+                    mfa:
+                      enrolled: true
+                      required: true
+                      verified: true
+                    permissions:
+                      - sellers.review
+                      - bidders.review
+                      - listings.review
+                      - media.review
+                      - documents.view_private
+                    phone_verified: true
+                    roles:
+                      - reviewer
+                    seller_status: null
+                    unread_notifications: 0
+                    user:
+                      display_name: Rabia (Review)
+                      email: reviewer@demo.alder.example
+                      id: bee2ee8d-a512-47e4-bc8d-fe9d18cd8204
                 visitor:
                   summary: No session
                   value:
@@ -9477,6 +9541,7 @@ paths:
                       enrolled: false
                       required: false
                       verified: false
+                    permissions: []
                     phone_verified: false
                     roles: []
                     seller_status: null
@@ -22605,6 +22670,12 @@ components:
     ReauthInput:
       additionalProperties: false
       properties:
+        code:
+          allOf:
+            - $ref: '#/components/schemas/OneTimeCode'
+          description: |
+            The current code of the account's authenticator app. Required exactly when
+            the account has a confirmed one; ignored otherwise.
         password:
           description: The account's current password, used exactly as sent.
           format: password
@@ -24215,8 +24286,9 @@ components:
           description: |
             Send it in `X-CSRF-Token` with every POST, PUT, PATCH and DELETE. It belongs to
             the current session and changes whenever the session cookie does. A visitor
-            gets an anonymous token: a request without a session cookie is judged by its
-            origin, and the anonymous token is accepted but not required.
+            gets the token that belongs to the `alder_csrf` cookie, and it is required in
+            the same way on every state-changing request made without a session: signing
+            in, signing up, password recovery and the public forms.
           maxLength: 256
           minLength: 16
           type: string
@@ -24245,6 +24317,15 @@ components:
             - enrolled
             - verified
           type: object
+        permissions:
+          description: |
+            Everything the account's staff roles grant together, so that the staff
+            console can hide what the server would refuse. Empty for buyers and sellers.
+            It is a hint for the interface, never access control: the server checks the
+            permission, and the second factor, on every request.
+          items:
+            $ref: '#/components/schemas/StaffPermission'
+          type: array
         phone_verified:
           type: boolean
         roles:
@@ -24271,6 +24352,7 @@ components:
         - authenticated
         - user
         - roles
+        - permissions
         - is_staff
         - email_verified
         - phone_verified
@@ -26008,7 +26090,10 @@ components:
       type: object
   securitySchemes:
     csrfToken:
-      description: Required with the session cookie on POST, PUT, PATCH and DELETE.
+      description: |
+        Required on POST, PUT, PATCH and DELETE: the token of the session, or without a
+        session the visitor's token, both from `GET /v1/session`. Only the payment
+        provider's signed webhook is exempt.
       in: header
       name: X-CSRF-Token
       type: apiKey

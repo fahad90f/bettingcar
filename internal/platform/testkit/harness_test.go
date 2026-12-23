@@ -95,9 +95,18 @@ func TestSignInGivesAWorkingSession(t *testing.T) {
 	if wrong.Code() != "csrf_invalid" {
 		t.Errorf("with a wrong token: %d %s, want csrf_invalid", wrong.Status, wrong.Code())
 	}
-	// A visitor has no session to protect and is not asked for a token.
+	// A visitor's state-changing request needs the visitor's pair, which the
+	// client sends by itself.
 	if visitor := h.POST(t, "/healthz", nil); visitor.Status != http.StatusMethodNotAllowed {
 		t.Errorf("a visitor's POST: %d %s, want 405", visitor.Status, visitor.Code())
+	}
+	bare := h.NewClient().POST(t, "/healthz", nil, WithoutCSRF())
+	if bare.Status != http.StatusForbidden || bare.Code() != "csrf_invalid" {
+		t.Errorf("a visitor's POST without the pair: %d %s, want 403 csrf_invalid", bare.Status, bare.Code())
+	}
+	forged := h.NewClient().POST(t, "/healthz", nil, WithHeader(authn.HeaderCSRFToken, "not-the-token"))
+	if forged.Code() != "csrf_invalid" {
+		t.Errorf("a visitor's POST with a wrong token: %d %s, want csrf_invalid", forged.Status, forged.Code())
 	}
 	// Another client is another visitor: it does not share the session.
 	if other := h.NewClient(); other.sessionCookie() != "" || other.IP == client.IP {
@@ -155,15 +164,32 @@ func TestClientReadsTheCSRFTokenLikeABrowser(t *testing.T) {
 	})
 	h := fakeAPI(t, api, "/") // nothing here is in the contract
 
-	h.POST(t, "/sign-in/first", nil) // no session yet: no token, and none is asked for
+	h.POST(t, "/sign-in/first", nil) // no session yet: the visitor's pair
 	h.POST(t, "/act", nil)
 	h.POST(t, "/act", nil)
 	h.POST(t, "/sign-in/second", nil) // the cookie changes: the token is read again
 	h.POST(t, "/act", nil)
 
-	want := []string{"", "token-of-first", "token-of-first", "token-of-first", "token-of-second"}
+	// The visitor's token belongs to the cookie the client holds.
+	visitor := authn.NewAnonymousCSRF(h.Config)
+	var visitorToken string
+	for _, cookie := range h.Client.http.Jar.Cookies(h.Client.base) {
+		if cookie.Name == visitor.CookieName {
+			visitorToken = visitor.Token(cookie.Value)
+		}
+	}
+	if visitorToken == "" {
+		t.Fatal("the client holds no visitor cookie after a state-changing request without a session")
+	}
+	want := []string{visitorToken, "token-of-first", "token-of-first", "token-of-first", "token-of-second"}
 	if strings.Join(sentTokens, ",") != strings.Join(want, ",") {
 		t.Errorf("tokens sent = %q, want %q", sentTokens, want)
+	}
+	// WithoutCSRF leaves the header out for a visitor as well.
+	without := fakeAPI(t, api, "/")
+	without.POST(t, "/act", nil, WithoutCSRF())
+	if last := sentTokens[len(sentTokens)-1]; last != "" {
+		t.Errorf("WithoutCSRF sent the token %q", last)
 	}
 	if sessionReads != 2 {
 		t.Errorf("GET /v1/session was read %d times, want once per session cookie (2)", sessionReads)
