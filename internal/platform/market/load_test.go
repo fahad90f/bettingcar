@@ -305,6 +305,11 @@ func TestLoadRejectsInvalidConfigurations(t *testing.T) {
 		}, "fee schedule PK-SAMPLE v1 is defined more than once"},
 		{"no schedule in the market currency", func(d map[string]any) { item(d, "fee_schedules", 0)["currency"] = "USD" },
 			"fee_schedules has no schedule in the market currency PKR"},
+		{"deposit enabled", func(d map[string]any) {
+			item(d, "fee_schedules", 0)["deposit"] = map[string]any{
+				"enabled": true, "amount_minor": 5000000, "rules_markdown": "Refunded within three days of the close.",
+			}
+		}, "fee schedule PK-SAMPLE v1: deposit.enabled must be false, because deposits are not supported yet"},
 		{"tax with an unknown base", func(d map[string]any) {
 			item(d, "fee_schedules", 0)["buyer_taxes"] = []any{map[string]any{"code": "vat", "label": "VAT", "base": "total", "rate_bps": 1600}}
 		}, `buyer tax "vat" has base "total"`},
@@ -343,6 +348,31 @@ func TestLoadRejectsInvalidConfigurations(t *testing.T) {
 				t.Errorf("error = %v\nwant it to mention %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// Deposits are reserved (docs/ARCHITECTURE.md section 10): the embedded
+// configuration ships with them off, and nothing loads with them on.
+func TestLoadRefusesDeposits(t *testing.T) {
+	for _, def := range mustLoad(t).FeeSchedules {
+		if def.Deposit.Enabled || def.Schedule().DepositEnabled {
+			t.Errorf("fee schedule %s v%d has deposits enabled", def.Code, def.Version)
+		}
+	}
+	// A complete, otherwise valid deposit is refused as firmly as a broken one.
+	_, err := LoadFS(variant(t, func(d map[string]any) {
+		item(d, "fee_schedules", 0)["deposit"] = map[string]any{
+			"enabled": true, "amount_minor": 5000000, "rules_markdown": "Refunded within three days of the close.",
+		}
+	}))
+	if err == nil || !strings.Contains(err.Error(), "deposits are not supported yet") {
+		t.Fatalf("error = %v, want the configuration refused because deposits are not supported", err)
+	}
+	// Switched off, the same schedule loads, with or without the leftover details.
+	if _, err := LoadFS(variant(t, func(d map[string]any) {
+		item(d, "fee_schedules", 0)["deposit"] = map[string]any{"enabled": false, "amount_minor": nil, "rules_markdown": nil}
+	})); err != nil {
+		t.Fatalf("a schedule without a deposit must load: %v", err)
 	}
 }
 

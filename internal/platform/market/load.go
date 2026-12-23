@@ -214,6 +214,12 @@ func (c *Config) validateFeeSchedules(v *validation) {
 		if err := def.Schedule().Validate(); err != nil {
 			v.addf("%w", err)
 		}
+		// Deposits are reserved: nothing in this version can take, hold or return
+		// one, so a schedule that required a deposit would be a schedule nobody
+		// can bid under.
+		if def.Deposit.Enabled {
+			v.addf("fee schedule %s: deposit.enabled must be false, because deposits are not supported yet", name)
+		}
 		forMarket = forMarket || def.Currency == c.Market.Currency
 	}
 	if len(c.FeeSchedules) > 0 && !forMarket {
