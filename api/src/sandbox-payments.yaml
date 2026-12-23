@@ -1,0 +1,215 @@
+# The hosted payment page of the local payment sandbox.
+#
+# A payment provider collects the money on a page of its own. The sandbox is a
+# provider too, and its page is rendered by the web application at
+# `/dev/sandbox-payments/{token}` from the two operations below. They belong to the
+# provider's side: they read and change the sandbox's own record of a payment and
+# nothing else. The marketplace learns the result afterwards, from the signed event the
+# sandbox delivers to `POST /v1/webhooks/payments/sandbox`.
+#
+# The operations carry the tag of the domain that implements them, `settlement`, which
+# is declared in settlement.yaml. The routes are registered only when demo facilities
+# are enabled (`APP_ENV` local or test with `DEMO_MODE=true`) and the payment provider
+# is `sandbox`.
+#
+# Schemas defined here: DevSandboxPaymentStatus, DevSandboxOutcome, DevSandboxPayment,
+# DevSandboxOutcomeInput. Parameter: DevSandboxCheckoutToken.
+paths:
+  /v1/dev/sandbox-payments/{token}:
+    parameters:
+      - $ref: '#/components/parameters/DevSandboxCheckoutToken'
+    get:
+      operationId: getDevSandboxPayment
+      tags: [settlement]
+      summary: Read a sandbox payment for the sandbox's hosted payment page
+      description: |
+        What the sandbox's payment page shows: who is asking for the money, how much,
+        for which order, and where to send the buyer afterwards. The page is the
+        `redirect_url` of `createSettlementCheckout`,
+        `{web origin}/dev/sandbox-payments/{token}`.
+
+        The checkout token in the path is the only credential, as on a real provider's
+        hosted page: whoever holds the address may read the payment and complete it.
+        The token cannot be guessed and is not the payment reference. No session is
+        needed.
+
+        Nothing here asks for, accepts or stores a card number or a security code. The
+        sandbox moves no money.
+
+        `can_decide` is true while the payment waits for an outcome. Once it has one,
+        the page has nothing left to offer but the way back (`return_path`).
+
+        Registered only when demo facilities are enabled and the payment provider is
+        `sandbox`.
+      security: []
+      responses:
+        '200':
+          description: The payment as the sandbox holds it.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DevSandboxPayment' }
+        '404':
+          description: No payment has this token, or the route is not registered in this environment.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/dev/sandbox-payments/{token}/outcome:
+    parameters:
+      - $ref: '#/components/parameters/DevSandboxCheckoutToken'
+    post:
+      operationId: decideDevSandboxPayment
+      tags: [settlement]
+      summary: Choose how a sandbox payment ends
+      description: |
+        Stands in for the buyer paying, or failing to pay, on a provider's page. The
+        sandbox records the outcome in its own ledger and then reports it the way a
+        provider does: by signed events delivered over HTTP to
+        `POST /v1/webhooks/payments/sandbox`, from a background job, after this request
+        has been answered.
+
+        | `outcome` | What the sandbox does |
+        |---|---|
+        | `succeed` | The payment succeeds. One `payment_succeeded` event is delivered. |
+        | `fail` | The attempt fails. One `payment_failed` event is delivered. The buyer can open a new checkout. |
+        | `delay` | The payment is left processing: a `payment_pending` event is delivered now, and `payment_succeeded` only after `delay_seconds` (30 when left out). Until then the settlement stays unpaid, wherever the browser goes. |
+        | `succeed_duplicate_event` | The payment succeeds and the same `payment_succeeded` event is delivered twice. The second delivery is answered as a duplicate and changes nothing. |
+        | `succeed_events_out_of_order` | The payment succeeds, and the `payment_succeeded` event is delivered before the older `payment_pending` event. The late one is recorded as stale. |
+
+        **The answer is not proof of payment.** It shows the sandbox's own record. The
+        settlement changes only when the signed event has been verified and applied, so
+        after this call send the browser to `return_path` and read
+        `GET /v1/me/settlements/{id}/payment` until the result has arrived.
+
+        - `409 sandbox_payment_already_decided`: the payment already has an outcome.
+
+        No session is needed. As with any POST, a request that carries a session cookie
+        needs the `X-CSRF-Token` header, and one sent by another site is refused: `403`.
+
+        Registered only when demo facilities are enabled and the payment provider is
+        `sandbox`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DevSandboxOutcomeInput' }
+            examples:
+              succeed:
+                summary: The payment goes through
+                value: { outcome: succeed }
+              delay:
+                summary: Confirmation arrives a minute later
+                value: { outcome: delay, delay_seconds: 60 }
+      responses:
+        '200':
+          description: The payment as the sandbox now holds it. Nothing has been confirmed to the marketplace yet.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DevSandboxPayment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: No payment has this token, or the route is not registered in this environment.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  parameters:
+    DevSandboxCheckoutToken:
+      name: token
+      in: path
+      required: true
+      description: |
+        The checkout token of a sandbox payment: the last path segment of the
+        `redirect_url` that `createSettlementCheckout` returned.
+      schema: { type: string, pattern: '^psb_[A-Za-z0-9_-]{43}$' }
+      example: psb_Zk3vQ8mT1xWc7Jd2Lr5Nf9Ha4Yb6Ue0Sg3Pi8Ko1Mq5
+  schemas:
+    DevSandboxPaymentStatus:
+      type: string
+      description: |
+        The state of a payment in the sandbox's own words. `requires_action`: waiting
+        for an outcome on the hosted page. `processing`: the delayed outcome was chosen
+        and the payment has not completed yet. The others are final for the attempt,
+        and `refunded` or `partially_refunded` follow a refund asked for by staff.
+      enum: [requires_action, processing, succeeded, failed, refunded, partially_refunded]
+    DevSandboxOutcome:
+      type: string
+      description: How a sandbox payment ends. `decideDevSandboxPayment` says what each one does.
+      enum: [succeed, fail, delay, succeed_duplicate_event, succeed_events_out_of_order]
+    DevSandboxPayment:
+      type: object
+      description: |
+        A payment as the local payment sandbox holds it, for its hosted page. It is the
+        provider's record, not the marketplace's: it says nothing about what the
+        marketplace has confirmed.
+      required:
+        - payment_ref
+        - order_reference
+        - merchant_name
+        - description
+        - amount
+        - status
+        - can_decide
+        - outcomes
+        - return_path
+        - created_at
+      additionalProperties: false
+      properties:
+        payment_ref:
+          type: string
+          description: The sandbox's reference for the payment. It does not open the hosted page.
+        order_reference:
+          type: string
+          format: uuid
+          description: The marketplace's payment order, `order_id` of the checkout.
+        merchant_name: { type: string, description: Who is asking for the money. }
+        description:
+          type: string
+          nullable: true
+          description: What the payment is for, as the marketplace described it.
+        amount: { $ref: '#/components/schemas/Money' }
+        status: { $ref: '#/components/schemas/DevSandboxPaymentStatus' }
+        can_decide: { type: boolean, description: True while the payment waits for an outcome. }
+        outcomes:
+          type: array
+          description: The outcomes the page can offer now. Empty once the payment has one.
+          items: { $ref: '#/components/schemas/DevSandboxOutcome' }
+        return_path:
+          type: string
+          pattern: '^/'
+          description: |
+            Where the page sends the buyer afterwards: a path on the web application, the
+            settlement the payment is for. Arriving there proves nothing about the payment.
+        created_at: { type: string, format: date-time }
+      example:
+        payment_ref: sbx_pay_K7Q2M4X9T3WD6ZB4
+        order_reference: 9a4e7c1b-3d58-4f26-b0c9-5e1f8a2d6c47
+        merchant_name: Alder Motor Auctions
+        description: Lot 024, 2022 Honda Civic RS
+        amount: { amount: "8559750.00", currency: PKR }
+        status: requires_action
+        can_decide: true
+        outcomes: [succeed, fail, delay, succeed_duplicate_event, succeed_events_out_of_order]
+        return_path: /account/wins/8c1f4a6e-2b7d-4e90-b3a5-6d0e9f1c2b74
+        created_at: "2026-12-25T07:10:05Z"
+    DevSandboxOutcomeInput:
+      type: object
+      required: [outcome]
+      additionalProperties: false
+      properties:
+        outcome: { $ref: '#/components/schemas/DevSandboxOutcome' }
+        delay_seconds:
+          type: integer
+          minimum: 5
+          maximum: 3600
+          description: How long the payment stays processing. Only with `delay`, where it defaults to 30.
+      example:
+        outcome: succeed

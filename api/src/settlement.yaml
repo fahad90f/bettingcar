@@ -502,7 +502,10 @@ paths:
         - `403 forbidden`: the caller is the seller.
 
         In a local demo deployment the provider is a sandbox, the order is marked
-        `sandbox` and no money moves.
+        `sandbox` and no money moves. Its hosted page is the web application's
+        `/dev/sandbox-payments/{token}`, which is what `redirect_url` then holds; that
+        page reads and completes the payment through `getDevSandboxPayment` and
+        `decideDevSandboxPayment`.
       security:
         - sessionCookie: []
           csrfToken: []

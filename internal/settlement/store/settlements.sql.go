@@ -12,45 +12,1076 @@ import (
 	"github.com/google/uuid"
 )
 
-const getSettlement = `-- name: GetSettlement :one
-SELECT id, auction_id, buyer_user_id, seller_user_id, currency, hammer_minor,
-       buyer_total_minor, seller_net_minor, status, payout_status, payment_due_at, created_at
-FROM settlements
+const cancelSettlement = `-- name: CancelSettlement :exec
+UPDATE settlements
+SET status = 'cancelled', status_before_hold = NULL, cancel_reason = $1
+WHERE id = $2
+`
+
+type CancelSettlementParams struct {
+	CancelReason *string
+	ID           uuid.UUID
+}
+
+func (q *Queries) CancelSettlement(ctx context.Context, arg CancelSettlementParams) error {
+	_, err := q.db.Exec(ctx, cancelSettlement, arg.CancelReason, arg.ID)
+	return err
+}
+
+const completeSettlement = `-- name: CompleteSettlement :exec
+UPDATE settlements
+SET status = 'completed', completed_at = $1,
+    payout_status = CASE WHEN payout_status = 'not_due' AND seller_net_minor > 0 THEN 'due' ELSE payout_status END
+WHERE id = $2
+`
+
+type CompleteSettlementParams struct {
+	CompletedAt *time.Time
+	ID          uuid.UUID
+}
+
+// Both parties confirmed. Proceeds above zero become due unless staff are holding
+// them.
+func (q *Queries) CompleteSettlement(ctx context.Context, arg CompleteSettlementParams) error {
+	_, err := q.db.Exec(ctx, completeSettlement, arg.CompletedAt, arg.ID)
+	return err
+}
+
+const countSettlementsForBuyer = `-- name: CountSettlementsForBuyer :one
+SELECT count(*) FROM settlements WHERE buyer_user_id = $1
+`
+
+func (q *Queries) CountSettlementsForBuyer(ctx context.Context, buyerUserID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countSettlementsForBuyer, buyerUserID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countSettlementsForSeller = `-- name: CountSettlementsForSeller :one
+SELECT count(*) FROM settlements WHERE seller_user_id = $1
+`
+
+func (q *Queries) CountSettlementsForSeller(ctx context.Context, sellerUserID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countSettlementsForSeller, sellerUserID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const getActivePayoutDestination = `-- name: GetActivePayoutDestination :one
+SELECT id, bank_name, account_title, iban_last4, status
+FROM payout_destinations
+WHERE seller_user_id = $1 AND status = 'active'
+`
+
+type GetActivePayoutDestinationRow struct {
+	ID           uuid.UUID
+	BankName     string
+	AccountTitle string
+	IBANLast4    string
+	Status       string
+}
+
+func (q *Queries) GetActivePayoutDestination(ctx context.Context, sellerUserID uuid.UUID) (GetActivePayoutDestinationRow, error) {
+	row := q.db.QueryRow(ctx, getActivePayoutDestination, sellerUserID)
+	var i GetActivePayoutDestinationRow
+	err := row.Scan(
+		&i.ID,
+		&i.BankName,
+		&i.AccountTitle,
+		&i.IBANLast4,
+		&i.Status,
+	)
+	return i, err
+}
+
+const getInvoiceForParty = `-- name: GetInvoiceForParty :one
+SELECT i.snapshot
+FROM invoices i
+JOIN settlements s ON s.id = i.settlement_id
+WHERE i.id = $1
+  AND ((i.kind = 'buyer_invoice' AND s.buyer_user_id = $2)
+    OR (i.kind = 'seller_statement' AND s.seller_user_id = $2))
+`
+
+type GetInvoiceForPartyParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// The buyer reads the buyer invoice and the seller the seller statement. Anyone
+// else, the other party included, finds nothing.
+func (q *Queries) GetInvoiceForParty(ctx context.Context, arg GetInvoiceForPartyParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getInvoiceForParty, arg.ID, arg.UserID)
+	var snapshot []byte
+	err := row.Scan(&snapshot)
+	return snapshot, err
+}
+
+const getListingPickupAddress = `-- name: GetListingPickupAddress :one
+SELECT pickup_address_private FROM listings WHERE id = $1
+`
+
+func (q *Queries) GetListingPickupAddress(ctx context.Context, id uuid.UUID) (*string, error) {
+	row := q.db.QueryRow(ctx, getListingPickupAddress, id)
+	var pickup_address_private *string
+	err := row.Scan(&pickup_address_private)
+	return pickup_address_private, err
+}
+
+const getParty = `-- name: GetParty :one
+SELECT u.id, u.display_name, u.email, u.phone_e164, u.legal_name, u.city,
+       bp.legal_name AS bidder_legal_name, bp.city AS bidder_city,
+       sp.legal_name AS seller_legal_name, sp.business_name AS seller_business_name,
+       sp.city AS seller_city, sp.seller_type
+FROM users u
+LEFT JOIN bidder_profiles bp ON bp.user_id = u.id
+LEFT JOIN seller_profiles sp ON sp.user_id = u.id
+WHERE u.id = $1
+`
+
+type GetPartyRow struct {
+	ID                 uuid.UUID
+	DisplayName        string
+	Email              string
+	PhoneE164          *string
+	LegalName          *string
+	City               *string
+	BidderLegalName    *string
+	BidderCity         *string
+	SellerLegalName    *string
+	SellerBusinessName *string
+	SellerCity         *string
+	SellerType         *string
+}
+
+// An account as one side of a sale: the names it goes by and where it is.
+func (q *Queries) GetParty(ctx context.Context, id uuid.UUID) (GetPartyRow, error) {
+	row := q.db.QueryRow(ctx, getParty, id)
+	var i GetPartyRow
+	err := row.Scan(
+		&i.ID,
+		&i.DisplayName,
+		&i.Email,
+		&i.PhoneE164,
+		&i.LegalName,
+		&i.City,
+		&i.BidderLegalName,
+		&i.BidderCity,
+		&i.SellerLegalName,
+		&i.SellerBusinessName,
+		&i.SellerCity,
+		&i.SellerType,
+	)
+	return i, err
+}
+
+const getPayoutDestination = `-- name: GetPayoutDestination :one
+SELECT id, bank_name, account_title, iban_last4, status
+FROM payout_destinations
 WHERE id = $1
 `
 
-type GetSettlementRow struct {
-	ID              uuid.UUID
-	AuctionID       uuid.UUID
-	BuyerUserID     uuid.UUID
-	SellerUserID    uuid.UUID
-	Currency        string
-	HammerMinor     int64
-	BuyerTotalMinor int64
-	SellerNetMinor  int64
-	Status          string
-	PayoutStatus    string
-	PaymentDueAt    time.Time
-	CreatedAt       time.Time
+type GetPayoutDestinationRow struct {
+	ID           uuid.UUID
+	BankName     string
+	AccountTitle string
+	IBANLast4    string
+	Status       string
 }
 
-// A settlement with its parties, frozen amounts and state.
-func (q *Queries) GetSettlement(ctx context.Context, id uuid.UUID) (GetSettlementRow, error) {
-	row := q.db.QueryRow(ctx, getSettlement, id)
-	var i GetSettlementRow
+func (q *Queries) GetPayoutDestination(ctx context.Context, id uuid.UUID) (GetPayoutDestinationRow, error) {
+	row := q.db.QueryRow(ctx, getPayoutDestination, id)
+	var i GetPayoutDestinationRow
+	err := row.Scan(
+		&i.ID,
+		&i.BankName,
+		&i.AccountTitle,
+		&i.IBANLast4,
+		&i.Status,
+	)
+	return i, err
+}
+
+const getSaleForOpening = `-- name: GetSaleForOpening :one
+SELECT a.id AS auction_id, a.listing_id, a.seller_user_id, a.currency, a.fee_schedule_id,
+       a.terms_version_id, a.is_demo,
+       o.result, o.winning_bid_id, o.winner_user_id, o.final_amount_minor,
+       l.vin_last6, l.seller_terms_version_id
+FROM auctions a
+JOIN auction_outcomes o ON o.auction_id = a.id
+JOIN listings l ON l.id = a.listing_id
+WHERE a.id = $1
+`
+
+type GetSaleForOpeningRow struct {
+	AuctionID            uuid.UUID
+	ListingID            uuid.UUID
+	SellerUserID         uuid.UUID
+	Currency             string
+	FeeScheduleID        *uuid.UUID
+	TermsVersionID       *uuid.UUID
+	IsDemo               bool
+	Result               string
+	WinningBidID         *uuid.UUID
+	WinnerUserID         *uuid.UUID
+	FinalAmountMinor     *int64
+	VINLast6             *string
+	SellerTermsVersionID *uuid.UUID
+}
+
+// What the closing transaction recorded about a lot, and what the statement and the
+// two documents need from the auction and its listing.
+func (q *Queries) GetSaleForOpening(ctx context.Context, id uuid.UUID) (GetSaleForOpeningRow, error) {
+	row := q.db.QueryRow(ctx, getSaleForOpening, id)
+	var i GetSaleForOpeningRow
+	err := row.Scan(
+		&i.AuctionID,
+		&i.ListingID,
+		&i.SellerUserID,
+		&i.Currency,
+		&i.FeeScheduleID,
+		&i.TermsVersionID,
+		&i.IsDemo,
+		&i.Result,
+		&i.WinningBidID,
+		&i.WinnerUserID,
+		&i.FinalAmountMinor,
+		&i.VINLast6,
+		&i.SellerTermsVersionID,
+	)
+	return i, err
+}
+
+const getSettlementByID = `-- name: GetSettlementByID :one
+SELECT id, auction_id, listing_id, buyer_user_id, seller_user_id, winning_bid_id, fee_schedule_id, currency, hammer_minor, buyer_fee_minor, buyer_tax_minor, buyer_total_minor, seller_commission_minor, seller_fixed_fees_minor, seller_tax_minor, seller_net_minor, status, status_before_hold, payment_due_at, paid_at, buyer_confirmed_at, seller_confirmed_at, completed_at, payout_status, payout_destination_id, payout_reference, payout_released_at, payout_released_by, cancel_reason, created_at, updated_at FROM settlements WHERE id = $1
+`
+
+func (q *Queries) GetSettlementByID(ctx context.Context, id uuid.UUID) (Settlement, error) {
+	row := q.db.QueryRow(ctx, getSettlementByID, id)
+	var i Settlement
 	err := row.Scan(
 		&i.ID,
 		&i.AuctionID,
+		&i.ListingID,
 		&i.BuyerUserID,
 		&i.SellerUserID,
+		&i.WinningBidID,
+		&i.FeeScheduleID,
 		&i.Currency,
 		&i.HammerMinor,
+		&i.BuyerFeeMinor,
+		&i.BuyerTaxMinor,
 		&i.BuyerTotalMinor,
+		&i.SellerCommissionMinor,
+		&i.SellerFixedFeesMinor,
+		&i.SellerTaxMinor,
 		&i.SellerNetMinor,
 		&i.Status,
-		&i.PayoutStatus,
+		&i.StatusBeforeHold,
 		&i.PaymentDueAt,
+		&i.PaidAt,
+		&i.BuyerConfirmedAt,
+		&i.SellerConfirmedAt,
+		&i.CompletedAt,
+		&i.PayoutStatus,
+		&i.PayoutDestinationID,
+		&i.PayoutReference,
+		&i.PayoutReleasedAt,
+		&i.PayoutReleasedBy,
+		&i.CancelReason,
 		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getSettlementForParty = `-- name: GetSettlementForParty :one
+SELECT id, auction_id, listing_id, buyer_user_id, seller_user_id, winning_bid_id, fee_schedule_id, currency, hammer_minor, buyer_fee_minor, buyer_tax_minor, buyer_total_minor, seller_commission_minor, seller_fixed_fees_minor, seller_tax_minor, seller_net_minor, status, status_before_hold, payment_due_at, paid_at, buyer_confirmed_at, seller_confirmed_at, completed_at, payout_status, payout_destination_id, payout_reference, payout_released_at, payout_released_by, cancel_reason, created_at, updated_at FROM settlements
+WHERE id = $1 AND (buyer_user_id = $2 OR seller_user_id = $2)
+`
+
+type GetSettlementForPartyParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// Ownership is part of the query: a settlement the caller is no party to does not
+// exist for them.
+func (q *Queries) GetSettlementForParty(ctx context.Context, arg GetSettlementForPartyParams) (Settlement, error) {
+	row := q.db.QueryRow(ctx, getSettlementForParty, arg.ID, arg.UserID)
+	var i Settlement
+	err := row.Scan(
+		&i.ID,
+		&i.AuctionID,
+		&i.ListingID,
+		&i.BuyerUserID,
+		&i.SellerUserID,
+		&i.WinningBidID,
+		&i.FeeScheduleID,
+		&i.Currency,
+		&i.HammerMinor,
+		&i.BuyerFeeMinor,
+		&i.BuyerTaxMinor,
+		&i.BuyerTotalMinor,
+		&i.SellerCommissionMinor,
+		&i.SellerFixedFeesMinor,
+		&i.SellerTaxMinor,
+		&i.SellerNetMinor,
+		&i.Status,
+		&i.StatusBeforeHold,
+		&i.PaymentDueAt,
+		&i.PaidAt,
+		&i.BuyerConfirmedAt,
+		&i.SellerConfirmedAt,
+		&i.CompletedAt,
+		&i.PayoutStatus,
+		&i.PayoutDestinationID,
+		&i.PayoutReference,
+		&i.PayoutReleasedAt,
+		&i.PayoutReleasedBy,
+		&i.CancelReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getStaffRef = `-- name: GetStaffRef :one
+SELECT id, display_name FROM users WHERE id = $1
+`
+
+type GetStaffRefRow struct {
+	ID          uuid.UUID
+	DisplayName string
+}
+
+func (q *Queries) GetStaffRef(ctx context.Context, id uuid.UUID) (GetStaffRefRow, error) {
+	row := q.db.QueryRow(ctx, getStaffRef, id)
+	var i GetStaffRefRow
+	err := row.Scan(&i.ID, &i.DisplayName)
+	return i, err
+}
+
+const holdSettlementPayout = `-- name: HoldSettlementPayout :exec
+UPDATE settlements SET payout_status = 'held' WHERE id = $1
+`
+
+func (q *Queries) HoldSettlementPayout(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, holdSettlementPayout, id)
+	return err
+}
+
+const insertInvoice = `-- name: InsertInvoice :exec
+INSERT INTO invoices (id, settlement_id, kind, number, issued_at, snapshot)
+VALUES ($1, $2, $3, $4, $5, $6)
+`
+
+type InsertInvoiceParams struct {
+	ID           uuid.UUID
+	SettlementID uuid.UUID
+	Kind         string
+	Number       string
+	IssuedAt     time.Time
+	Snapshot     []byte
+}
+
+func (q *Queries) InsertInvoice(ctx context.Context, arg InsertInvoiceParams) error {
+	_, err := q.db.Exec(ctx, insertInvoice,
+		arg.ID,
+		arg.SettlementID,
+		arg.Kind,
+		arg.Number,
+		arg.IssuedAt,
+		arg.Snapshot,
+	)
+	return err
+}
+
+const insertSettlement = `-- name: InsertSettlement :one
+INSERT INTO settlements (
+  id, auction_id, listing_id, buyer_user_id, seller_user_id, winning_bid_id, fee_schedule_id, currency,
+  hammer_minor, buyer_fee_minor, buyer_tax_minor, buyer_total_minor,
+  seller_commission_minor, seller_fixed_fees_minor, seller_tax_minor, seller_net_minor,
+  payment_due_at, created_at, updated_at)
+VALUES (
+  $1, $2, $3, $4, $5, $6, $7, $8,
+  $9, $10, $11, $12,
+  $13, $14, $15, $16,
+  $17, $18, $18)
+ON CONFLICT (auction_id) DO NOTHING
+RETURNING id
+`
+
+type InsertSettlementParams struct {
+	ID                    uuid.UUID
+	AuctionID             uuid.UUID
+	ListingID             uuid.UUID
+	BuyerUserID           uuid.UUID
+	SellerUserID          uuid.UUID
+	WinningBidID          uuid.UUID
+	FeeScheduleID         uuid.UUID
+	Currency              string
+	HammerMinor           int64
+	BuyerFeeMinor         int64
+	BuyerTaxMinor         int64
+	BuyerTotalMinor       int64
+	SellerCommissionMinor int64
+	SellerFixedFeesMinor  int64
+	SellerTaxMinor        int64
+	SellerNetMinor        int64
+	PaymentDueAt          time.Time
+	CreatedAt             time.Time
+}
+
+// Opens the one settlement of an auction. A second call for the same auction
+// inserts nothing and returns no row.
+func (q *Queries) InsertSettlement(ctx context.Context, arg InsertSettlementParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertSettlement,
+		arg.ID,
+		arg.AuctionID,
+		arg.ListingID,
+		arg.BuyerUserID,
+		arg.SellerUserID,
+		arg.WinningBidID,
+		arg.FeeScheduleID,
+		arg.Currency,
+		arg.HammerMinor,
+		arg.BuyerFeeMinor,
+		arg.BuyerTaxMinor,
+		arg.BuyerTotalMinor,
+		arg.SellerCommissionMinor,
+		arg.SellerFixedFeesMinor,
+		arg.SellerTaxMinor,
+		arg.SellerNetMinor,
+		arg.PaymentDueAt,
+		arg.CreatedAt,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertSettlementLine = `-- name: InsertSettlementLine :exec
+INSERT INTO settlement_lines (settlement_id, party, code, label, direction, amount_minor, detail, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+`
+
+type InsertSettlementLineParams struct {
+	SettlementID uuid.UUID
+	Party        string
+	Code         string
+	Label        string
+	Direction    string
+	AmountMinor  int64
+	Detail       *string
+	SortOrder    int32
+}
+
+func (q *Queries) InsertSettlementLine(ctx context.Context, arg InsertSettlementLineParams) error {
+	_, err := q.db.Exec(ctx, insertSettlementLine,
+		arg.SettlementID,
+		arg.Party,
+		arg.Code,
+		arg.Label,
+		arg.Direction,
+		arg.AmountMinor,
+		arg.Detail,
+		arg.SortOrder,
+	)
+	return err
+}
+
+const listInvoiceRefs = `-- name: ListInvoiceRefs :many
+SELECT id, kind, number, issued_at
+FROM invoices
+WHERE settlement_id = $1
+ORDER BY kind
+`
+
+type ListInvoiceRefsRow struct {
+	ID       uuid.UUID
+	Kind     string
+	Number   string
+	IssuedAt time.Time
+}
+
+func (q *Queries) ListInvoiceRefs(ctx context.Context, settlementID uuid.UUID) ([]ListInvoiceRefsRow, error) {
+	rows, err := q.db.Query(ctx, listInvoiceRefs, settlementID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInvoiceRefsRow{}
+	for rows.Next() {
+		var i ListInvoiceRefsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Number,
+			&i.IssuedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOverdueSettlementIDs = `-- name: ListOverdueSettlementIDs :many
+SELECT id FROM settlements
+WHERE status IN ('awaiting_payment', 'payment_pending') AND payment_due_at <= clock_timestamp()
+ORDER BY payment_due_at
+LIMIT $1
+`
+
+// Unpaid settlements whose deadline has passed, by the database clock.
+func (q *Queries) ListOverdueSettlementIDs(ctx context.Context, limit int32) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listOverdueSettlementIDs, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSettlementLines = `-- name: ListSettlementLines :many
+SELECT party, code, label, direction, amount_minor, detail, sort_order
+FROM settlement_lines
+WHERE settlement_id = $1
+ORDER BY party, sort_order
+`
+
+type ListSettlementLinesRow struct {
+	Party       string
+	Code        string
+	Label       string
+	Direction   string
+	AmountMinor int64
+	Detail      *string
+	SortOrder   int32
+}
+
+func (q *Queries) ListSettlementLines(ctx context.Context, settlementID uuid.UUID) ([]ListSettlementLinesRow, error) {
+	rows, err := q.db.Query(ctx, listSettlementLines, settlementID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSettlementLinesRow{}
+	for rows.Next() {
+		var i ListSettlementLinesRow
+		if err := rows.Scan(
+			&i.Party,
+			&i.Code,
+			&i.Label,
+			&i.Direction,
+			&i.AmountMinor,
+			&i.Detail,
+			&i.SortOrder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSettlementsDueWithin = `-- name: ListSettlementsDueWithin :many
+SELECT id, auction_id, buyer_user_id, currency, buyer_total_minor, payment_due_at
+FROM settlements
+WHERE status IN ('awaiting_payment', 'payment_pending')
+  AND payment_due_at > clock_timestamp()
+  AND payment_due_at <= clock_timestamp() + make_interval(secs => $1::double precision)
+ORDER BY payment_due_at
+LIMIT $2
+`
+
+type ListSettlementsDueWithinParams struct {
+	WithinSeconds float64
+	MaxRows       int32
+}
+
+type ListSettlementsDueWithinRow struct {
+	ID              uuid.UUID
+	AuctionID       uuid.UUID
+	BuyerUserID     uuid.UUID
+	Currency        string
+	BuyerTotalMinor int64
+	PaymentDueAt    time.Time
+}
+
+// Unpaid settlements whose deadline is ahead of now and no further away than the
+// given number of seconds.
+func (q *Queries) ListSettlementsDueWithin(ctx context.Context, arg ListSettlementsDueWithinParams) ([]ListSettlementsDueWithinRow, error) {
+	rows, err := q.db.Query(ctx, listSettlementsDueWithin, arg.WithinSeconds, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSettlementsDueWithinRow{}
+	for rows.Next() {
+		var i ListSettlementsDueWithinRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuctionID,
+			&i.BuyerUserID,
+			&i.Currency,
+			&i.BuyerTotalMinor,
+			&i.PaymentDueAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSettlementsForBuyer = `-- name: ListSettlementsForBuyer :many
+SELECT id, auction_id, listing_id, buyer_user_id, seller_user_id, winning_bid_id, fee_schedule_id, currency, hammer_minor, buyer_fee_minor, buyer_tax_minor, buyer_total_minor, seller_commission_minor, seller_fixed_fees_minor, seller_tax_minor, seller_net_minor, status, status_before_hold, payment_due_at, paid_at, buyer_confirmed_at, seller_confirmed_at, completed_at, payout_status, payout_destination_id, payout_reference, payout_released_at, payout_released_by, cancel_reason, created_at, updated_at FROM settlements
+WHERE buyer_user_id = $1
+ORDER BY created_at DESC, id
+LIMIT $2 OFFSET $3
+`
+
+type ListSettlementsForBuyerParams struct {
+	BuyerUserID uuid.UUID
+	Limit       int32
+	Offset      int32
+}
+
+func (q *Queries) ListSettlementsForBuyer(ctx context.Context, arg ListSettlementsForBuyerParams) ([]Settlement, error) {
+	rows, err := q.db.Query(ctx, listSettlementsForBuyer, arg.BuyerUserID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Settlement{}
+	for rows.Next() {
+		var i Settlement
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuctionID,
+			&i.ListingID,
+			&i.BuyerUserID,
+			&i.SellerUserID,
+			&i.WinningBidID,
+			&i.FeeScheduleID,
+			&i.Currency,
+			&i.HammerMinor,
+			&i.BuyerFeeMinor,
+			&i.BuyerTaxMinor,
+			&i.BuyerTotalMinor,
+			&i.SellerCommissionMinor,
+			&i.SellerFixedFeesMinor,
+			&i.SellerTaxMinor,
+			&i.SellerNetMinor,
+			&i.Status,
+			&i.StatusBeforeHold,
+			&i.PaymentDueAt,
+			&i.PaidAt,
+			&i.BuyerConfirmedAt,
+			&i.SellerConfirmedAt,
+			&i.CompletedAt,
+			&i.PayoutStatus,
+			&i.PayoutDestinationID,
+			&i.PayoutReference,
+			&i.PayoutReleasedAt,
+			&i.PayoutReleasedBy,
+			&i.CancelReason,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSettlementsForSeller = `-- name: ListSettlementsForSeller :many
+SELECT id, auction_id, listing_id, buyer_user_id, seller_user_id, winning_bid_id, fee_schedule_id, currency, hammer_minor, buyer_fee_minor, buyer_tax_minor, buyer_total_minor, seller_commission_minor, seller_fixed_fees_minor, seller_tax_minor, seller_net_minor, status, status_before_hold, payment_due_at, paid_at, buyer_confirmed_at, seller_confirmed_at, completed_at, payout_status, payout_destination_id, payout_reference, payout_released_at, payout_released_by, cancel_reason, created_at, updated_at FROM settlements
+WHERE seller_user_id = $1
+ORDER BY created_at DESC, id
+LIMIT $2 OFFSET $3
+`
+
+type ListSettlementsForSellerParams struct {
+	SellerUserID uuid.UUID
+	Limit        int32
+	Offset       int32
+}
+
+func (q *Queries) ListSettlementsForSeller(ctx context.Context, arg ListSettlementsForSellerParams) ([]Settlement, error) {
+	rows, err := q.db.Query(ctx, listSettlementsForSeller, arg.SellerUserID, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Settlement{}
+	for rows.Next() {
+		var i Settlement
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuctionID,
+			&i.ListingID,
+			&i.BuyerUserID,
+			&i.SellerUserID,
+			&i.WinningBidID,
+			&i.FeeScheduleID,
+			&i.Currency,
+			&i.HammerMinor,
+			&i.BuyerFeeMinor,
+			&i.BuyerTaxMinor,
+			&i.BuyerTotalMinor,
+			&i.SellerCommissionMinor,
+			&i.SellerFixedFeesMinor,
+			&i.SellerTaxMinor,
+			&i.SellerNetMinor,
+			&i.Status,
+			&i.StatusBeforeHold,
+			&i.PaymentDueAt,
+			&i.PaidAt,
+			&i.BuyerConfirmedAt,
+			&i.SellerConfirmedAt,
+			&i.CompletedAt,
+			&i.PayoutStatus,
+			&i.PayoutDestinationID,
+			&i.PayoutReference,
+			&i.PayoutReleasedAt,
+			&i.PayoutReleasedBy,
+			&i.CancelReason,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserRefs = `-- name: ListUserRefs :many
+SELECT id, display_name, email FROM users WHERE id = ANY($1::uuid[])
+`
+
+type ListUserRefsRow struct {
+	ID          uuid.UUID
+	DisplayName string
+	Email       string
+}
+
+func (q *Queries) ListUserRefs(ctx context.Context, ids []uuid.UUID) ([]ListUserRefsRow, error) {
+	rows, err := q.db.Query(ctx, listUserRefs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUserRefsRow{}
+	for rows.Next() {
+		var i ListUserRefsRow
+		if err := rows.Scan(&i.ID, &i.DisplayName, &i.Email); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockSettlement = `-- name: LockSettlement :one
+SELECT id, auction_id, listing_id, buyer_user_id, seller_user_id, winning_bid_id, fee_schedule_id, currency, hammer_minor, buyer_fee_minor, buyer_tax_minor, buyer_total_minor, seller_commission_minor, seller_fixed_fees_minor, seller_tax_minor, seller_net_minor, status, status_before_hold, payment_due_at, paid_at, buyer_confirmed_at, seller_confirmed_at, completed_at, payout_status, payout_destination_id, payout_reference, payout_released_at, payout_released_by, cancel_reason, created_at, updated_at FROM settlements WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockSettlement(ctx context.Context, id uuid.UUID) (Settlement, error) {
+	row := q.db.QueryRow(ctx, lockSettlement, id)
+	var i Settlement
+	err := row.Scan(
+		&i.ID,
+		&i.AuctionID,
+		&i.ListingID,
+		&i.BuyerUserID,
+		&i.SellerUserID,
+		&i.WinningBidID,
+		&i.FeeScheduleID,
+		&i.Currency,
+		&i.HammerMinor,
+		&i.BuyerFeeMinor,
+		&i.BuyerTaxMinor,
+		&i.BuyerTotalMinor,
+		&i.SellerCommissionMinor,
+		&i.SellerFixedFeesMinor,
+		&i.SellerTaxMinor,
+		&i.SellerNetMinor,
+		&i.Status,
+		&i.StatusBeforeHold,
+		&i.PaymentDueAt,
+		&i.PaidAt,
+		&i.BuyerConfirmedAt,
+		&i.SellerConfirmedAt,
+		&i.CompletedAt,
+		&i.PayoutStatus,
+		&i.PayoutDestinationID,
+		&i.PayoutReference,
+		&i.PayoutReleasedAt,
+		&i.PayoutReleasedBy,
+		&i.CancelReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockSettlementForParty = `-- name: LockSettlementForParty :one
+SELECT id, auction_id, listing_id, buyer_user_id, seller_user_id, winning_bid_id, fee_schedule_id, currency, hammer_minor, buyer_fee_minor, buyer_tax_minor, buyer_total_minor, seller_commission_minor, seller_fixed_fees_minor, seller_tax_minor, seller_net_minor, status, status_before_hold, payment_due_at, paid_at, buyer_confirmed_at, seller_confirmed_at, completed_at, payout_status, payout_destination_id, payout_reference, payout_released_at, payout_released_by, cancel_reason, created_at, updated_at FROM settlements
+WHERE id = $1 AND (buyer_user_id = $2 OR seller_user_id = $2)
+FOR UPDATE
+`
+
+type LockSettlementForPartyParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) LockSettlementForParty(ctx context.Context, arg LockSettlementForPartyParams) (Settlement, error) {
+	row := q.db.QueryRow(ctx, lockSettlementForParty, arg.ID, arg.UserID)
+	var i Settlement
+	err := row.Scan(
+		&i.ID,
+		&i.AuctionID,
+		&i.ListingID,
+		&i.BuyerUserID,
+		&i.SellerUserID,
+		&i.WinningBidID,
+		&i.FeeScheduleID,
+		&i.Currency,
+		&i.HammerMinor,
+		&i.BuyerFeeMinor,
+		&i.BuyerTaxMinor,
+		&i.BuyerTotalMinor,
+		&i.SellerCommissionMinor,
+		&i.SellerFixedFeesMinor,
+		&i.SellerTaxMinor,
+		&i.SellerNetMinor,
+		&i.Status,
+		&i.StatusBeforeHold,
+		&i.PaymentDueAt,
+		&i.PaidAt,
+		&i.BuyerConfirmedAt,
+		&i.SellerConfirmedAt,
+		&i.CompletedAt,
+		&i.PayoutStatus,
+		&i.PayoutDestinationID,
+		&i.PayoutReference,
+		&i.PayoutReleasedAt,
+		&i.PayoutReleasedBy,
+		&i.CancelReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const markSettlementPaid = `-- name: MarkSettlementPaid :exec
+UPDATE settlements
+SET paid_at = $1,
+    status = CASE WHEN status IN ('awaiting_payment', 'payment_pending') THEN 'paid' ELSE status END,
+    status_before_hold = CASE WHEN status IN ('default_review', 'disputed') THEN 'paid' ELSE status_before_hold END
+WHERE id = $2
+`
+
+type MarkSettlementPaidParams struct {
+	PaidAt *time.Time
+	ID     uuid.UUID
+}
+
+func (q *Queries) MarkSettlementPaid(ctx context.Context, arg MarkSettlementPaidParams) error {
+	_, err := q.db.Exec(ctx, markSettlementPaid, arg.PaidAt, arg.ID)
+	return err
+}
+
+const markSettlementRefunded = `-- name: MarkSettlementRefunded :exec
+UPDATE settlements
+SET status = 'refunded', status_before_hold = NULL
+WHERE id = $1
+`
+
+func (q *Queries) MarkSettlementRefunded(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markSettlementRefunded, id)
+	return err
+}
+
+const nextInvoiceNumber = `-- name: NextInvoiceNumber :one
+SELECT nextval('invoice_number_seq')::bigint
+`
+
+func (q *Queries) NextInvoiceNumber(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, nextInvoiceNumber)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const putSettlementOnHold = `-- name: PutSettlementOnHold :exec
+UPDATE settlements
+SET status_before_hold = CASE WHEN status IN ('disputed', 'default_review') THEN status_before_hold ELSE status END,
+    status = $1
+WHERE id = $2
+`
+
+type PutSettlementOnHoldParams struct {
+	Hold string
+	ID   uuid.UUID
+}
+
+// A hold remembers where the settlement was, once: a second hold on top of the
+// first keeps the original status to return to.
+func (q *Queries) PutSettlementOnHold(ctx context.Context, arg PutSettlementOnHoldParams) error {
+	_, err := q.db.Exec(ctx, putSettlementOnHold, arg.Hold, arg.ID)
+	return err
+}
+
+const recordHandoverConfirmation = `-- name: RecordHandoverConfirmation :exec
+UPDATE settlements
+SET buyer_confirmed_at = coalesce(buyer_confirmed_at, $1),
+    seller_confirmed_at = coalesce(seller_confirmed_at, $2)
+WHERE id = $3
+`
+
+type RecordHandoverConfirmationParams struct {
+	BuyerConfirmedAt  *time.Time
+	SellerConfirmedAt *time.Time
+	ID                uuid.UUID
+}
+
+// The settlement keeps when each party confirmed the handover as a whole.
+func (q *Queries) RecordHandoverConfirmation(ctx context.Context, arg RecordHandoverConfirmationParams) error {
+	_, err := q.db.Exec(ctx, recordHandoverConfirmation, arg.BuyerConfirmedAt, arg.SellerConfirmedAt, arg.ID)
+	return err
+}
+
+const releaseSettlementHold = `-- name: ReleaseSettlementHold :exec
+UPDATE settlements
+SET status = $1, status_before_hold = $2
+WHERE id = $3
+`
+
+type ReleaseSettlementHoldParams struct {
+	Status           string
+	StatusBeforeHold *string
+	ID               uuid.UUID
+}
+
+func (q *Queries) ReleaseSettlementHold(ctx context.Context, arg ReleaseSettlementHoldParams) error {
+	_, err := q.db.Exec(ctx, releaseSettlementHold, arg.Status, arg.StatusBeforeHold, arg.ID)
+	return err
+}
+
+const releaseSettlementPayout = `-- name: ReleaseSettlementPayout :exec
+UPDATE settlements
+SET payout_status = 'released', payout_destination_id = $1, payout_reference = $2,
+    payout_released_at = $3, payout_released_by = $4
+WHERE id = $5
+`
+
+type ReleaseSettlementPayoutParams struct {
+	DestinationID *uuid.UUID
+	Reference     *string
+	ReleasedAt    *time.Time
+	ReleasedBy    *uuid.UUID
+	ID            uuid.UUID
+}
+
+func (q *Queries) ReleaseSettlementPayout(ctx context.Context, arg ReleaseSettlementPayoutParams) error {
+	_, err := q.db.Exec(ctx, releaseSettlementPayout,
+		arg.DestinationID,
+		arg.Reference,
+		arg.ReleasedAt,
+		arg.ReleasedBy,
+		arg.ID,
+	)
+	return err
+}
+
+const setSettlementHoldReturn = `-- name: SetSettlementHoldReturn :exec
+UPDATE settlements SET status_before_hold = $2 WHERE id = $1
+`
+
+type SetSettlementHoldReturnParams struct {
+	ID               uuid.UUID
+	StatusBeforeHold *string
+}
+
+// While a settlement is on hold, payment events move the status it will return to.
+func (q *Queries) SetSettlementHoldReturn(ctx context.Context, arg SetSettlementHoldReturnParams) error {
+	_, err := q.db.Exec(ctx, setSettlementHoldReturn, arg.ID, arg.StatusBeforeHold)
+	return err
+}
+
+const setSettlementPaymentDue = `-- name: SetSettlementPaymentDue :exec
+UPDATE settlements SET payment_due_at = $2 WHERE id = $1
+`
+
+type SetSettlementPaymentDueParams struct {
+	ID           uuid.UUID
+	PaymentDueAt time.Time
+}
+
+func (q *Queries) SetSettlementPaymentDue(ctx context.Context, arg SetSettlementPaymentDueParams) error {
+	_, err := q.db.Exec(ctx, setSettlementPaymentDue, arg.ID, arg.PaymentDueAt)
+	return err
+}
+
+const setSettlementPaymentPending = `-- name: SetSettlementPaymentPending :exec
+UPDATE settlements SET status = 'payment_pending'
+WHERE id = $1 AND status = 'awaiting_payment'
+`
+
+// An order is open with the provider. Nothing has been paid.
+func (q *Queries) SetSettlementPaymentPending(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, setSettlementPaymentPending, id)
+	return err
+}
+
+const setSettlementStatus = `-- name: SetSettlementStatus :exec
+UPDATE settlements SET status = $2 WHERE id = $1
+`
+
+type SetSettlementStatusParams struct {
+	ID     uuid.UUID
+	Status string
+}
+
+func (q *Queries) SetSettlementStatus(ctx context.Context, arg SetSettlementStatusParams) error {
+	_, err := q.db.Exec(ctx, setSettlementStatus, arg.ID, arg.Status)
+	return err
 }
