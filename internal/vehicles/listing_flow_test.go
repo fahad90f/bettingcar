@@ -577,8 +577,10 @@ func TestPreviewListing(t *testing.T) {
 	if num(t, preview.JSON, "media", "total") != 1 || num(t, preview.JSON, "images_awaiting_review") != len(requiredSlots(h))-1 {
 		t.Errorf("gallery of the preview: total %v, awaiting %v", at(t, preview.JSON, "media", "total"), at(t, preview.JSON, "images_awaiting_review"))
 	}
-	// The preview shows nothing the public page would not.
-	absent(t, "the preview", preview.Body, sentinelChassis, sentinelRegistration, sentinelRegistrationStored, "473",
+	// The preview shows nothing the public page would not. The registration number
+	// is looked for in its masked form and by its field name: its last digits alone
+	// also occur in random identifiers.
+	absent(t, "the preview", preview.Body, sentinelChassis, sentinelRegistration, sentinelRegistrationStored, "*473", "registration_number",
 		sentinelReserve, "8431337", sentinelPickupAddress, "originals/", "IMG_SECRET_FILE", user.Email, user.DisplayName)
 	if preview.Header.Get("Cache-Control") != "no-store" {
 		t.Errorf("Cache-Control = %q", preview.Header.Get("Cache-Control"))
