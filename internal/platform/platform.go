@@ -234,14 +234,16 @@ func (d *Deps) openStorage() error {
 		d.Blob, d.LocalFiles = files, files.Handler()
 	case config.StorageS3:
 		bucket, err := storage.NewS3(storage.S3Config{
-			Endpoint:      cfg.S3Endpoint,
-			UseTLS:        cfg.S3UseTLS,
-			Region:        cfg.S3Region,
-			AccessKey:     cfg.S3AccessKeyID,
-			SecretKey:     cfg.S3SecretAccessKey,
-			PrivateBucket: cfg.S3PrivateBucket,
-			PublicBucket:  cfg.S3PublicBucket,
-			PublicBaseURL: cfg.MediaPublicBaseURL,
+			Endpoint:        cfg.S3Endpoint,
+			UseTLS:          cfg.S3UseTLS,
+			PresignEndpoint: cfg.S3PresignEndpoint,
+			Region:          cfg.S3Region,
+			AccessKey:       cfg.S3AccessKeyID,
+			SecretKey:       cfg.S3SecretAccessKey,
+			PrivateBucket:   cfg.S3PrivateBucket,
+			PublicBucket:    cfg.S3PublicBucket,
+			PublicBaseURL:   cfg.MediaPublicBaseURL,
+			PathStyle:       cfg.S3PathStyle,
 		})
 		if err != nil {
 			return fmt.Errorf("platform: S3 storage (S3_* and MEDIA_PUBLIC_BASE_URL): %w", err)

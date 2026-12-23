@@ -16,10 +16,10 @@
 //
 // Validate carries the production safety rules from the architecture document:
 // staging and production refuse demo mode, the payment sandbox, capture mail and SMS
-// drivers, a scanner other than ClamAV, filesystem storage, insecure cookies, a
-// non-HTTPS web origin, in-process workers, a weak password hash cost and the
-// published test keys. Live payments are refused in every environment until a
-// provider is integrated and reviewed.
+// drivers, a scanner other than ClamAV, filesystem storage, signed file links over
+// plain HTTP, insecure cookies, a non-HTTPS web origin, in-process workers, a weak
+// password hash cost and the published test keys. Live payments are refused in every
+// environment until a provider is integrated and reviewed.
 // [Config.CheckDatabase] completes the set by refusing a database that the demo seed
 // has marked.
 //

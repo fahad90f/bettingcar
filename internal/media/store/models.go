@@ -3,3 +3,52 @@
 //   sqlc v1.31.1
 
 package store
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type MediaAsset struct {
+	ID                  uuid.UUID
+	OwnerUserID         uuid.UUID
+	ListingID           *uuid.UUID
+	SettlementID        *uuid.UUID
+	Purpose             string
+	Visibility          string
+	Category            *string
+	Slot                *string
+	Status              string
+	RejectReason        *string
+	RemovedReason       *string
+	OriginalKey         *string
+	OriginalFilename    *string
+	DeclaredContentType *string
+	DetectedContentType *string
+	ByteSize            *int64
+	Sha256              []byte
+	Width               *int32
+	Height              *int32
+	ScanStatus          string
+	ScanEngine          *string
+	ScannedAt           *time.Time
+	MetadataStripped    bool
+	RedactionStatus     string
+	RedactionBoxes      []byte
+	RedactionReviewedBy *uuid.UUID
+	RedactionReviewedAt *time.Time
+	Derivatives         []byte
+	PlaceholderColor    *string
+	AltText             *string
+	Caption             *string
+	SortOrder           int32
+	IsIllustrative      bool
+	CreditAuthor        *string
+	CreditLicense       *string
+	CreditSourceURL     *string
+	PurgedAt            *time.Time
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	PublishedAt         *time.Time
+}

@@ -183,3 +183,49 @@ func TestS3StorageIsBuiltFromTheConfiguration(t *testing.T) {
 		t.Errorf("New with S3 storage and no media address = %v, want an error naming MEDIA_PUBLIC_BASE_URL", err)
 	}
 }
+
+// The API may reach the bucket under a name browsers cannot resolve (a compose
+// service, a cluster address). Signed links are then issued for the address
+// browsers use, with the bucket in the path when the service needs that.
+func TestS3SignedLinksUseThePresignEndpointAndPathStyle(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig(t)
+	cfg.StorageDriver = config.StorageS3
+	cfg.S3Endpoint, cfg.S3UseTLS = "minio:9000", false
+	cfg.S3AccessKeyID, cfg.S3SecretAccessKey = "alder_local", "alder_local_only"
+	cfg.S3PrivateBucket, cfg.S3PublicBucket = "alder-private", "alder-public"
+	cfg.MediaPublicBaseURL = "http://localhost:9000/alder-public"
+
+	sign := func(t *testing.T, cfg config.Config) string {
+		t.Helper()
+		deps, err := platform.New(context.Background(), cfg, quiet)
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		t.Cleanup(func() { _ = deps.Close() })
+		link, err := deps.Blob.SignedURL(context.Background(), "originals/a/b", time.Minute, storage.SignOptions{})
+		if err != nil {
+			t.Fatalf("SignedURL: %v", err)
+		}
+		return link
+	}
+
+	cfg.S3PathStyle = true
+	if link := sign(t, cfg); !strings.HasPrefix(link, "http://minio:9000/alder-private/originals/a/b?") {
+		t.Errorf("without a presign endpoint the link is for the service endpoint, path style: %s", link)
+	}
+	cfg.S3PresignEndpoint = "https://files.alder.test"
+	if link := sign(t, cfg); !strings.HasPrefix(link, "https://files.alder.test/alder-private/originals/a/b?") {
+		t.Errorf("S3_PRESIGN_ENDPOINT and S3_PATH_STYLE did not reach the driver: %s", link)
+	}
+	// Left to itself the client addresses a bucket of Amazon's own service as a
+	// host name; S3_PATH_STYLE keeps the bucket in the path even there.
+	cfg.S3Endpoint, cfg.S3UseTLS, cfg.S3PresignEndpoint = "s3.eu-central-1.amazonaws.com", true, ""
+	if link := sign(t, cfg); !strings.HasPrefix(link, "https://s3.") || !strings.Contains(link, ".amazonaws.com/alder-private/originals/a/b?") {
+		t.Errorf("S3_PATH_STYLE did not reach the driver: %s", link)
+	}
+	cfg.S3PathStyle = false
+	if link := sign(t, cfg); !strings.HasPrefix(link, "https://alder-private.s3.") || !strings.Contains(link, ".amazonaws.com/originals/a/b?") {
+		t.Errorf("without S3_PATH_STYLE the bucket of an Amazon endpoint should be a host name: %s", link)
+	}
+}
