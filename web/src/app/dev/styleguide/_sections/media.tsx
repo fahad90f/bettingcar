@@ -118,6 +118,51 @@ export function MediaChapter({ now }: { now: number }) {
       </Specimen>
 
       <Specimen
+        title="Shown whole"
+        note="Where a photograph is evidence it is never cropped: galleries, close-ups, the full-screen view."
+      >
+        <Grid>
+          <Col span={12} sm={6} lg={4}>
+            <VehicleImage image={illustration} ratio="4:3" fit="contain" illustrativeLabel="top" />
+            <p className="mt-2 text-small text-graphite">
+              <code>fit=&quot;contain&quot;</code> in a 4:3 frame: the whole 3:2 picture, on the
+              neutral tone. The demo label moves to the top with{' '}
+              <code>illustrativeLabel=&quot;top&quot;</code>, clear of a caption along the lower
+              edge.
+            </p>
+          </Col>
+          <Col span={12} sm={6} lg={4}>
+            <div className="h-48">
+              <VehicleImage image={illustration} ratio="container" fit="contain" />
+            </div>
+            <p className="mt-2 text-small text-graphite">
+              <code>ratio=&quot;container&quot;</code>: the frame fills a box its caller has sized,
+              here 192px high.
+            </p>
+          </Col>
+          <Col span={12} sm={6} lg={4}>
+            <div className="flex gap-2">
+              {['first', 'second', 'third'].map((name) => (
+                <VehicleImage
+                  key={name}
+                  image={illustration}
+                  ratio="4:3"
+                  sizes="112px"
+                  illustrativeLabel="beside"
+                  className="w-24"
+                />
+              ))}
+            </div>
+            <p className="mt-2 text-small text-graphite">
+              <code>illustrativeLabel=&quot;beside&quot;</code>: nothing is drawn on a row of
+              thumbnails because the label is printed once next to it, as this sentence would have
+              to be: illustrative demo images.
+            </p>
+          </Col>
+        </Grid>
+      </Specimen>
+
+      <Specimen
         title="Sample lot cards"
         note="A pattern, not a component: the catalogue builds the real card from the API's LotCard."
       >

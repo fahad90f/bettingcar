@@ -11,6 +11,12 @@ const tools = [
     description: 'Design tokens, measured contrast, and every interface primitive in every state.',
   },
   {
+    href: routes.devLot,
+    title: 'Lot page preview',
+    description:
+      'The gallery, the Condition index and the content sections of the vehicle page, from fixture data, in every state.',
+  },
+  {
     href: routes.devMailbox,
     title: 'Mailbox',
     description: 'Email and text messages captured locally instead of being sent.',

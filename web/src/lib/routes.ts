@@ -26,6 +26,7 @@ export const routes = {
   signIn: '/sign-in',
   signUp: '/sign-up',
   recover: '/recover',
+  verifyEmail: '/verify/email',
 
   watchlist: '/watchlist',
   account: '/account',
@@ -48,6 +49,7 @@ export const routes = {
   devStyleguide: '/dev/styleguide',
   devMailbox: '/dev/mailbox',
   devAccounts: '/dev/accounts',
+  devLot: '/dev/lot',
 } as const;
 
 /** Path prefixes that require a session. The proxy marks them private and noindex. */
@@ -56,6 +58,15 @@ export const PRIVATE_PREFIXES = ['/account', '/selling', '/admin', '/watchlist',
 /** `/lots/024-2022-honda-civic-rs` */
 export function lotPath(slug: string): string {
   return `/lots/${encodeURIComponent(slug)}`;
+}
+
+/**
+ * A demo plate from seed/demo/media as the local lot preview serves it, optionally
+ * scaled down to `width` pixels: `/dev/lot/media/lot-024/01-cover.jpg?w=480`.
+ */
+export function devLotMediaPath(file: string, width?: number): string {
+  const path = `${routes.devLot}/media/${file.split('/').map(encodeURIComponent).join('/')}`;
+  return width ? `${path}?w=${width}` : path;
 }
 
 /** URL segment of a legal document: `buyer_terms` is served at `/legal/buyer-terms`. */
