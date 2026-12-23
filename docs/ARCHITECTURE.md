@@ -406,7 +406,7 @@ enqueued by `vehicles` on approval, handled by `media`); `auction.published` (pa
 `{"auction_id":"…"}`, enqueued by `bidding`, handled by `auctions` for saved-search
 alerts).
 
-**New migrations.** One file per domain when a schema change is unavoidable, numbered
-identity 00010, media 00011, vehicles 00012, auctions 00013, bidding 00014, settlement
-00015, notifications 00016, admin 00017; each with a tested `Down` and ending with
-`SELECT alder_apply_app_grants();`. Existing migration files are not edited.
+**New migrations.** Numbered in sequence without gaps after the last file in
+`db/migrations`, each with a tested `Down` and ending with
+`SELECT alder_apply_app_grants();`. Readiness compares versions, so a gap would make a
+database look out of date. A migration that has been applied anywhere is never edited.

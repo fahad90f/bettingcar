@@ -10,6 +10,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 
+	"github.com/fahad90f/bettingcar/internal/platform/audit"
 	"github.com/fahad90f/bettingcar/internal/platform/authz"
 	"github.com/fahad90f/bettingcar/internal/platform/casework"
 	"github.com/fahad90f/bettingcar/internal/platform/dualcontrol"
@@ -177,7 +178,10 @@ func TestEveryAdminOperationIsGuarded(t *testing.T) {
 
 			// Nothing so far was allowed, so nothing so far is on the record.
 			written := func() int {
-				return scalar[int](t, h, `SELECT count(*) FROM audit_log WHERE actor_user_id = $1`, a.allowed.ID)
+				// What an approved action does is recorded by the domain that does it,
+				// here the cancellation of the auction, with the requester's reason.
+				return scalar[int](t, h, `SELECT count(*) FROM audit_log WHERE actor_user_id = $1 AND action <> $2`,
+					a.allowed.ID, audit.ActionAuctionCancelled)
 			}
 			if n := written(); n != 0 {
 				t.Errorf("%d audit entries name the member of staff before the operation succeeded", n)
@@ -201,7 +205,8 @@ func TestEveryAdminOperationIsGuarded(t *testing.T) {
 				t.Errorf("%d audit entries by the member of staff after the operation, want %d", n, want)
 			}
 			if want == 1 {
-				got := scalar[string](t, h, `SELECT coalesce(reason, '') FROM audit_log WHERE actor_user_id = $1`, a.allowed.ID)
+				got := scalar[string](t, h, `SELECT coalesce(reason, '') FROM audit_log WHERE actor_user_id = $1 AND action <> $2`,
+					a.allowed.ID, audit.ActionAuctionCancelled)
 				if got != wantReason {
 					t.Errorf("the audit entry carries the reason %q, want %q", got, wantReason)
 				}

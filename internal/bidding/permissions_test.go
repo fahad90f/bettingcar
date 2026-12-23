@@ -211,7 +211,13 @@ func TestEligibilityIsDecidedAtConfirmation(t *testing.T) {
 	if _, err := h.Pool.Exec(testCtx, `UPDATE users SET status = 'suspended', status_changed_at = now() WHERE id = $1`, gone.ID); err != nil {
 		t.Fatal(err)
 	}
-	requireCode(t, gone.confirm(t, auction.ID, quoteD, openingMinor, newKey()), http.StatusUnauthorized, "unauthenticated")
+	// The token of the dead session is refused first; as the visitor this client now
+	// is, it is asked to sign in.
+	requireCode(t, gone.confirm(t, auction.ID, quoteD, openingMinor, newKey()), http.StatusForbidden, "csrf_invalid")
+	requireCode(t, gone.client.GET(t, auctionPath(auction.ID, "/me")), http.StatusUnauthorized, "unauthenticated")
+	if n := count(t, h, `SELECT count(*) FROM bid_commands WHERE user_id = $1`, gone.ID); n != 0 {
+		t.Errorf("%d commands were stored for a suspended account", n)
+	}
 
 	// A personal bid limit stops a bid above it and nothing below it.
 	limited := newBuyer(t, h, auction)

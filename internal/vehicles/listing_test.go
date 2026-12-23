@@ -270,19 +270,23 @@ func TestSellerListing_AnotherSellersListingIsNotFound(t *testing.T) {
 	terms := sellerTermsVersion(t, h)
 	for _, path := range []string{d.Path, unknown} {
 		requests := map[string]func() *testkit.Response{
-			"get":      func() *testkit.Response { return other.GET(t, path) },
-			"patch":    func() *testkit.Response { return other.PATCH(t, path, map[string]any{"version": d.Version}) },
-			"delete":   func() *testkit.Response { return other.DELETE(t, path) },
-			"findings": func() *testkit.Response { return other.PUT(t, path+"/findings", map[string]any{"version": d.Version, "findings": []any{}}) },
+			"get":    func() *testkit.Response { return other.GET(t, path) },
+			"patch":  func() *testkit.Response { return other.PATCH(t, path, map[string]any{"version": d.Version}) },
+			"delete": func() *testkit.Response { return other.DELETE(t, path) },
+			"findings": func() *testkit.Response {
+				return other.PUT(t, path+"/findings", map[string]any{"version": d.Version, "findings": []any{}})
+			},
 			"service records": func() *testkit.Response {
 				return other.PUT(t, path+"/service-records", map[string]any{"version": d.Version, "service_records": []any{}})
 			},
 			"disclosures": func() *testkit.Response {
 				return other.PUT(t, path+"/disclosures", map[string]any{"version": d.Version, "disclosures": []any{}})
 			},
-			"media":    func() *testkit.Response { return other.GET(t, path+"/media") },
-			"estimate": func() *testkit.Response { return other.POST(t, path+"/proceeds-estimate", map[string]any{"sale_price": "8475000"}) },
-			"preview":  func() *testkit.Response { return other.GET(t, path+"/preview") },
+			"media": func() *testkit.Response { return other.GET(t, path+"/media") },
+			"estimate": func() *testkit.Response {
+				return other.POST(t, path+"/proceeds-estimate", map[string]any{"sale_price": "8475000"})
+			},
+			"preview": func() *testkit.Response { return other.GET(t, path+"/preview") },
 			"submit": func() *testkit.Response {
 				return other.POST(t, path+"/submit", map[string]any{"version": d.Version, "accept_seller_terms_version": terms})
 			},

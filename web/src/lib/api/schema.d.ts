@@ -133,7 +133,10 @@ export interface paths {
          *     - `409 approval_expired`: `expires_at` has passed. The request is now `expired`
          *       and a new one is needed.
          *     - `409 approval_not_executable`: the action is no longer possible, for example
-         *       the auction has closed in the meantime. The request stays pending. Reject it.
+         *       the auction has closed in the meantime, or this deployment has nothing that
+         *       could carry the action out. The request stays pending. Reject it.
+         *
+         *     The person who made the request is told of the decision by email.
          *
          *     Permission: the approve permission of the request's action,
          *     `auctions.approve_live_cancellation` or `payout_destinations.approve_change`,
@@ -162,7 +165,8 @@ export interface paths {
          * Reject a two-person request
          * @description Closes the request without carrying out its action. A rejected cancellation leaves
          *     the auction running. A rejected payout destination becomes `rejected`, and the
-         *     seller's current destination stays in use.
+         *     seller's current destination stays in use. The person who made the request is told
+         *     of the decision by email.
          *
          *     - `409 same_person_approval`: the person who made the request cannot decide it.
          *       They withdraw it instead, with `withdrawAdminApproval`.
@@ -485,6 +489,10 @@ export interface paths {
          *     entries are being written. Send `next_before` of one page as `before` to get the
          *     next, older page.
          *
+         *     Reading the log is itself recorded, as `audit_log.viewed` with the filters used.
+         *     There is no operation that changes or removes an entry, and the database refuses
+         *     both to every role.
+         *
          *     Permission: `audit_log.view`.
          */
         get: operations["listAdminAuditLog"];
@@ -594,6 +602,7 @@ export interface paths {
          *     - `422 staff_account`: a staff account can never be approved to bid.
          *     - `422 identity_document_missing`: approval needs an identity document on file
          *       that has passed the malware scan.
+         *     - `422 cannot_act_on_own_account`: nobody decides their own profile.
          *
          *     Permission: `bidders.review`.
          */
@@ -774,11 +783,19 @@ export interface paths {
          *     settlement, or the person who sent the report or support request.
          *
          *     The text is itself the record, so this is the one staff request without a separate
-         *     `reason`. A resolved or dismissed case still accepts notes and messages: a
-         *     follow-up is part of the record.
+         *     `reason`: the audit entry carries the text. A resolved or dismissed case still
+         *     accepts notes and messages: a follow-up is part of the record.
          *
-         *     `422 message_not_allowed`: a `suspicious_bidding` case has no parties to write
-         *     to. The accounts under review are never told about it through the case.
+         *     How a message reaches the people involved depends on the case. The buyer and the
+         *     seller of a settlement read it on the settlement's page. The person who sent a
+         *     report or a support request has no such page, so the message is sent to them by
+         *     email, to the address the report or the request came from.
+         *
+         *     `422 message_not_allowed`: the case has nobody a message could reach. A
+         *     `suspicious_bidding` case has no parties to write to: the accounts under review
+         *     are never told about it through the case. A `report` or `support_request` case
+         *     cannot be written to while this deployment has no email sender, or when it was
+         *     opened without an address. `detail` says which. Add a note instead.
          *
          *     Permission: the permission of the case's type (see `listAdminCases`).
          */
@@ -850,13 +867,19 @@ export interface paths {
          *
          *     Problems:
          *
+         *     - `400 validation_failed`: `resolution_code` is missing, or was sent together
+         *       with `dismiss`; `payment_due_at` is missing with `extend_deadline`, was sent
+         *       with another code, or is not in the future.
          *     - `409 case_closed`: the case is already resolved or dismissed.
          *     - `422 resolution_not_applicable`: the code is not an outcome of this case's type.
          *     - `422 resolution_blocked`: the outcome cannot take effect, for example a refund
          *       after the seller's proceeds have been released, or `manual_reconcile` while the
-         *       provider still disagrees. `detail` says what stands in the way.
+         *       provider still disagrees. It is also the answer when this deployment has
+         *       nothing that could carry out the outcomes of the case's type. `detail` says
+         *       what stands in the way, and nothing has changed.
          *
          *     Permission: the permission of the case's type (see `listAdminCases`).
+         *     `suspend_accounts` needs `users.suspend` as well: `403 forbidden` without it.
          */
         post: operations["resolveAdminCase"];
         delete?: never;
@@ -1002,7 +1025,8 @@ export interface paths {
          *
          *     Findings can change while the listing is `submitted`, `changes_requested` or
          *     `approved`: `409 listing_not_editable` before the first submission and once the
-         *     auction is published.
+         *     auction is published. A member of staff cannot enter findings for a listing of
+         *     their own or of a seller whose team they are on (`403 forbidden`).
          *
          *     Permission: `listings.review`.
          */
@@ -1038,7 +1062,8 @@ export interface paths {
          *
          *     Inspections can be added while the listing is `submitted`, `changes_requested`
          *     or `approved`: `409 listing_not_editable` before the first submission and once
-         *     the auction is published.
+         *     the auction is published. A member of staff cannot record one for a listing of
+         *     their own or of a seller whose team they are on (`403 forbidden`).
          *
          *     Permission: `listings.review`.
          */
@@ -1075,10 +1100,26 @@ export interface paths {
          *     rejection, so write them for the seller.
          *
          *     - `409 decision_not_applicable`: the listing is not `submitted`.
+         *     - `403 forbidden`: the listing is the caller's own, or the caller is on its
+         *       seller's team. Nobody reviews a listing they have a stake in.
          *     - `422 listing_not_approvable`: approval is blocked. `blockers` lists every
-         *       reason: the seller profile is not verified (`seller_not_verified`), a media
-         *       asset has not finished processing (`media_not_ready`), or a required
-         *       photograph has no usable image (`required_photo_missing`).
+         *       reason at once:
+         *
+         *       | `code` | Meaning |
+         *       |---|---|
+         *       | `seller_not_verified` | The seller profile is not `verified`. |
+         *       | `media_not_ready` | A file has not finished processing. |
+         *       | `media_redaction_unreviewed` | A photograph has not been reviewed for redaction. |
+         *       | `media_redaction_pending` | A photograph is marked as needing redaction and has not been redacted. |
+         *       | `required_photo_missing` | A required photo slot has no usable photograph. |
+         *       | `contact_details` | A text the lot page publishes contains a telephone number, an email address or a web address. |
+         *       | `duplicate_vehicle` | Another active listing has the same chassis or registration number. |
+         *       | `verification_evidence_missing` | A verification label no longer has the evidence it rests on. |
+         *
+         *       A blocker about one file names it in `asset_id`.
+         *
+         *     An approval lets the listing's photographs be published, which is why every
+         *     one of them must be processed and reviewed for redaction first.
          *
          *     Permission: `listings.review`.
          */
@@ -1116,15 +1157,18 @@ export interface paths {
          *     | `ownership_document_seen` | An `ownership_document` asset on the listing that passed the malware scan. |
          *     | `chassis_number_matched` | The `ownership_document_seen` label in the same request. |
          *     | `independent_inspection` | An inspection with source `independent`. |
+         *     | `registration_checked` | A `note` saying what was looked up, and where. |
          *
          *     A label whose evidence is missing is refused with
          *     `422 verification_evidence_missing`, and `errors` names each one.
-         *     `registration_checked` records a look-up made outside the platform, so nothing can
-         *     be checked for it: say in its note what was looked up, and where.
+         *     `registration_checked` records a look-up made outside the platform, so its note
+         *     is the only record of it and is required.
          *
          *     Labels can change while the listing is `submitted`, `changes_requested` or
          *     `approved`. Before the first submission, and once the auction is published and
          *     the labels are frozen with the listing, the answer is `409 listing_not_editable`.
+         *     A member of staff cannot label a listing of their own or of a seller whose team
+         *     they are on (`403 forbidden`).
          *
          *     Permission: `listings.review`.
          */
@@ -1301,8 +1345,9 @@ export interface paths {
          *     null when the session's roles do not grant the permission named for it, so a
          *     console shows exactly the queues its user can work.
          *
-         *     The health signals are shown to every member of staff. Any of them staying above
-         *     zero means something needs attention that no queue will surface.
+         *     The health signals are shown to every member of staff. They are counted from the
+         *     database when the request arrives, so they describe this moment. Any of them
+         *     staying above zero means something needs attention that no queue will surface.
          *
          *     Permission: any staff role.
          */
@@ -1393,6 +1438,8 @@ export interface paths {
          *     - `409 decision_not_applicable`: the destination is not `pending_approval`.
          *     - `409 approval_already_pending`: a request for this destination is already
          *       waiting for its second seat.
+         *     - `403 forbidden`: the destination is the caller's own. Nobody takes a seat in
+         *       the approval of their own bank account.
          *
          *     Permission: `payout_destinations.request_change`.
          */
@@ -1479,16 +1526,26 @@ export interface paths {
          *
          *     | Type | Matches |
          *     |---|---|
-         *     | `user` | Email address, display name, legal name and phone number |
-         *     | `listing` | Make, model and trim |
-         *     | `auction` | Lot number (`24`, `024` or `Lot 24`), make, model and trim |
-         *     | `settlement` | Lot number, and invoice or statement number |
-         *     | `case` | Case number and title |
+         *     | `user` | The whole email address, the whole phone number, or part of the display name or the legal name |
+         *     | `listing` | Lot number, the whole chassis number or its last six characters, or part of the make, model and trim |
+         *     | `auction` | Lot number (`24`, `024` or `Lot 24`), or part of the make, model and trim |
+         *     | `settlement` | Lot number, or the whole invoice or statement number |
+         *     | `case` | Case number, or part of the title |
+         *
+         *     An email address, a phone number and a chassis number are matched whole and never
+         *     in part, so the search cannot be used to collect them. A chassis number is
+         *     compared through its keyed index: the number itself is not read.
          *
          *     Results are grouped by type in the order of the table and are newest first within
-         *     a type. A result names the record and nothing more. Open the record through its
-         *     own endpoint, which applies that record's permission. Users are included only
-         *     when the session also holds `users.view`.
+         *     a type. A result names the record and nothing more: it never carries a chassis or
+         *     registration number, a phone number, a legal name or a reserve, whatever `q`
+         *     matched on. Open the record through its own endpoint, which applies that record's
+         *     permission. Users are included only when the session also holds `users.view`,
+         *     and cases only of the types the session may work (see `listAdminCases`).
+         *
+         *     Every search is recorded in the audit log with the kind of query (an email
+         *     address, a phone number, a number, an identifier or words) and never with `q`
+         *     itself.
          *
          *     Permission: `records.view`.
          */
@@ -1592,6 +1649,9 @@ export interface paths {
          *
          *     `422 identity_document_missing`: verification needs an identity document on file
          *     that has passed the malware scan.
+         *
+         *     `403 forbidden`: the profile is the caller's own, or the caller is on the
+         *     seller's team.
          *
          *     Permission: `sellers.review`.
          */
@@ -1762,6 +1822,9 @@ export interface paths {
          *       money is no longer held for this sale.
          *     - `409 payments_unavailable`: no payment provider is configured in this
          *       deployment.
+         *     - `409 settlement_on_hold`: a dispute or default review is open on the
+         *       settlement. Money does not move while a case is undecided: decide the case
+         *       first.
          *     - `422 refund_exceeds_payment`: `amount` is more than was paid and not yet
          *       refunded.
          *
@@ -1973,17 +2036,26 @@ export interface paths {
          * Search the catalogue
          * @description One of three views: `live` (bidding is open, or the deadline has passed and the
          *     result is being confirmed), `upcoming` (published, not yet started) and `results`
-         *     (closed and cancelled lots).
+         *     (closed and cancelled lots). A draft is in no view. A cancelled lot is in the
+         *     results view only, and an `outcome` filter leaves it out.
          *
          *     Filters combine with AND; the values of a multi-value filter combine with OR and
          *     are sent comma separated (`make=Honda,Toyota`). Text values match case-insensitively
          *     and cannot contain a comma. A price filter applies to the price shown on the card
          *     (`display_price.amount`), so a lot with no price to show never matches one.
          *
-         *     The response echoes the filters as the server normalised them and lists the sorts
-         *     the view supports, default first. A `sort` the view does not support falls back to
-         *     that default rather than failing. With a session cookie every card reports
-         *     `watching`; without one it is null.
+         *     `q` is split into words, and a lot matches when every word is part of its make,
+         *     model and trim taken together, or is close to one of their words (a word of four
+         *     letters or more may carry a typing mistake).
+         *
+         *     The response echoes the filters as the server normalised them (values trimmed,
+         *     repeated values dropped, a blank `q` and an `outcome` outside the results view
+         *     left out) and lists the sorts the view supports, default first. A `sort` the view
+         *     does not support falls back to that default rather than failing. Lots that are
+         *     equal under the sort are in lot-number order, so paging is stable. A parameter
+         *     whose value is not valid answers `400 validation_failed` with one entry in
+         *     `errors` for each. With a session cookie every card reports `watching`; without
+         *     one it is null.
          */
         get: operations["listAuctions"];
         put?: never;
@@ -2219,7 +2291,11 @@ export interface paths {
          *     upcoming or live (`409 questions_closed` afterwards).
          *
          *     The caller needs a verified email address (`403 verification_required`) and
-         *     cannot be the seller of the lot (`403 forbidden`).
+         *     cannot be the seller of the lot or a member of the seller's team (`403 forbidden`).
+         *
+         *     A question is published text, so one that carries a phone number, an email address
+         *     or a web address is refused with `400 validation_failed` (field code
+         *     `contact_details`). Questions are rate limited per account.
          */
         post: operations["askAuctionQuestion"];
         delete?: never;
@@ -2296,10 +2372,14 @@ export interface paths {
          *     booking: the status stays `requested` until the seller confirms or declines it.
          *
          *     The caller needs a verified email address (`403 verification_required`) and
-         *     cannot be the seller of the lot (`403 forbidden`). The request is refused with
-         *     `409` when the lot offers no viewings or is no longer upcoming or live
-         *     (`viewing_not_available`), and when the caller already has a request for this lot
-         *     that is `requested` or `confirmed` (`viewing_request_exists`).
+         *     cannot be the seller of the lot or a member of the seller's team (`403 forbidden`).
+         *     The request is refused with `409` when the lot offers no viewings or is no longer
+         *     upcoming or live (`viewing_not_available`), and when the caller already has a
+         *     request for this lot that is `requested` or `confirmed` (`viewing_request_exists`).
+         *
+         *     The seller sees the request under the caller's alias in the auction, never under
+         *     a name, and is told by notification that a request is waiting. Nothing about
+         *     either account is passed to the other: what the two exchange is what they write.
          */
         post: operations["createViewingRequest"];
         delete?: never;
@@ -2320,7 +2400,11 @@ export interface paths {
          * @description The values each filter can take in one view and how many lots carry each of them,
          *     counted over the whole view regardless of any filter in use. Values with no lots are
          *     left out. Makes, models and cities are in alphabetical order; the other lists start
-         *     with the most common value.
+         *     with the most common value. Spellings of a make, a model or a city that differ only
+         *     in case are one value, as they are for the filter.
+         *
+         *     `reserve_statuses` counts the public reserve status of each lot. The reserve value
+         *     plays no part in it and is never published.
          */
         get: operations["getAuctionFacets"];
         put?: never;
@@ -2520,9 +2604,10 @@ export interface paths {
         put?: never;
         /**
          * Complete a fresh verification with a passkey
-         * @description The passkey counterpart of `reauthenticate`, with the same result. An assertion
-         *     that does not verify answers `422 invalid_credentials`, a stale challenge
-         *     `422 challenge_expired`; in both cases the session stays valid.
+         * @description The passkey counterpart of `reauthenticate`, with the same result. The ceremony
+         *     requires user verification, so the session has also passed a second factor. An
+         *     assertion that does not verify answers `422 invalid_credentials`, a stale
+         *     challenge `422 challenge_expired`; in both cases the session stays valid.
          */
         post: operations["finishPasskeyReauth"];
         delete?: never;
@@ -2599,6 +2684,11 @@ export interface paths {
          * @description Proves that the person using the session is still the account holder. Afterwards
          *     the operations that need a fresh verification succeed until `fresh_until`. The
          *     session cookie is replaced and the CSRF token changes.
+         *
+         *     A password alone is enough only for an account without a confirmed authenticator
+         *     app. An account that has one sends the app's current `code` as well:
+         *     `422 code_required` when it is left out, `422 invalid_code` when it is wrong or
+         *     was already used. A session that gives the code has also passed a second factor.
          *
          *     A wrong password answers `422 invalid_credentials`; the session stays valid.
          *     An account that has no password answers `409 password_not_set` and uses a passkey
@@ -2807,9 +2897,9 @@ export interface paths {
          *     any other address is refused with `422 not_a_demo_account`, whether or not an
          *     account exists for it.
          *
-         *     No session is needed. As with any POST, a request that already carries a
-         *     session cookie needs the `X-CSRF-Token` header, and one sent by another site is
-         *     refused: `403`.
+         *     No session is needed. As with any POST, the request needs the `X-CSRF-Token`
+         *     header (the session's token, or a visitor's from `GET /v1/session`), and one
+         *     sent by another site is refused: `403`.
          *
          *     Registered only when `APP_ENV=local` and `DEMO_MODE=true`.
          */
@@ -2874,6 +2964,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dev/sandbox-payments/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The checkout token of a sandbox payment: the last path segment of the
+                 *     `redirect_url` that `createSettlementCheckout` returned.
+                 * @example psb_Zk3vQ8mT1xWc7Jd2Lr5Nf9Ha4Yb6Ue0Sg3Pi8Ko1Mq5
+                 */
+                token: components["parameters"]["DevSandboxCheckoutToken"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read a sandbox payment for the sandbox's hosted payment page
+         * @description What the sandbox's payment page shows: who is asking for the money, how much,
+         *     for which order, and where to send the buyer afterwards. The page is the
+         *     `redirect_url` of `createSettlementCheckout`,
+         *     `{web origin}/dev/sandbox-payments/{token}`.
+         *
+         *     The checkout token in the path is the only credential, as on a real provider's
+         *     hosted page: whoever holds the address may read the payment and complete it.
+         *     The token cannot be guessed and is not the payment reference. No session is
+         *     needed.
+         *
+         *     Nothing here asks for, accepts or stores a card number or a security code. The
+         *     sandbox moves no money.
+         *
+         *     `can_decide` is true while the payment waits for an outcome. Once it has one,
+         *     the page has nothing left to offer but the way back (`return_path`).
+         *
+         *     Registered only when demo facilities are enabled and the payment provider is
+         *     `sandbox`.
+         */
+        get: operations["getDevSandboxPayment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dev/sandbox-payments/{token}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The checkout token of a sandbox payment: the last path segment of the
+                 *     `redirect_url` that `createSettlementCheckout` returned.
+                 * @example psb_Zk3vQ8mT1xWc7Jd2Lr5Nf9Ha4Yb6Ue0Sg3Pi8Ko1Mq5
+                 */
+                token: components["parameters"]["DevSandboxCheckoutToken"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose how a sandbox payment ends
+         * @description Stands in for the buyer paying, or failing to pay, on a provider's page. The
+         *     sandbox records the outcome in its own ledger and then reports it the way a
+         *     provider does: by signed events delivered over HTTP to
+         *     `POST /v1/webhooks/payments/sandbox`, from a background job, after this request
+         *     has been answered.
+         *
+         *     | `outcome` | What the sandbox does |
+         *     |---|---|
+         *     | `succeed` | The payment succeeds. One `payment_succeeded` event is delivered. |
+         *     | `fail` | The attempt fails. One `payment_failed` event is delivered. The buyer can open a new checkout. |
+         *     | `delay` | The payment is left processing: a `payment_pending` event is delivered now, and `payment_succeeded` only after `delay_seconds` (30 when left out). Until then the settlement stays unpaid, wherever the browser goes. |
+         *     | `succeed_duplicate_event` | The payment succeeds and the same `payment_succeeded` event is delivered twice. The second delivery is answered as a duplicate and changes nothing. |
+         *     | `succeed_events_out_of_order` | The payment succeeds, and the `payment_succeeded` event is delivered before the older `payment_pending` event. The late one is recorded as stale. |
+         *
+         *     **The answer is not proof of payment.** It shows the sandbox's own record. The
+         *     settlement changes only when the signed event has been verified and applied, so
+         *     after this call send the browser to `return_path` and read
+         *     `GET /v1/me/settlements/{id}/payment` until the result has arrived.
+         *
+         *     - `409 sandbox_payment_already_decided`: the payment already has an outcome.
+         *
+         *     No session is needed. As with any POST, a request that carries a session cookie
+         *     needs the `X-CSRF-Token` header, and one sent by another site is refused: `403`.
+         *
+         *     Registered only when demo facilities are enabled and the payment provider is
+         *     `sandbox`.
+         */
+        post: operations["decideDevSandboxPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/fees/buyer-estimate": {
         parameters: {
             query?: never;
@@ -2888,7 +3074,11 @@ export interface paths {
          * @description Runs the one fee calculator that also prices bid quotes and settlement statements,
          *     so the three can never disagree. With `auction_id` the auction's frozen fee schedule
          *     is used (`404` when it names no published auction); without it, the current
-         *     schedule.
+         *     schedule (`404` when none is published).
+         *
+         *     The amount is validated as a bid is: it must be greater than zero and a whole
+         *     multiple of the bid unit (`AuctionState.bid_unit` of the auction, otherwise
+         *     `BiddingRules.bid_unit`). Anything else answers `400 validation_failed`.
          *
          *     Nothing is stored and no session is needed. It is still a POST: a request that
          *     carries a session cookie needs the `X-CSRF-Token` header, and one sent by another
@@ -2912,7 +3102,8 @@ export interface paths {
          * Get the fee schedule applied to newly published auctions
          * @description The published schedule for the market currency, buyer and seller side. An auction
          *     keeps the schedule it was published with: read that one from the lot
-         *     (`LotDetail.terms.fee_schedule`), not from here.
+         *     (`LotDetail.terms.fee_schedule`), not from here. `404` when no schedule is
+         *     published for the market currency.
          */
         get: operations["getCurrentFeeSchedule"];
         put?: never;
@@ -2935,7 +3126,11 @@ export interface paths {
         /**
          * Estimate what a seller would receive for a given sale price
          * @description Applies the current fee schedule with the same calculator that produces seller
-         *     statements. Nothing is stored and no session is needed. It is still a POST: a request
+         *     statements (`404` when no schedule is published). A sale price is a winning bid, so
+         *     it is validated as one: greater than zero and a whole multiple of
+         *     `BiddingRules.bid_unit`, or `400 validation_failed`.
+         *
+         *     Nothing is stored and no session is needed. It is still a POST: a request
          *     that carries a session cookie needs the `X-CSRF-Token` header, and one sent by another
          *     site is refused.
          */
@@ -2955,9 +3150,15 @@ export interface paths {
         };
         /**
          * Get the home page selection
-         * @description The featured lot and three short lists. The featured lot is the best-ranked
-         *     featured auction that is live; when none is live, the next one to start; otherwise
-         *     it is null and `featured_reason` is `none`.
+         * @description The featured lot and three short lists. A featured lot is always one that staff
+         *     gave a rank (`setAdminAuctionFeatured`): the best-ranked one that is live or, when
+         *     none is live, the ranked one that starts next. When no ranked lot is live or
+         *     upcoming, `featured` is null and `featured_reason` is `none`; another lot is never
+         *     put in its place.
+         *
+         *     `ending_soon` holds lots that are open for bidding, `upcoming` lots that have not
+         *     started and `recent_results` lots that closed as sold or unsold. A cancelled lot is
+         *     in none of them. `counts` are the sizes of the live and upcoming catalogue views.
          *
          *     With a session cookie every card reports `watching`; without one it is null.
          */
@@ -3202,7 +3403,7 @@ export interface paths {
          *     | `ready` | `UserStreamReady` | once, when the connection opens |
          *     | `notification` | `UserStreamNotification` | when a notification is created for the caller |
          *     | `bid_standing` | `UserStreamBidStanding` | when the caller's standing in an auction changes |
-         *     | `resync` | `UserStreamResync` | in place of events dropped for a slow connection |
+         *     | `resync` | `UserStreamResync` | in place of events that were lost on the way |
          *     | `heartbeat` | `StreamHeartbeat` | every 15 seconds |
          *
          *     - The stream is a hint, never a record. Events carry no `id` and nothing is
@@ -3213,9 +3414,18 @@ export interface paths {
          *       they are outbid, when they take the lead and when the auction ends.
          *     - Events concern the caller alone. No event names another user, and none reveals a
          *       reserve value.
-         *     - When heartbeats stop arriving the connection is stale: fall back to polling.
+         *     - `notification` is sent only for a notification that is delivered in the app:
+         *       one whose type the account holder switched off in the app is not announced.
+         *     - `resync` stands for events this connection will not receive: the client read
+         *       too slowly, or the server lost its own feed of events for a moment.
+         *     - `server_time` of `ready` and `heartbeat` is the database's clock. When
+         *       heartbeats stop arriving the connection is stale: fall back to polling.
          *     - The server ends the stream when the session ends. A reconnection then answers
          *       `401`, after which `EventSource` stops trying.
+         *     - An account may hold eight streams open at once, across its tabs and devices.
+         *       One more, and connecting faster than the rate limit allows, answers
+         *       `429 rate_limited` with `Retry-After`. `EventSource` does not retry after a
+         *       `429`: wait as long as `Retry-After` says, or fall back to polling.
          */
         get: operations["streamMyEvents"];
         put?: never;
@@ -3279,7 +3489,20 @@ export interface paths {
          *
          *     A locked type is always delivered on both channels. Sending `false` for one of its
          *     channels fails validation on that entry with the field code `locked`; nothing is
-         *     saved.
+         *     saved. Sending `true` for both is accepted and changes nothing.
+         *
+         *     An entry at fault makes the whole request `400 validation_failed`: nothing is
+         *     saved, the valid entries of the same request included. `errors` names each one as
+         *     `preferences.<index>.<member>`, or as `preferences` when the list itself is at
+         *     fault:
+         *
+         *     | Field code | Meaning |
+         *     |---|---|
+         *     | `locked` | The type is locked and the channel was sent as `false`. |
+         *     | `invalid` | `type` is not a type of the catalogue. |
+         *     | `duplicate` | The type appears earlier in the same request. |
+         *     | `required` | `type`, `in_app` or `email` is missing, or `preferences` is empty. |
+         *     | `too_many` | More than 64 entries. |
          *
          *     Switching the email channel on does not make email available: when this deployment
          *     has no mail sender (`GET /v1/meta`, `features.email_available`), nothing is sent
@@ -3462,7 +3685,9 @@ export interface paths {
         /**
          * Finish adding a passkey to the account
          * @description Verifies the browser's attestation against the stored challenge and saves the
-         *     passkey. The account holder is told by notification.
+         *     passkey. The ceremony requires user verification, so the current session is
+         *     marked as having passed a second factor; it continues with a new cookie and CSRF
+         *     token. The account holder is told by notification.
          *
          *     An attestation that does not verify answers `422 passkey_verification_failed`, a
          *     stale challenge `422 challenge_expired`, and a passkey that is already registered
@@ -3514,9 +3739,12 @@ export interface paths {
         put?: never;
         /**
          * Save a catalogue search
-         * @description Stores a set of catalogue filters under a name. `notify_in_app` and `notify_email`
-         *     choose how the caller hears about newly published lots that match. An account can
-         *     hold a limited number of saved searches (`409 saved_search_limit_reached`).
+         * @description Stores a set of catalogue filters under a name. The filters are validated like
+         *     the parameters of `GET /v1/auctions` and stored as the server normalised them.
+         *     `notify_in_app` and `notify_email` choose how the caller hears about newly
+         *     published lots that match; with both false the search sends nothing. A search
+         *     saved on the `results` view never matches a new lot. An account can hold 25 saved
+         *     searches (`409 saved_search_limit_reached`, with the `limit` in the problem).
          */
         post: operations["createSavedSearch"];
         delete?: never;
@@ -3684,7 +3912,10 @@ export interface paths {
          *     - `403 forbidden`: the caller is the seller.
          *
          *     In a local demo deployment the provider is a sandbox, the order is marked
-         *     `sandbox` and no money moves.
+         *     `sandbox` and no money moves. Its hosted page is the web application's
+         *     `/dev/sandbox-payments/{token}`, which is what `redirect_url` then holds; that
+         *     page reads and completes the payment through `getDevSandboxPayment` and
+         *     `decideDevSandboxPayment`.
          */
         post: operations["createSettlementCheckout"];
         delete?: never;
@@ -3933,8 +4164,8 @@ export interface paths {
          *     are kept.
          *
          *     From now on a password sign-in answers `mfa_required`. The current session is
-         *     marked as having passed a second factor, and the account holder is told by
-         *     notification.
+         *     marked as having passed a second factor and continues with a new cookie and CSRF
+         *     token, and the account holder is told by notification.
          *
          *     A wrong code answers `422 invalid_code`. Without a pending secret the answer is
          *     `409 totp_not_pending`.
@@ -4156,7 +4387,11 @@ export interface paths {
          * @description Everything a client needs to present the marketplace without hard-coding it: the
          *     brand, the market's locale, currency and time zone, which integrations are really
          *     available, the bidding rules, and the published definitions of verification labels
-         *     and photo slots. The values change only with a deployment.
+         *     and photo slots. The values change only with a deployment, and the response is
+         *     sent with `Cache-Control: public, max-age=300`.
+         *
+         *     `features` says what is really available: an email or SMS driver that only
+         *     captures messages locally, or that sends nothing, is reported as unavailable.
          */
         get: operations["getMeta"];
         put?: never;
@@ -4183,6 +4418,10 @@ export interface paths {
          *
          *     `is_illustrative` marks drawings that stand in for photographs. Every image of the
          *     demonstration data is one: it is not evidence of the condition of any real vehicle.
+         *
+         *     The credits of a cancelled lot stay listed for as long as its page shows the images.
+         *     The list is the same for every caller and is sent with
+         *     `Cache-Control: public, max-age=300`.
          */
         get: operations["listPhotoCredits"];
         put?: never;
@@ -4267,6 +4506,8 @@ export interface paths {
          *     - Choosing `no_reserve` clears a stored reserve.
          *     - A listing can be changed while it is `draft` or `changes_requested`
          *       (`409 listing_not_editable` otherwise).
+         *     - A listing in `changes_requested` still holds its vehicle: giving it the chassis
+         *       number of another active listing answers `409 duplicate_vehicle`.
          */
         patch: operations["updateSellerListing"];
         trace?: never;
@@ -4574,8 +4815,12 @@ export interface paths {
          *
          *     - `422 listing_incomplete` when anything required is missing or inconsistent: a
          *       section, a required photograph, the ownership document, the owner's authority for
-         *       an agent, a reserve below the proposed opening bid, or an upload that is still
-         *       being processed. `errors` has one entry for each thing to correct, its `field`
+         *       an agent, a disclosure for a declared accident or lien, a reserve below the
+         *       proposed opening bid, or an upload that is still being processed. A text the lot
+         *       page publishes (the ownership notes, the service history, the description, the
+         *       known faults, the viewing notes) must not contain a telephone number, an email
+         *       address or a web address: such a field is reported with the code
+         *       `contact_details`. `errors` has one entry for each thing to correct, its `field`
          *       starting with the section, and `completeness` gives the same picture by section.
          *     - `409 duplicate_vehicle` when the chassis number already has an active listing,
          *       under any account. A vehicle can be listed once at a time.
@@ -4583,7 +4828,7 @@ export interface paths {
          *     - `409 version_conflict` when the listing changed after the client read it, and
          *       `409 listing_not_editable` when it is not a draft.
          *     - `403 verification_required` until the email address and the mobile number are
-         *       both verified.
+         *       both verified, and `403 forbidden` while the seller profile is suspended.
          */
         post: operations["submitListing"];
         delete?: never;
@@ -4674,7 +4919,8 @@ export interface paths {
          *
          *     - Needs a fresh verification (`403 reauth_required`) and a verified email address
          *       (`403 verification_required`).
-         *     - The seller profile must have been submitted (`409 seller_profile_required`).
+         *     - The seller profile must have been submitted (`409 seller_profile_required`)
+         *       and must not be suspended (`403 forbidden`).
          *     - Only one request can wait at a time (`409 payout_change_pending`).
          *     - An IBAN whose check digits are wrong fails validation on `iban`.
          *
@@ -4768,7 +5014,11 @@ export interface paths {
          * @description Stores the answer for moderation: it is published only after staff have reviewed
          *     it, so the answer comes back with status `pending`. A published answer is a
          *     statement about the vehicle that buyers may rely on, like the listing itself.
+         *     The seller of the lot answers, or a member of the seller's team; to anyone else
+         *     the question does not exist (`404`).
          *
+         *     - `400 validation_failed` (field code `contact_details`): the answer carries a
+         *       phone number, an email address or a web address.
          *     - `409 question_already_answered`: an answer is pending or published. An answer
          *       that was rejected can be replaced.
          *     - `409 questions_closed`: the auction has ended.
@@ -4857,7 +5107,8 @@ export interface paths {
          * Confirm, decline or cancel a viewing
          * @description A `requested` viewing can be `confirmed` or `declined`; a `confirmed` one can be
          *     `cancelled`. Any other change answers `409 viewing_request_closed`. The buyer is
-         *     told by notification and reads `response_note` in their own list of requests.
+         *     told by notification and reads `response_note` in their own list of requests. A
+         *     reply without a note keeps the note given before.
          */
         post: operations["respondToViewingRequest"];
         delete?: never;
@@ -4876,8 +5127,10 @@ export interface paths {
         /**
          * Describe the current session and get its CSRF token
          * @description Answers for visitors as well as signed-in accounts, so it never returns `401`: a
-         *     request without a valid session cookie gets `authenticated: false` and an anonymous
-         *     CSRF token. An expired or revoked cookie is treated the same way and is cleared.
+         *     request without a valid session cookie gets `authenticated: false` and a
+         *     visitor's CSRF token, together with the `alder_csrf` cookie the token belongs to
+         *     when the browser does not hold one yet. An expired or revoked session cookie is
+         *     treated the same way and is cleared.
          *
          *     Call it on page load and again after anything that changes the authentication
          *     state. The response is never cached.
@@ -4901,7 +5154,11 @@ export interface paths {
         /**
          * List the public lot pages for the sitemap
          * @description Every published lot that is upcoming, live or closed, in lot-number order. Cancelled
-         *     lots stay reachable but are not listed.
+         *     lots stay reachable but are not listed. `last_modified` is the latest of the lot's
+         *     publication, the opening of bidding, its last bid and its close.
+         *
+         *     The list carries no price and is the same for every caller, so it is sent with
+         *     `Cache-Control: public, max-age=300`.
          */
         get: operations["listSitemapLots"];
         put?: never;
@@ -4927,6 +5184,13 @@ export interface paths {
          *     linked to the account and, as for any POST, the `X-CSRF-Token` header is required.
          *     The form is rate limited per client address. `201` means the message was stored for
          *     the support team, not that anyone has read it.
+         *
+         *     A case is opened for the message, and an acknowledgement with its case number is
+         *     sent to the address given. `acknowledgement` in the receipt says what happened to
+         *     that email: with `unavailable` this deployment has no email sender and nothing was
+         *     sent, so show the case number and do not promise an email.
+         *
+         *     `400 validation_failed` names each field that is missing, too short or too long.
          */
         post: operations["createSupportRequest"];
         delete?: never;
@@ -4944,7 +5208,9 @@ export interface paths {
         };
         /**
          * List the current legal documents
-         * @description The published version of each kind of document, without the body text.
+         * @description The published version of each kind of document, without the body text. Like the
+         *     other three terms operations it carries no price and is sent with
+         *     `Cache-Control: public, max-age=300`.
          */
         get: operations["listTerms"];
         put?: never;
@@ -6498,9 +6764,11 @@ export interface components {
         /**
          * @description Why a listing cannot be approved or an auction cannot be published.
          *     `reviewAdminListing` and `publishAdminAuction` say which codes they use.
+         *     `contact_details`, `duplicate_vehicle` and `verification_evidence_missing`
+         *     are used by `reviewAdminListing` alone.
          * @enum {string}
          */
-        AdminBlockerCode: "listing_not_approved" | "seller_not_verified" | "media_not_ready" | "media_redaction_unreviewed" | "media_redaction_pending" | "required_photo_missing" | "reserve_mismatch" | "start_time_passed" | "fee_schedule_unavailable" | "buyer_terms_unavailable";
+        AdminBlockerCode: "listing_not_approved" | "seller_not_verified" | "media_not_ready" | "media_redaction_unreviewed" | "media_redaction_pending" | "required_photo_missing" | "contact_details" | "duplicate_vehicle" | "verification_evidence_missing" | "reserve_mismatch" | "start_time_passed" | "fee_schedule_unavailable" | "buyer_terms_unavailable";
         /**
          * @description A case with its history and the records it is about.
          * @example {
@@ -6965,8 +7233,12 @@ export interface components {
             sort_order: number;
             status: components["schemas"]["HandoverStepStatus"];
         };
-        /** @description Signs that the platform is not keeping up with itself. All three are zero when it is. */
+        /** @description Signs that the platform is not keeping up with itself. All of them are zero when it is. */
         AdminHealthSignals: {
+            /** @description Pending two-person requests that expire within the next two hours. */
+            expiring_approvals: number;
+            /** @description Emails of the last 24 hours whose delivery failed, which includes a deployment without an email sender. */
+            failed_emails: number;
             /**
              * @description Background jobs whose last attempt failed: those waiting to be retried and
              *     those that have used up their attempts.
@@ -6978,7 +7250,19 @@ export interface components {
              *     means the closing worker is not running.
              */
             overdue_auctions: number;
-            /** @description Payment orders listed by `listAdminPaymentDiscrepancies`. */
+            /**
+             * @description Background jobs nothing is working through: due for more than five minutes
+             *     without a worker taking them, or running for more than five minutes. A
+             *     number that stays above zero means no worker is running, or none knows how
+             *     to do the job.
+             */
+            stalled_jobs: number;
+            /**
+             * @description Payments on which the provider and the platform disagree: those with a
+             *     provider event of the last seven days that was recorded as a mismatch or as
+             *     naming no order of ours, and that no later event has been applied to.
+             *     `listAdminPaymentDiscrepancies` lists the orders concerned.
+             */
             unreconciled_payments: number;
         };
         /**
@@ -7894,8 +8178,11 @@ export interface components {
          * @example {
          *       "generated_at": "2026-12-23T11:00:00Z",
          *       "health": {
+         *         "expiring_approvals": 0,
+         *         "failed_emails": 0,
          *         "failed_jobs": 0,
          *         "overdue_auctions": 0,
+         *         "stalled_jobs": 0,
          *         "unreconciled_payments": 0
          *       },
          *       "queues": {
@@ -7904,6 +8191,7 @@ export interface components {
          *         "default_reviews": null,
          *         "disputes": null,
          *         "listing_reviews": null,
+         *         "media_redaction_reviews": null,
          *         "payout_destinations": null,
          *         "pending_approvals": null,
          *         "questions_to_moderate": 3,
@@ -8224,6 +8512,11 @@ export interface components {
             /** @description Submitted listings awaiting review. Needs `listings.review`. */
             listing_reviews: number | null;
             /**
+             * @description Processed photographs of submitted listings whose redaction review is
+             *     `not_reviewed` or `required`. Needs `media.review`.
+             */
+            media_redaction_reviews: number | null;
+            /**
              * @description Payout destinations that are `pending_approval` and for which nobody has
              *     requested approval yet. Needs `payout_destinations.request_change`.
              */
@@ -8313,6 +8606,7 @@ export interface components {
          *       "case_number": null,
          *       "detail": "Seller Sana Javed, Lahore",
          *       "id": "0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24",
+         *       "link_path": "/admin/auctions/0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24",
          *       "lot_number": 24,
          *       "status": "live",
          *       "title": "2022 Honda Civic RS",
@@ -8326,6 +8620,13 @@ export interface components {
             detail: string | null;
             /** Format: uuid */
             id: string;
+            /**
+             * @description The page of the staff console that shows the record: `/admin/users/{id}`,
+             *     `/admin/reviews/listings/{id}`, `/admin/auctions/{id}`,
+             *     `/admin/settlements/{id}` or `/admin/cases/{id}`. The page reads the record
+             *     through its own endpoint, which applies that record's permission.
+             */
+            link_path: string;
             /** @description Set for an auction, and for a listing or settlement that has a lot. */
             lot_number: number | null;
             /** @description The record's own status, in the vocabulary of its type. */
@@ -10023,7 +10324,7 @@ export interface components {
             total: components["schemas"]["Money"];
         };
         BuyerEstimateInput: {
-            /** @description The bid to price. Must be greater than zero. */
+            /** @description The bid to price. Must be greater than zero and a whole multiple of the bid unit. */
             amount: components["schemas"]["MoneyInput"];
             /**
              * Format: uuid
@@ -10039,7 +10340,8 @@ export interface components {
          */
         CaseStatus: "open" | "in_review" | "awaiting_approval" | "resolved" | "dismissed";
         /**
-         * @description The filter options of one view. A range is null when the view has no lots.
+         * @description The filter options of one view. A range is null when the view has no lots; the
+         *     price range is also null when none of its lots has a price to show.
          * @example {
          *       "body_types": [
          *         {
@@ -10179,6 +10481,20 @@ export interface components {
          *           "currency": "PKR"
          *         }
          *       },
+         *       "reserve_statuses": [
+         *         {
+         *           "count": 4,
+         *           "value": "reserve_not_met"
+         *         },
+         *         {
+         *           "count": 3,
+         *           "value": "no_reserve"
+         *         },
+         *         {
+         *           "count": 1,
+         *           "value": "reserve_met"
+         *         }
+         *       ],
          *       "total": 8,
          *       "transmissions": [
          *         {
@@ -10216,6 +10532,11 @@ export interface components {
             mileage: components["schemas"]["IntegerRange"] | components["schemas"]["NullValue"];
             /** @description Lowest and highest displayed price. */
             price: components["schemas"]["MoneyRange"] | components["schemas"]["NullValue"];
+            /** @description The values of the `reserve` filter, by the public reserve status of each lot. */
+            reserve_statuses: {
+                count: number;
+                value: components["schemas"]["ReserveStatus"];
+            }[];
             /** @description Number of lots in the view. */
             total: number;
             transmissions: {
@@ -10682,6 +11003,81 @@ export interface components {
             to: string;
         };
         /**
+         * @description How a sandbox payment ends. `decideDevSandboxPayment` says what each one does.
+         * @enum {string}
+         */
+        DevSandboxOutcome: "succeed" | "fail" | "delay" | "succeed_duplicate_event" | "succeed_events_out_of_order";
+        /**
+         * @example {
+         *       "outcome": "succeed"
+         *     }
+         */
+        DevSandboxOutcomeInput: {
+            /** @description How long the payment stays processing. Only with `delay`, where it defaults to 30. */
+            delay_seconds?: number;
+            outcome: components["schemas"]["DevSandboxOutcome"];
+        };
+        /**
+         * @description A payment as the local payment sandbox holds it, for its hosted page. It is the
+         *     provider's record, not the marketplace's: it says nothing about what the
+         *     marketplace has confirmed.
+         * @example {
+         *       "amount": {
+         *         "amount": "8559750.00",
+         *         "currency": "PKR"
+         *       },
+         *       "can_decide": true,
+         *       "created_at": "2026-12-25T07:10:05Z",
+         *       "description": "Lot 024, 2022 Honda Civic RS",
+         *       "merchant_name": "Alder Motor Auctions",
+         *       "order_reference": "9a4e7c1b-3d58-4f26-b0c9-5e1f8a2d6c47",
+         *       "outcomes": [
+         *         "succeed",
+         *         "fail",
+         *         "delay",
+         *         "succeed_duplicate_event",
+         *         "succeed_events_out_of_order"
+         *       ],
+         *       "payment_ref": "sbx_pay_K7Q2M4X9T3WD6ZB4",
+         *       "return_path": "/account/wins/8c1f4a6e-2b7d-4e90-b3a5-6d0e9f1c2b74",
+         *       "status": "requires_action"
+         *     }
+         */
+        DevSandboxPayment: {
+            amount: components["schemas"]["Money"];
+            /** @description True while the payment waits for an outcome. */
+            can_decide: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** @description What the payment is for, as the marketplace described it. */
+            description: string | null;
+            /** @description Who is asking for the money. */
+            merchant_name: string;
+            /**
+             * Format: uuid
+             * @description The marketplace's payment order, `order_id` of the checkout.
+             */
+            order_reference: string;
+            /** @description The outcomes the page can offer now. Empty once the payment has one. */
+            outcomes: components["schemas"]["DevSandboxOutcome"][];
+            /** @description The sandbox's reference for the payment. It does not open the hosted page. */
+            payment_ref: string;
+            /**
+             * @description Where the page sends the buyer afterwards: a path on the web application, the
+             *     settlement the payment is for. Arriving there proves nothing about the payment.
+             */
+            return_path: string;
+            status: components["schemas"]["DevSandboxPaymentStatus"];
+        };
+        /**
+         * @description The state of a payment in the sandbox's own words. `requires_action`: waiting
+         *     for an outcome on the hosted page. `processing`: the delayed outcome was chosen
+         *     and the payment has not completed yet. The others are final for the attempt,
+         *     and `refunded` or `partially_refunded` follow a refund asked for by staff.
+         * @enum {string}
+         */
+        DevSandboxPaymentStatus: "requires_action" | "processing" | "succeeded" | "failed" | "refunded" | "partially_refunded";
+        /**
          * @description Something in the vehicle's past that a buyer should know about.
          * @example {
          *       "description": "Rear bumper, right corner, refinished after a parking scrape in 2024.",
@@ -11068,7 +11464,7 @@ export interface components {
             ending_soon: components["schemas"]["LotCard"][];
             featured: components["schemas"]["LotCard"] | components["schemas"]["NullValue"];
             /**
-             * @description Why `featured` was chosen. `none` when nothing is live or upcoming and `featured` is null.
+             * @description Why `featured` was chosen. `none` when no ranked lot is live or upcoming and `featured` is null.
              * @enum {string}
              */
             featured_reason: "live" | "upcoming" | "none";
@@ -11319,6 +11715,14 @@ export interface components {
          *     `accident_history` and `lien_status` declarations; the `pickup_city`; a
          *     `reserve_choice`, with a `reserve` when the choice is `reserve`; and a processed
          *     photograph in every required photo slot of `GET /v1/meta`.
+         *
+         *     Beyond those, a section also asks for: the chassis number, and the registration
+         *     number of a registered vehicle (`identification`); the ownership document, and
+         *     the owner's authority when an agent is selling (`authority`, as
+         *     `ownership_document` and `authority_document`); a disclosure of the kind for a
+         *     declared accident or lien (`history`, as `disclosures.accident` and
+         *     `disclosures.lien`); the private pickup address (`collection`); and public texts
+         *     free of contact details, each named by its own property.
          * @example {
          *       "complete": false,
          *       "sections": {
@@ -13168,6 +13572,11 @@ export interface components {
         };
         ReauthInput: {
             /**
+             * @description The current code of the account's authenticator app. Required exactly when
+             *     the account has a confirmed one; ignored otherwise.
+             */
+            code?: components["schemas"]["OneTimeCode"];
+            /**
              * Format: password
              * @description The account's current password, used exactly as sent.
              */
@@ -13324,7 +13733,7 @@ export interface components {
             source: components["schemas"]["DisclosureSource"];
         };
         SellerEstimateInput: {
-            /** @description The sale price to work from. Must be greater than zero. */
+            /** @description The sale price to work from. Must be greater than zero and a whole multiple of the bid unit. */
             sale_price: components["schemas"]["MoneyInput"];
         };
         /** @description The seller-facing terms of a fee schedule. */
@@ -14210,8 +14619,9 @@ export interface components {
             /**
              * @description Send it in `X-CSRF-Token` with every POST, PUT, PATCH and DELETE. It belongs to
              *     the current session and changes whenever the session cookie does. A visitor
-             *     gets an anonymous token: a request without a session cookie is judged by its
-             *     origin, and the anonymous token is accepted but not required.
+             *     gets the token that belongs to the `alder_csrf` cookie, and it is required in
+             *     the same way on every state-changing request made without a session: signing
+             *     in, signing up, password recovery and the public forms.
              */
             csrf_token: string;
             email_verified: boolean;
@@ -14229,6 +14639,13 @@ export interface components {
                  */
                 verified: boolean;
             };
+            /**
+             * @description Everything the account's staff roles grant together, so that the staff
+             *     console can hide what the server would refuse. Empty for buyers and sellers.
+             *     It is a hint for the interface, never access control: the server checks the
+             *     permission, and the second factor, on every request.
+             */
+            permissions: components["schemas"]["StaffPermission"][];
             phone_verified: boolean;
             /** @description Staff roles held by the account. Empty for buyers and sellers. */
             roles: components["schemas"]["StaffRole"][];
@@ -14831,6 +15248,29 @@ export interface components {
             name: string;
             topic: components["schemas"]["SupportTopic"];
         };
+        /**
+         * @description Acknowledges that a support request was stored and a case opened for it, and says
+         *     honestly what happened to the acknowledgement email.
+         * @example {
+         *       "acknowledgement": "queued",
+         *       "case_number": 1042,
+         *       "created_at": "2026-12-23T11:20:05Z",
+         *       "id": "4f5e6d7c-8b9a-4a1b-9c2d-3e4f5a6b7c8d"
+         *     }
+         */
+        SupportRequestReceipt: {
+            /**
+             * @description What happened to the acknowledgement email. `unavailable` means that none was
+             *     sent and none will be.
+             */
+            acknowledgement: components["schemas"]["MessageDelivery"];
+            /** @description Reference to quote in later correspondence. */
+            case_number: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+        };
         /** @enum {string} */
         SupportTopic: "buying" | "selling" | "payments" | "account" | "dispute" | "privacy" | "other";
         /**
@@ -15059,7 +15499,8 @@ export interface components {
         /** @description `data` of a `resync` event: events were discarded and the caller's counts and lists must be read again. */
         UserStreamResync: {
             /**
-             * @description The connection was too slow and events were discarded.
+             * @description Events were discarded before they reached this connection, because it read too
+             *     slowly or because the server lost its feed of events for a moment.
              * @enum {string}
              */
             reason: "events_dropped";
@@ -15419,6 +15860,12 @@ export interface components {
         AdminUserId: string;
         AuctionId: string;
         CatalogueView: components["schemas"]["CatalogueView"];
+        /**
+         * @description The checkout token of a sandbox payment: the last path segment of the
+         *     `redirect_url` that `createSettlementCheckout` returned.
+         * @example psb_Zk3vQ8mT1xWc7Jd2Lr5Nf9Ha4Yb6Ue0Sg3Pi8Ko1Mq5
+         */
+        DevSandboxCheckoutToken: string;
         /** @description Client-generated key (16 to 128 characters) identifying one confirmed action. */
         IdempotencyKey: string;
         /** @description Identifier of one of the caller's listings. */
@@ -18111,6 +18558,7 @@ export interface operations {
             /** @description Filter options for the view. */
             200: {
                 headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18834,6 +19282,89 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
         };
     };
+    getDevSandboxPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The checkout token of a sandbox payment: the last path segment of the
+                 *     `redirect_url` that `createSettlementCheckout` returned.
+                 * @example psb_Zk3vQ8mT1xWc7Jd2Lr5Nf9Ha4Yb6Ue0Sg3Pi8Ko1Mq5
+                 */
+                token: components["parameters"]["DevSandboxCheckoutToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payment as the sandbox holds it. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevSandboxPayment"];
+                };
+            };
+            /** @description No payment has this token, or the route is not registered in this environment. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    decideDevSandboxPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The checkout token of a sandbox payment: the last path segment of the
+                 *     `redirect_url` that `createSettlementCheckout` returned.
+                 * @example psb_Zk3vQ8mT1xWc7Jd2Lr5Nf9Ha4Yb6Ue0Sg3Pi8Ko1Mq5
+                 */
+                token: components["parameters"]["DevSandboxCheckoutToken"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DevSandboxOutcomeInput"];
+            };
+        };
+        responses: {
+            /** @description The payment as the sandbox now holds it. Nothing has been confirmed to the marketplace yet. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevSandboxPayment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            /** @description No payment has this token, or the route is not registered in this environment. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
     estimateBuyerCosts: {
         parameters: {
             query?: never;
@@ -18880,6 +19411,7 @@ export interface operations {
             /** @description The current fee schedule. */
             200: {
                 headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -18919,6 +19451,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
         };
     };
@@ -19983,6 +20516,7 @@ export interface operations {
             /** @description The passkey was saved. */
             201: {
                 headers: {
+                    "Set-Cookie": components["headers"]["SessionSetCookie"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -20501,6 +21035,7 @@ export interface operations {
             /** @description The authenticator is active. Store the recovery codes now. */
             200: {
                 headers: {
+                    "Set-Cookie": components["headers"]["SessionSetCookie"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -20972,8 +21507,8 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /**
-             * @description `version_conflict`, carrying the current listing, or `listing_not_editable` as
-             *     a plain problem.
+             * @description `version_conflict`, carrying the current listing, or `listing_not_editable` or
+             *     `duplicate_vehicle` as a plain problem.
              */
             409: {
                 headers: {
@@ -22026,7 +22561,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SubmissionReceipt"];
+                    "application/json": components["schemas"]["SupportRequestReceipt"];
                 };
             };
             400: components["responses"]["BadRequest"];

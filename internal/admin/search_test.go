@@ -139,7 +139,8 @@ func TestSearchRecords(t *testing.T) {
 	})
 
 	t.Run("an account by part of a name, without the legal name coming back", func(t *testing.T) {
-		tag := w.member.DisplayName[len(w.member.DisplayName)-6:]
+		// Two words: a fragment of digits alone would be read as a lot number.
+		tag := strings.TrimPrefix(w.member.DisplayName, "Test ")
 		if got := found(w.search(t, console, tag)); !slices.Equal(got, []string{"user:" + w.member.ID.String()}) {
 			t.Errorf("part of the display name finds %v, want the member", got)
 		}
