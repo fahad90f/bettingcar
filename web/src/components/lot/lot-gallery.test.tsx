@@ -280,7 +280,9 @@ describe('LotGallery', () => {
       expect(within(dialog).getByText('2 of 20')).toBeInTheDocument();
       await user.keyboard('{ArrowRight}');
       expect(within(dialog).getByText('3 of 20')).toBeInTheDocument();
-      expect(within(dialog).getByText('Rear and right side, two elevations (illustration)')).toBeInTheDocument();
+      expect(
+        within(dialog).getByText('Rear and right side, two elevations (illustration)'),
+      ).toBeInTheDocument();
 
       await user.keyboard('{Escape}');
       expect(shownSlide()).toHaveAccessibleName('3 of 20');

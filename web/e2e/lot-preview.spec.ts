@@ -365,7 +365,9 @@ test.describe('gallery', () => {
     const before = await box(carousel(page));
     await page.getByRole('button', { name: 'Next photograph' }).click();
     await expect(galleryCount(page)).toHaveText('2 of 20');
-    await expect(page.getByText('Front and left side, two elevations (illustration)')).toBeVisible();
+    await expect(
+      page.getByText('Front and left side, two elevations (illustration)'),
+    ).toBeVisible();
 
     await page.getByRole('tab', { name: /Faults/ }).click();
     await expect(galleryCount(page)).toHaveText('15 of 20');
