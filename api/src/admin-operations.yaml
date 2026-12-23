@@ -833,6 +833,9 @@ paths:
           money is no longer held for this sale.
         - `409 payments_unavailable`: no payment provider is configured in this
           deployment.
+        - `409 settlement_on_hold`: a dispute or default review is open on the
+          settlement. Money does not move while a case is undecided: decide the case
+          first.
         - `422 refund_exceeds_payment`: `amount` is more than was paid and not yet
           refunded.
 
