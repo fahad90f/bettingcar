@@ -1,0 +1,170 @@
+# Shared header and components for the Alder Motor Auctions API.
+# Every other fragment in this directory adds tags, paths and components.
+openapi: 3.0.3
+info:
+  title: Alder Motor Auctions API
+  version: "1.0.0"
+  description: |
+    Versioned REST API for the car auction marketplace.
+
+    Conventions
+    - JSON everywhere. Errors are RFC 9457 problem documents (`application/problem+json`)
+      with a stable machine-readable `code`.
+    - Money is `{ amount, currency }` where `amount` is a decimal string in major units
+      with exactly the currency's minor digits (for PKR: `"8475000.00"`). Amounts are never
+      JSON numbers. The server stores integer minor units.
+    - Timestamps are RFC 3339 in UTC. The browser clock is used for display only.
+    - Browsers authenticate with a Secure, HttpOnly session cookie. Every state-changing
+      request must also carry the `X-CSRF-Token` header from `GET /v1/session`.
+    - Public schemas are separate from private ones. Reserve values, bidder identities,
+      full chassis numbers, verification documents and payout details never appear in a
+      public response or event.
+servers:
+  - url: /api
+    description: Same-origin proxy used by the web application
+  - url: http://localhost:8080
+    description: Local API
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: alder_session
+      description: Opaque server-side session. `__Host-alder_session` in production.
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Required with the session cookie on POST, PUT, PATCH and DELETE.
+  parameters:
+    AuctionId:
+      name: auction_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    LotNumber:
+      name: lot_number
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 60, default: 24 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated key (16 to 128 characters) identifying one confirmed action.
+      schema: { type: string, minLength: 16, maxLength: 128 }
+  schemas:
+    Money:
+      type: object
+      description: An exact amount. `amount` is a decimal string in major units.
+      required: [amount, currency]
+      additionalProperties: false
+      properties:
+        amount:
+          type: string
+          pattern: '^[0-9]+\.[0-9]{2}$'
+          example: "8475000.00"
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          example: PKR
+    MoneyInput:
+      type: string
+      description: Decimal string in major units, with at most the currency's minor digits.
+      pattern: '^[0-9]{1,15}(\.[0-9]{1,2})?$'
+      example: "8475000"
+    PageInfo:
+      type: object
+      required: [page, page_size, total, total_pages]
+      additionalProperties: false
+      properties:
+        page: { type: integer }
+        page_size: { type: integer }
+        total: { type: integer }
+        total_pages: { type: integer }
+    FieldError:
+      type: object
+      required: [field, code, message]
+      additionalProperties: false
+      properties:
+        field: { type: string, description: JSON pointer-like path of the offending field }
+        code: { type: string }
+        message: { type: string }
+    Problem:
+      type: object
+      description: RFC 9457 problem document.
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, example: "https://alder.example/problems/validation" }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          description: Stable machine-readable error code, e.g. `validation_failed`, `quote_stale`.
+        detail: { type: string }
+        request_id: { type: string }
+        errors:
+          type: array
+          items: { $ref: '#/components/schemas/FieldError' }
+        retry_after_seconds:
+          type: integer
+          description: Present on rate-limit responses.
+      additionalProperties: true
+    Ok:
+      type: object
+      required: [ok]
+      additionalProperties: false
+      properties:
+        ok: { type: boolean, enum: [true] }
+  responses:
+    BadRequest:
+      description: The request was malformed or failed validation.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: No valid session.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: The session is not allowed to perform this action (including a missing or invalid CSRF token).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: The resource does not exist or is not visible to this session.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: The request conflicts with the current state.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unprocessable:
+      description: The request was understood but a business rule rejected it.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: Rate limit reached. `Retry-After` says when to try again.
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    OkResponse:
+      description: Done.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Ok' }

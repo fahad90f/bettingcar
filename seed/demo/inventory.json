@@ -1,0 +1,237 @@
+{
+  "$comment": "Demo inventory for the local-only seed. Prices are whole PKR (the seed converts to minor units). Times are offsets from the moment of seeding, as ISO 8601 durations with an optional leading minus. Every record is flagged is_demo; every image is illustrative.",
+  "accounts": {
+    "buyers": [
+      { "key": "ayesha", "email": "ayesha.buyer@demo.alder.example", "display_name": "Ayesha Khan", "city": "Lahore", "bidder": "approved" },
+      { "key": "bilal", "email": "bilal.buyer@demo.alder.example", "display_name": "Bilal Ahmed", "city": "Karachi", "bidder": "approved" },
+      { "key": "hina", "email": "hina.buyer@demo.alder.example", "display_name": "Hina Raza", "city": "Islamabad", "bidder": "approved" },
+      { "key": "omar", "email": "omar.buyer@demo.alder.example", "display_name": "Omar Farooq", "city": "Rawalpindi", "bidder": "approved" },
+      { "key": "zainab", "email": "zainab.buyer@demo.alder.example", "display_name": "Zainab Malik", "city": "Faisalabad", "bidder": "approved" },
+      { "key": "usman", "email": "usman.buyer@demo.alder.example", "display_name": "Usman Tariq", "city": "Multan", "bidder": "approved" },
+      { "key": "pending", "email": "pending.buyer@demo.alder.example", "display_name": "Maryam Iqbal", "city": "Lahore", "bidder": "pending" },
+      { "key": "newcomer", "email": "new.buyer@demo.alder.example", "display_name": "Danish Qureshi", "city": "Karachi", "bidder": "none" }
+    ],
+    "sellers": [
+      { "key": "sana", "email": "sana.seller@demo.alder.example", "display_name": "Sana Javed", "city": "Lahore", "seller_type": "individual", "status": "verified", "payout": "active" },
+      { "key": "indus", "email": "dealer@demo.alder.example", "display_name": "Indus Motor Traders (demo)", "city": "Karachi", "seller_type": "dealer", "status": "verified", "payout": "active",
+        "team": [ { "key": "indus_agent", "email": "dealer.agent@demo.alder.example", "display_name": "Faisal Sheikh", "bidder": "approved" } ] },
+      { "key": "kamran", "email": "kamran.seller@demo.alder.example", "display_name": "Kamran Yousaf", "city": "Islamabad", "seller_type": "individual", "status": "verified", "payout": "active" },
+      { "key": "nadia", "email": "nadia.seller@demo.alder.example", "display_name": "Nadia Hussain", "city": "Sialkot", "seller_type": "individual", "status": "pending", "payout": "none" }
+    ],
+    "staff": [
+      { "key": "reviewer", "email": "reviewer@demo.alder.example", "display_name": "Rabia (Review)", "roles": ["reviewer"] },
+      { "key": "auctions", "email": "auctions@demo.alder.example", "display_name": "Imran (Auctions)", "roles": ["auction_manager"] },
+      { "key": "finance", "email": "finance@demo.alder.example", "display_name": "Saad (Finance)", "roles": ["finance"] },
+      { "key": "compliance", "email": "compliance@demo.alder.example", "display_name": "Mehwish (Compliance)", "roles": ["compliance"] },
+      { "key": "support", "email": "support@demo.alder.example", "display_name": "Ali (Support)", "roles": ["support"] },
+      { "key": "admin", "email": "admin@demo.alder.example", "display_name": "Farah (Admin)", "roles": ["admin"] }
+    ]
+  },
+  "lots": [
+    {
+      "lot": 18, "state": "sold", "seller": "sana",
+      "vehicle": { "year": 2020, "make": "Honda", "model": "City", "trim": "1.5L Aspire CVT", "body_type": "sedan", "fuel_type": "petrol", "transmission": "cvt", "drivetrain": "fwd", "engine_cc": 1497, "exterior_color": "White", "paint_hex": "#E9EAE6", "interior_color": "Beige", "seats": 5, "assembly": "local", "mileage_km": 58200, "city": "Lahore", "registration_region": "Punjab", "registration_year": 2020, "owners_count": 1 },
+      "terms": { "opening": 3600000, "increment": 25000, "reserve": 4000000 },
+      "timing": { "starts": "-P9D", "scheduled_end": "-P2D" },
+      "history": { "final": 4125000, "bids": 17, "winner": "bilal", "extensions": 2, "note": "Mirrors the published closing example: a bid 15 seconds before the deadline and another 15 seconds before the extended deadline." },
+      "settlement": "in_handover",
+      "findings": [
+        { "area": "Front bumper", "finding": "Stone chips", "severity": "minor", "source": "seller_statement" },
+        { "area": "Left front door", "finding": "Small dent", "severity": "minor", "source": "independent_inspection" },
+        { "area": "Rear seat", "finding": "Light staining", "severity": "info", "source": "seller_statement" }
+      ]
+    },
+    {
+      "lot": 19, "state": "sold", "seller": "indus",
+      "vehicle": { "year": 2019, "make": "Toyota", "model": "Hilux", "trim": "Revo V 2.8 Automatic", "body_type": "pickup", "fuel_type": "diesel", "transmission": "automatic", "drivetrain": "4wd", "engine_cc": 2755, "exterior_color": "Silver", "paint_hex": "#B9BCBB", "interior_color": "Black", "seats": 5, "assembly": "local", "mileage_km": 109500, "city": "Multan", "registration_region": "Punjab", "registration_year": 2019, "owners_count": 2 },
+      "terms": { "opening": 8400000, "increment": 50000, "reserve": 9000000 },
+      "timing": { "starts": "-P13D", "scheduled_end": "-P6D" },
+      "history": { "final": 9300000, "bids": 11, "winner": "usman", "extensions": 0 },
+      "settlement": "completed",
+      "findings": [
+        { "area": "Load bed", "finding": "Scratches from use", "severity": "minor", "source": "seller_statement" },
+        { "area": "Right rear wheel arch", "finding": "Paint touch-up", "severity": "minor", "source": "independent_inspection" },
+        { "area": "Windscreen", "finding": "Replaced, non-original glass", "severity": "info", "source": "independent_inspection" }
+      ]
+    },
+    {
+      "lot": 21, "state": "unsold_reserve_not_met", "seller": "indus",
+      "vehicle": { "year": 2016, "make": "Mercedes-Benz", "model": "C 180", "trim": "Avantgarde", "body_type": "sedan", "fuel_type": "petrol", "transmission": "automatic", "drivetrain": "rwd", "engine_cc": 1595, "exterior_color": "Black", "paint_hex": "#1E2022", "interior_color": "Black", "seats": 5, "assembly": "imported", "mileage_km": 71200, "city": "Karachi", "registration_region": "Sindh", "registration_year": 2017, "owners_count": 2 },
+      "terms": { "opening": 7000000, "increment": 50000, "reserve": 8500000 },
+      "timing": { "starts": "-P10D", "scheduled_end": "-P3D" },
+      "history": { "final": 7950000, "bids": 9, "leader": "hina", "extensions": 0 },
+      "findings": [
+        { "area": "Front right alloy wheel", "finding": "Kerb rash", "severity": "minor", "source": "seller_statement" },
+        { "area": "Driver's door card", "finding": "Trim lifting", "severity": "minor", "source": "seller_statement" }
+      ]
+    },
+    {
+      "lot": 22, "state": "unsold_no_bids", "seller": "kamran",
+      "vehicle": { "year": 2012, "make": "Suzuki", "model": "Mehran", "trim": "VXR", "body_type": "hatchback", "fuel_type": "petrol", "transmission": "manual", "drivetrain": "fwd", "engine_cc": 796, "exterior_color": "White", "paint_hex": "#ECECE8", "interior_color": "Grey", "seats": 4, "assembly": "local", "mileage_km": 143000, "city": "Hyderabad", "registration_region": "Sindh", "registration_year": 2012, "owners_count": 3 },
+      "terms": { "opening": 650000, "increment": 5000, "reserve": null },
+      "timing": { "starts": "-P12D", "scheduled_end": "-P5D" },
+      "history": { "final": null, "bids": 0, "extensions": 0 },
+      "findings": [
+        { "area": "Bonnet", "finding": "Repainted", "severity": "moderate", "source": "seller_statement" },
+        { "area": "Left sill", "finding": "Surface rust", "severity": "moderate", "source": "seller_statement" },
+        { "area": "Air conditioning", "finding": "Not cooling", "severity": "moderate", "source": "seller_statement", "evidence": "none" }
+      ]
+    },
+    {
+      "lot": 23, "state": "sold", "seller": "sana",
+      "vehicle": { "year": 2021, "make": "Toyota", "model": "Yaris", "trim": "ATIV X CVT 1.5", "body_type": "sedan", "fuel_type": "petrol", "transmission": "cvt", "drivetrain": "fwd", "engine_cc": 1496, "exterior_color": "Red", "paint_hex": "#8E1F24", "interior_color": "Black", "seats": 5, "assembly": "local", "mileage_km": 47600, "city": "Lahore", "registration_region": "Punjab", "registration_year": 2021, "owners_count": 1 },
+      "terms": { "opening": 4000000, "increment": 20000, "reserve": 4300000 },
+      "timing": { "starts": "-P7DT20H", "scheduled_end": "-PT20H" },
+      "history": { "final": 4480000, "bids": 12, "winner": "ayesha", "extensions": 1 },
+      "settlement": "awaiting_payment",
+      "findings": [
+        { "area": "Rear bumper", "finding": "Scuff", "severity": "minor", "source": "seller_statement" },
+        { "area": "Front left tyre", "finding": "Worn to about 3 mm", "severity": "minor", "source": "independent_inspection" }
+      ]
+    },
+    {
+      "lot": 24, "state": "live", "featured": true, "seller": "sana",
+      "vehicle": { "year": 2022, "make": "Honda", "model": "Civic", "trim": "RS", "body_type": "sedan", "fuel_type": "petrol", "transmission": "cvt", "drivetrain": "fwd", "engine_cc": 1498, "exterior_color": "Meteoroid Grey", "paint_hex": "#5B6064", "interior_color": "Black with red stitching", "seats": 5, "assembly": "local", "mileage_km": 38400, "city": "Lahore", "registration_region": "Punjab", "registration_year": 2022, "owners_count": 1 },
+      "terms": { "opening": 7900000, "increment": 25000, "reserve": 8400000 },
+      "timing": { "starts": "-P5DT22H", "scheduled_end": "P1DT2H" },
+      "history": { "current": 8450000, "bids": 14, "leader": "omar", "bidders": ["bilal", "hina", "omar", "zainab", "usman"], "note": "ayesha has not bid on this lot so the demo buyer can place the acceptance bid of 8,475,000." },
+      "findings": [
+        { "area": "Front bumper, lower lip", "finding": "Stone chips", "severity": "minor", "source": "seller_statement" },
+        { "area": "Windscreen", "finding": "Small chip outside the wiper sweep", "severity": "minor", "source": "independent_inspection" },
+        { "area": "Left rear door", "finding": "Paint scratch", "severity": "minor", "source": "independent_inspection", "detail": "About 12 cm, through the clear coat, not to metal." },
+        { "area": "Right front alloy wheel", "finding": "Kerb rash", "severity": "minor", "source": "seller_statement" },
+        { "area": "Driver's seat bolster", "finding": "Light wear", "severity": "info", "source": "independent_inspection" },
+        { "area": "Rear bumper, right corner", "finding": "Repainted", "severity": "moderate", "source": "independent_inspection", "detail": "Paint depth reading consistent with a refinished panel. Seller states a parking scrape was repaired in 2024." },
+        { "area": "Boot", "finding": "Tool kit incomplete", "severity": "info", "source": "seller_statement", "evidence": "none" }
+      ]
+    },
+    {
+      "lot": 29, "state": "live", "seller": "kamran",
+      "vehicle": { "year": 2019, "make": "Suzuki", "model": "Alto", "trim": "VXL AGS", "body_type": "hatchback", "fuel_type": "petrol", "transmission": "automated_manual", "drivetrain": "fwd", "engine_cc": 658, "exterior_color": "Silver", "paint_hex": "#BFC2C1", "interior_color": "Grey", "seats": 4, "assembly": "local", "mileage_km": 61300, "city": "Rawalpindi", "registration_region": "Islamabad Capital Territory", "registration_year": 2019, "owners_count": 2 },
+      "terms": { "opening": 1900000, "increment": 10000, "reserve": null },
+      "timing": { "starts": "-P6DT23H", "scheduled_end": "PT50S" },
+      "history": { "current": 2240000, "bids": 19, "leader": "zainab", "extensions": 1, "note": "Seeded moments before its deadline with a late bid, so it is in an extended state straight after seeding and closes about two minutes later." },
+      "findings": [
+        { "area": "Rear left door", "finding": "Dent", "severity": "minor", "source": "seller_statement" },
+        { "area": "Front bumper", "finding": "Repainted", "severity": "minor", "source": "seller_statement" }
+      ]
+    },
+    {
+      "lot": 31, "state": "live", "seller": "indus",
+      "vehicle": { "year": 2021, "make": "Toyota", "model": "Corolla", "trim": "Altis Grande X 1.8 CVT", "body_type": "sedan", "fuel_type": "petrol", "transmission": "cvt", "drivetrain": "fwd", "engine_cc": 1798, "exterior_color": "Super White", "paint_hex": "#EDEEEA", "interior_color": "Black", "seats": 5, "assembly": "local", "mileage_km": 52100, "city": "Karachi", "registration_region": "Sindh", "registration_year": 2021, "owners_count": 1 },
+      "terms": { "opening": 5400000, "increment": 25000, "reserve": 6100000 },
+      "timing": { "starts": "-P6DT23H25M", "scheduled_end": "PT35M" },
+      "history": { "current": 5925000, "bids": 16, "leader": "bilal" },
+      "findings": [
+        { "area": "Right rear quarter panel", "finding": "Paint scratch", "severity": "minor", "source": "independent_inspection" },
+        { "area": "Infotainment screen", "finding": "Hairline scratch", "severity": "info", "source": "seller_statement" }
+      ]
+    },
+    {
+      "lot": 33, "state": "live", "seller": "indus",
+      "vehicle": { "year": 2020, "make": "KIA", "model": "Sportage", "trim": "AWD", "body_type": "suv", "fuel_type": "petrol", "transmission": "automatic", "drivetrain": "awd", "engine_cc": 1999, "exterior_color": "Black", "paint_hex": "#1D1F21", "interior_color": "Black", "seats": 5, "assembly": "local", "mileage_km": 74800, "city": "Islamabad", "registration_region": "Islamabad Capital Territory", "registration_year": 2020, "owners_count": 1 },
+      "terms": { "opening": 6200000, "increment": 25000, "reserve": 6800000 },
+      "timing": { "starts": "-P6DT21H", "scheduled_end": "PT3H" },
+      "history": { "current": 6900000, "bids": 21, "leader": "hina" },
+      "findings": [
+        { "area": "Tailgate", "finding": "Small dent", "severity": "minor", "source": "independent_inspection" },
+        { "area": "Left front alloy wheel", "finding": "Kerb rash", "severity": "minor", "source": "seller_statement" },
+        { "area": "Panoramic roof blind", "finding": "Slow to retract", "severity": "minor", "source": "seller_statement", "evidence": "none" }
+      ]
+    },
+    {
+      "lot": 35, "state": "live", "seller": "indus",
+      "vehicle": { "year": 2018, "make": "Toyota", "model": "Aqua", "trim": "S", "body_type": "hatchback", "fuel_type": "hybrid", "transmission": "cvt", "drivetrain": "fwd", "engine_cc": 1496, "exterior_color": "Blue", "paint_hex": "#2F4E7A", "interior_color": "Grey", "seats": 5, "assembly": "imported", "mileage_km": 88950, "city": "Karachi", "registration_region": "Sindh", "registration_year": 2021, "owners_count": 1 },
+      "terms": { "opening": 3950000, "increment": 25000, "reserve": null },
+      "timing": { "starts": "-P6DT18H", "scheduled_end": "PT6H" },
+      "history": { "current": null, "bids": 0 },
+      "findings": [
+        { "area": "Hybrid battery", "finding": "Health report not available", "severity": "info", "source": "seller_statement", "evidence": "none" },
+        { "area": "Front bumper", "finding": "Scuff", "severity": "minor", "source": "seller_statement" }
+      ]
+    },
+    {
+      "lot": 36, "state": "live", "seller": "kamran",
+      "vehicle": { "year": 2023, "make": "Haval", "model": "H6", "trim": "HEV", "body_type": "suv", "fuel_type": "hybrid", "transmission": "automatic", "drivetrain": "fwd", "engine_cc": 1499, "exterior_color": "Hamilton White", "paint_hex": "#E6E7E3", "interior_color": "Black", "seats": 5, "assembly": "local", "mileage_km": 21700, "city": "Lahore", "registration_region": "Punjab", "registration_year": 2023, "owners_count": 1 },
+      "terms": { "opening": 9400000, "increment": 50000, "reserve": 10200000 },
+      "timing": { "starts": "-P5DT22H", "scheduled_end": "P1DT2H30M" },
+      "history": { "current": 9750000, "bids": 8, "leader": "usman" },
+      "findings": [
+        { "area": "Rear right door", "finding": "Paint chip", "severity": "minor", "source": "seller_statement" }
+      ]
+    },
+    {
+      "lot": 37, "state": "live", "seller": "indus",
+      "vehicle": { "year": 2017, "make": "Toyota", "model": "Fortuner", "trim": "2.8 Sigma-4", "body_type": "suv", "fuel_type": "diesel", "transmission": "automatic", "drivetrain": "4wd", "engine_cc": 2755, "exterior_color": "Bronze", "paint_hex": "#6B5A4A", "interior_color": "Brown", "seats": 7, "assembly": "local", "mileage_km": 132400, "city": "Peshawar", "registration_region": "Khyber Pakhtunkhwa", "registration_year": 2017, "owners_count": 2 },
+      "terms": { "opening": 8800000, "increment": 50000, "reserve": null },
+      "timing": { "starts": "-P5D", "scheduled_end": "P2D" },
+      "history": { "current": 9050000, "bids": 6, "leader": "omar" },
+      "findings": [
+        { "area": "Bonnet", "finding": "Stone chips", "severity": "minor", "source": "independent_inspection" },
+        { "area": "Third-row seat", "finding": "Torn stitching", "severity": "minor", "source": "seller_statement" },
+        { "area": "Underbody", "finding": "Surface corrosion on skid plate", "severity": "minor", "source": "independent_inspection" }
+      ]
+    },
+    {
+      "lot": 38, "state": "live", "seller": "kamran",
+      "vehicle": { "year": 2006, "make": "Mazda", "model": "MX-5", "trim": "2.0 Roadster (NC)", "body_type": "convertible", "fuel_type": "petrol", "transmission": "manual", "drivetrain": "rwd", "engine_cc": 1998, "exterior_color": "True Red", "paint_hex": "#A3202A", "interior_color": "Black", "seats": 2, "assembly": "imported", "mileage_km": 96200, "city": "Lahore", "registration_region": "Punjab", "registration_year": 2009, "owners_count": null },
+      "terms": { "opening": 3200000, "increment": 25000, "reserve": 3900000 },
+      "timing": { "starts": "-P4D", "scheduled_end": "P3D" },
+      "history": { "current": 3425000, "bids": 7, "leader": "bilal" },
+      "findings": [
+        { "area": "Soft top", "finding": "Wear at the fold line", "severity": "moderate", "source": "independent_inspection" },
+        { "area": "Front bumper", "finding": "Repainted", "severity": "minor", "source": "seller_statement" },
+        { "area": "Driver's seat", "finding": "Bolster wear", "severity": "minor", "source": "seller_statement" },
+        { "area": "Rear arches", "finding": "No corrosion found", "severity": "info", "source": "independent_inspection" }
+      ]
+    },
+    {
+      "lot": 40, "state": "upcoming", "seller": "kamran",
+      "vehicle": { "year": 2022, "make": "Hyundai", "model": "Tucson", "trim": "AWD Ultimate", "body_type": "suv", "fuel_type": "petrol", "transmission": "automatic", "drivetrain": "awd", "engine_cc": 1999, "exterior_color": "Titan Grey", "paint_hex": "#6A6E70", "interior_color": "Black", "seats": 5, "assembly": "local", "mileage_km": 41250, "city": "Islamabad", "registration_region": "Islamabad Capital Territory", "registration_year": 2022, "owners_count": 1 },
+      "terms": { "opening": 7600000, "increment": 25000, "reserve": 8200000 },
+      "timing": { "starts": "P1D", "scheduled_end": "P8D" },
+      "findings": [
+        { "area": "Front bumper", "finding": "Stone chips", "severity": "minor", "source": "seller_statement" }
+      ]
+    },
+    {
+      "lot": 41, "state": "upcoming", "seller": "indus",
+      "vehicle": { "year": 2015, "make": "Honda", "model": "Vezel", "trim": "Hybrid Z", "body_type": "crossover", "fuel_type": "hybrid", "transmission": "dual_clutch", "drivetrain": "fwd", "engine_cc": 1496, "exterior_color": "Pearl White", "paint_hex": "#EEEDE7", "interior_color": "Black", "seats": 5, "assembly": "imported", "mileage_km": 97300, "city": "Karachi", "registration_region": "Sindh", "registration_year": 2018, "owners_count": 2 },
+      "terms": { "opening": 4300000, "increment": 25000, "reserve": 4800000 },
+      "timing": { "starts": "P2D", "scheduled_end": "P9D" },
+      "findings": [
+        { "area": "Left front wing", "finding": "Repainted", "severity": "moderate", "source": "independent_inspection" },
+        { "area": "Gearbox", "finding": "Seller reports clutch pack replaced in 2025", "severity": "info", "source": "seller_statement", "evidence": "none" }
+      ]
+    },
+    {
+      "lot": 42, "state": "upcoming", "seller": "kamran",
+      "vehicle": { "year": 1994, "make": "Toyota", "model": "Land Cruiser", "trim": "80 Series VX", "body_type": "suv", "fuel_type": "diesel", "transmission": "manual", "drivetrain": "4wd", "engine_cc": 4164, "exterior_color": "Dark Green", "paint_hex": "#2E4034", "interior_color": "Grey", "seats": 7, "assembly": "imported", "mileage_km": 248000, "city": "Quetta", "registration_region": "Balochistan", "registration_year": 1996, "owners_count": null },
+      "terms": { "opening": 5500000, "increment": 50000, "reserve": null },
+      "timing": { "starts": "P3D", "scheduled_end": "P10D" },
+      "findings": [
+        { "area": "Rear tailgate, lower edge", "finding": "Corrosion", "severity": "moderate", "source": "independent_inspection" },
+        { "area": "Whole body", "finding": "Resprayed in original colour", "severity": "moderate", "source": "seller_statement" },
+        { "area": "Odometer", "finding": "Reading cannot be verified", "severity": "moderate", "source": "independent_inspection", "evidence": "none" }
+      ]
+    },
+    {
+      "lot": 43, "state": "upcoming", "seller": "sana",
+      "vehicle": { "year": 2022, "make": "Suzuki", "model": "Swift", "trim": "GLX CVT", "body_type": "hatchback", "fuel_type": "petrol", "transmission": "cvt", "drivetrain": "fwd", "engine_cc": 1197, "exterior_color": "Blue", "paint_hex": "#2C5D8C", "interior_color": "Black", "seats": 5, "assembly": "local", "mileage_km": 33900, "city": "Faisalabad", "registration_region": "Punjab", "registration_year": 2022, "owners_count": 1 },
+      "terms": { "opening": 3700000, "increment": 20000, "reserve": 4000000 },
+      "timing": { "starts": "P4D", "scheduled_end": "P11D" },
+      "findings": []
+    }
+  ],
+  "submissions": [
+    { "key": "draft_corolla", "status": "draft", "seller": "sana", "draft_step": "photos",
+      "vehicle": { "year": 2020, "make": "Toyota", "model": "Corolla", "trim": "Altis 1.6 Automatic", "body_type": "sedan", "fuel_type": "petrol", "transmission": "automatic", "exterior_color": "Silver", "paint_hex": "#BDBFBE", "mileage_km": 66000, "city": "Lahore" } },
+    { "key": "submitted_picanto", "status": "submitted", "seller": "nadia",
+      "vehicle": { "year": 2019, "make": "KIA", "model": "Picanto", "trim": "1.0 Automatic", "body_type": "hatchback", "fuel_type": "petrol", "transmission": "automatic", "exterior_color": "Red", "paint_hex": "#9A2327", "mileage_km": 54300, "city": "Sialkot" } },
+    { "key": "changes_brv", "status": "changes_requested", "seller": "kamran",
+      "review_items": [ { "section": "photos", "message": "The odometer photograph is out of focus. Please retake it with the ignition on." }, { "section": "history", "message": "Please say whether the 2023 bumper repair involved any structural work." } ],
+      "vehicle": { "year": 2017, "make": "Honda", "model": "BR-V", "trim": "i-VTEC S", "body_type": "crossover", "fuel_type": "petrol", "transmission": "cvt", "exterior_color": "Brown", "paint_hex": "#5A463B", "mileage_km": 92800, "city": "Gujranwala" } },
+    { "key": "approved_mghs", "status": "approved", "seller": "indus",
+      "vehicle": { "year": 2022, "make": "MG", "model": "HS", "trim": "1.5T Trophy", "body_type": "suv", "fuel_type": "petrol", "transmission": "dual_clutch", "exterior_color": "Black", "paint_hex": "#1F2123", "mileage_km": 36400, "city": "Islamabad" } }
+  ]
+}

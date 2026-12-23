@@ -1,0 +1,138 @@
+{
+  "$comment": "Single source of truth for brand, market, locale, currency, time zone, fee rules and legal documents. The Go API embeds this file; the web app imports it at build time. Replace it to rebrand or to open another market.",
+  "brand": {
+    "name": "Alder Motor Auctions",
+    "short_name": "Alder",
+    "descriptor": "Motor Auctions",
+    "tagline": "Considered auctions for everyday and enthusiast cars.",
+    "legal_entity": "Alder Motor Auctions (working name, no registered entity yet)",
+    "support_email": "support@alder.example",
+    "privacy_email": "privacy@alder.example",
+    "is_working_name": true
+  },
+  "market": {
+    "code": "PK",
+    "country": "Pakistan",
+    "locale": "en-PK",
+    "language": "en",
+    "currency": "PKR",
+    "currency_minor_digits": 2,
+    "time_zone": "Asia/Karachi",
+    "time_zone_label": "PKT",
+    "utc_offset_label": "UTC+5",
+    "distance_unit": "km",
+    "phone_country_code": "+92",
+    "cities": [
+      "Karachi", "Lahore", "Islamabad", "Rawalpindi", "Faisalabad", "Multan",
+      "Peshawar", "Quetta", "Sialkot", "Hyderabad", "Gujranwala"
+    ],
+    "registration_regions": [
+      "Punjab", "Sindh", "Islamabad Capital Territory", "Khyber Pakhtunkhwa",
+      "Balochistan", "Azad Jammu and Kashmir", "Gilgit-Baltistan", "Unregistered"
+    ]
+  },
+  "bidding": {
+    "extension_window_seconds": 120,
+    "extension_seconds": 120,
+    "bid_unit_minor": 100,
+    "quote_ttl_seconds": 120,
+    "default_increment_ladder": [
+      { "up_to_minor": 100000000, "increment_minor": 500000 },
+      { "up_to_minor": 300000000, "increment_minor": 1000000 },
+      { "up_to_minor": 1000000000, "increment_minor": 2500000 },
+      { "up_to_minor": null, "increment_minor": 5000000 }
+    ]
+  },
+  "fee_schedules": [
+    {
+      "code": "PK-SAMPLE",
+      "version": 1,
+      "label": "Sample fee schedule (demo)",
+      "currency": "PKR",
+      "is_sample": true,
+      "buyer_fee": { "rate_bps": 100, "min_minor": 0, "max_minor": null },
+      "buyer_taxes": [],
+      "seller_commission": { "rate_bps": 200, "min_minor": 2000000, "max_minor": 25000000 },
+      "seller_fixed_fees": [
+        { "code": "documentation", "label": "Documentation and handover fee", "amount_minor": 300000 }
+      ],
+      "seller_taxes": [],
+      "rounding": { "mode": "half_up", "unit_minor": 100 },
+      "payment_window_hours": 72,
+      "deposit": { "enabled": false, "amount_minor": null, "rules_markdown": null },
+      "excluded_costs": [
+        "Transfer fee, token tax and any registration charges payable to the provincial excise authority",
+        "Transport or delivery from the pickup city",
+        "Insurance",
+        "Any tax the buyer or seller owes directly to a tax authority"
+      ]
+    }
+  ],
+  "legal_documents": [
+    { "kind": "buyer_terms", "version": "0.1-draft", "title": "Buyer Terms", "file": "legal/buyer-terms.md", "needs_legal_review": true },
+    { "kind": "seller_terms", "version": "0.1-draft", "title": "Seller Terms", "file": "legal/seller-terms.md", "needs_legal_review": true },
+    { "kind": "auction_rules", "version": "0.1-draft", "title": "Auction Rules", "file": "legal/auction-rules.md", "needs_legal_review": true },
+    { "kind": "privacy_notice", "version": "0.1-draft", "title": "Privacy Notice", "file": "legal/privacy-notice.md", "needs_legal_review": true }
+  ],
+  "verification_labels": [
+    {
+      "code": "seller_identity_checked",
+      "label": "Seller identity checked",
+      "covers": "A member of staff compared the seller's identity document with the name on the seller account.",
+      "does_not_cover": "It does not confirm that the seller owns the vehicle."
+    },
+    {
+      "code": "ownership_document_seen",
+      "label": "Ownership document seen",
+      "covers": "A member of staff viewed a photograph or scan of the registration book, smart card or transfer letter supplied by the seller.",
+      "does_not_cover": "The document was not verified with the excise authority and the original was not handled."
+    },
+    {
+      "code": "chassis_number_matched",
+      "label": "Chassis number matched to document",
+      "covers": "The chassis number visible in the seller's photographs matches the number on the ownership document we saw.",
+      "does_not_cover": "Nobody from the auction house physically examined the chassis stamp."
+    },
+    {
+      "code": "registration_checked",
+      "label": "Registration record checked",
+      "covers": "The registration number was looked up in the provincial excise online record on the date shown, and the make, model and year matched the listing.",
+      "does_not_cover": "It does not confirm unpaid token tax, challans or liens."
+    },
+    {
+      "code": "independent_inspection",
+      "label": "Independent inspection",
+      "covers": "A third-party inspector examined the vehicle on the date shown and their findings appear in the Condition index.",
+      "does_not_cover": "Only the items listed in the report were examined. It is not a warranty."
+    }
+  ],
+  "photo_slots": [
+    { "code": "front_three_quarter", "label": "Front three-quarter", "category": "exterior", "required": true, "guidance": "Stand at the front corner on the driver's side. Keep the whole car, wheels and bumpers inside the frame." },
+    { "code": "rear_three_quarter", "label": "Rear three-quarter", "category": "exterior", "required": true, "guidance": "Opposite rear corner, same distance and height as the front shot." },
+    { "code": "left_side", "label": "Left side", "category": "exterior", "required": true, "guidance": "Square-on, full length of the car." },
+    { "code": "right_side", "label": "Right side", "category": "exterior", "required": true, "guidance": "Square-on, full length of the car." },
+    { "code": "front", "label": "Front", "category": "exterior", "required": false, "guidance": "Square-on. The number plate will be redacted before publication." },
+    { "code": "rear", "label": "Rear", "category": "exterior", "required": false, "guidance": "Square-on. The number plate will be redacted before publication." },
+    { "code": "dashboard", "label": "Dashboard", "category": "interior", "required": true, "guidance": "From the rear seat, showing the full dashboard and steering wheel." },
+    { "code": "odometer", "label": "Odometer", "category": "interior", "required": true, "guidance": "Ignition on, reading sharp and legible." },
+    { "code": "front_seats", "label": "Front seats", "category": "interior", "required": true, "guidance": "Both front seats from the open driver's door." },
+    { "code": "rear_seats", "label": "Rear seats", "category": "interior", "required": false, "guidance": "From an open rear door." },
+    { "code": "boot", "label": "Boot", "category": "interior", "required": false, "guidance": "Open, with the spare wheel and tools visible if present." },
+    { "code": "engine_bay", "label": "Engine bay", "category": "mechanical", "required": true, "guidance": "Bonnet fully open, whole bay in frame, in daylight." },
+    { "code": "wheels_tyres", "label": "Wheels and tyres", "category": "mechanical", "required": false, "guidance": "One clear photograph of each wheel showing tread." }
+  ],
+  "settlement": {
+    "handover_steps": [
+      { "code": "payment", "label": "Payment received", "responsible": "buyer" },
+      { "code": "pickup_arranged", "label": "Pickup arranged", "responsible": "both" },
+      { "code": "documents_ready", "label": "Ownership documents ready", "responsible": "seller" },
+      { "code": "vehicle_collected", "label": "Vehicle collected", "responsible": "both" },
+      { "code": "transfer_submitted", "label": "Transfer application submitted", "responsible": "buyer" },
+      { "code": "transfer_completed", "label": "Transfer evidence uploaded", "responsible": "buyer" },
+      { "code": "completion_confirmed", "label": "Handover confirmed by both parties", "responsible": "both" },
+      { "code": "payout_released", "label": "Seller proceeds released", "responsible": "staff" }
+    ],
+    "pickup_window_days": 7,
+    "transfer_window_days": 30
+  }
+}
