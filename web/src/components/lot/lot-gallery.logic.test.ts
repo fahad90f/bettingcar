@@ -17,16 +17,16 @@ const { media } = lot024;
 describe('galleryModel', () => {
   it('numbers every image once, group after group', () => {
     const model = galleryModel(media);
-    expect(model.items).toHaveLength(19);
-    expect(model.items.map((item) => item.index)).toEqual([...Array(19).keys()]);
+    expect(model.items).toHaveLength(20);
+    expect(model.items.map((item) => item.index)).toEqual([...Array(20).keys()]);
     expect(model.groups.map((group) => [group.label, group.items.length])).toEqual([
-      ['Exterior', 5],
+      ['Exterior', 6],
       ['Interior', 5],
       ['Mechanical', 2],
       ['Documents', 1],
       ['Faults', 6],
     ]);
-    expect(model.groups[1]?.items[0]).toMatchObject({ index: 5, position: 0 });
+    expect(model.groups[1]?.items[0]).toMatchObject({ index: 6, position: 0 });
   });
 
   it('leaves out a group that has no images', () => {
@@ -46,7 +46,7 @@ describe('galleryModel', () => {
   it('opens on the cover wherever it sits, and on the first image without one', () => {
     expect(galleryModel(media).initialIndex).toBe(0);
     const interior = media.groups[1]!.images[2]!;
-    expect(galleryModel({ ...media, cover: interior }).initialIndex).toBe(7);
+    expect(galleryModel({ ...media, cover: interior }).initialIndex).toBe(8);
     expect(galleryModel({ ...media, cover: null }).initialIndex).toBe(0);
   });
 

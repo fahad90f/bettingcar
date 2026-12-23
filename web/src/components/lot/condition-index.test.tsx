@@ -101,7 +101,7 @@ describe('ConditionIndex', () => {
       'Close-up of finding 03 · Left rear door · Paint scratch',
     );
     expect(picture()).toHaveAttribute('alt', finding(3).closeup?.alt);
-    expect(picture().getAttribute('srcset')).toContain('16-fault-03-left-rear-door.jpg');
+    expect(picture().getAttribute('srcset')).toContain('17-fault-03-left-rear-door.jpg');
     expect(markers()).toEqual([]);
     expect(within(viewer()).getByRole('heading', { level: 3 })).toHaveTextContent(
       'Left rear door · Paint scratch',

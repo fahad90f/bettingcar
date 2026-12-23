@@ -52,10 +52,10 @@ describe('LotGallery', () => {
   it('opens on the cover with its caption, its place in the whole set and its credit', () => {
     renderGallery();
 
-    expect(shownSlide()).toHaveAccessibleName('1 of 19');
+    expect(shownSlide()).toHaveAccessibleName('1 of 20');
     expect(position()).toBe('Illustration: left side of a grey 2022 Honda Civic RS');
     expect(screen.getByText('Left side (illustration)')).toBeInTheDocument();
-    expect(screen.getByText('1 of 19', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByText('1 of 20', { selector: 'p' })).toBeInTheDocument();
     expect(
       screen.getByText(/Illustration: Alder demo illustration\. Original illustration created/),
     ).toBeInTheDocument();
@@ -66,7 +66,7 @@ describe('LotGallery', () => {
 
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((element) => element.textContent)).toEqual([
-      'Exterior5, 5 photographs',
+      'Exterior6, 6 photographs',
       'Interior5, 5 photographs',
       'Mechanical2, 2 photographs',
       'Documents1, 1 photograph',
@@ -87,25 +87,25 @@ describe('LotGallery', () => {
 
     expect(screen.queryByRole('tab', { name: /Documents/ })).toBeNull();
     expect(screen.getAllByRole('tab')).toHaveLength(4);
-    expect(screen.getByText('1 of 18', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByText('1 of 19', { selector: 'p' })).toBeInTheDocument();
   });
 
   it('steps through the whole set and follows it into the next group', async () => {
     const { user } = renderGallery();
 
     expect(previous()).toHaveAttribute('aria-disabled', 'true');
-    for (let step = 0; step < 4; step += 1) await user.click(next());
-    expect(shownSlide()).toHaveAccessibleName('5 of 19');
+    for (let step = 0; step < 5; step += 1) await user.click(next());
+    expect(shownSlide()).toHaveAccessibleName('6 of 20');
     expect(tab(/Exterior/)).toHaveAttribute('aria-selected', 'true');
 
     await user.click(next());
-    expect(shownSlide()).toHaveAccessibleName('6 of 19');
+    expect(shownSlide()).toHaveAccessibleName('7 of 20');
     expect(tab(/Interior/)).toHaveAttribute('aria-selected', 'true');
     expect(thumbnails()).toHaveAccessibleName('Interior photographs');
-    expect(selectedThumbnail()).toHaveAccessibleName(/^Photograph 6 of 19: Dashboard/);
+    expect(selectedThumbnail()).toHaveAccessibleName(/^Photograph 7 of 20: Dashboard/);
 
     await user.click(previous());
-    expect(shownSlide()).toHaveAccessibleName('5 of 19');
+    expect(shownSlide()).toHaveAccessibleName('6 of 20');
     expect(previous()).not.toHaveAttribute('aria-disabled');
   });
 
@@ -114,12 +114,12 @@ describe('LotGallery', () => {
 
     await user.click(tab(/Faults/));
     for (let step = 0; step < 5; step += 1) await user.click(next());
-    expect(shownSlide()).toHaveAccessibleName('19 of 19');
+    expect(shownSlide()).toHaveAccessibleName('20 of 20');
     expect(next()).toHaveAttribute('aria-disabled', 'true');
     expect(next()).toBeEnabled();
 
     await user.click(next());
-    expect(shownSlide()).toHaveAccessibleName('19 of 19');
+    expect(shownSlide()).toHaveAccessibleName('20 of 20');
   });
 
   it('jumps to the first photograph of a group when its tab is chosen', async () => {
@@ -127,7 +127,7 @@ describe('LotGallery', () => {
 
     await user.click(tab(/Faults/));
 
-    expect(shownSlide()).toHaveAccessibleName('14 of 19');
+    expect(shownSlide()).toHaveAccessibleName('15 of 20');
     expect(position()).toMatch(/Area: front bumper, lower lip/);
     expect(thumbnails()).toHaveAccessibleName('Faults photographs');
     expect(within(thumbnails()).getAllByRole('option')).toHaveLength(6);
@@ -140,7 +140,7 @@ describe('LotGallery', () => {
     await user.keyboard('{ArrowRight}');
 
     expect(tab(/Interior/)).toHaveFocus();
-    expect(shownSlide()).toHaveAccessibleName('6 of 19');
+    expect(shownSlide()).toHaveAccessibleName('7 of 20');
   });
 
   describe('thumbnails', () => {
@@ -148,7 +148,7 @@ describe('LotGallery', () => {
       renderGallery();
 
       const options = within(thumbnails()).getAllByRole('option');
-      expect(options.map((option) => option.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+      expect(options.map((option) => option.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
       expect(options[0]).toHaveAttribute('aria-selected', 'true');
       expect(options[1]).toHaveAttribute('aria-selected', 'false');
       expect(thumbnails()).toHaveAttribute('aria-orientation', 'horizontal');
@@ -159,22 +159,22 @@ describe('LotGallery', () => {
       selectedThumbnail().focus();
 
       await user.keyboard('{ArrowRight}');
-      expect(selectedThumbnail()).toHaveAccessibleName(/^Photograph 2 of 19/);
+      expect(selectedThumbnail()).toHaveAccessibleName(/^Photograph 2 of 20/);
       expect(selectedThumbnail()).toHaveFocus();
-      expect(shownSlide()).toHaveAccessibleName('2 of 19');
+      expect(shownSlide()).toHaveAccessibleName('2 of 20');
 
       await user.keyboard('{End}');
-      expect(selectedThumbnail()).toHaveAccessibleName(/^Photograph 5 of 19/);
+      expect(selectedThumbnail()).toHaveAccessibleName(/^Photograph 6 of 20/);
       expect(selectedThumbnail()).toHaveFocus();
 
       // The row ends with its group: the arrow does not wander into the next one.
       await user.keyboard('{ArrowRight}');
-      expect(selectedThumbnail()).toHaveAccessibleName(/^Photograph 5 of 19/);
+      expect(selectedThumbnail()).toHaveAccessibleName(/^Photograph 6 of 20/);
 
       await user.keyboard('{Home}');
-      expect(selectedThumbnail()).toHaveAccessibleName(/^Photograph 1 of 19/);
+      expect(selectedThumbnail()).toHaveAccessibleName(/^Photograph 1 of 20/);
       await user.keyboard('{ArrowLeft}');
-      expect(selectedThumbnail()).toHaveAccessibleName(/^Photograph 1 of 19/);
+      expect(selectedThumbnail()).toHaveAccessibleName(/^Photograph 1 of 20/);
       expect(selectedThumbnail().tabIndex).toBe(0);
     });
 
@@ -194,11 +194,11 @@ describe('LotGallery', () => {
     it('select on click and say what they show', async () => {
       const { user } = renderGallery();
 
-      await user.click(screen.getByRole('option', { name: /^Photograph 4 of 19: Front/ }));
+      await user.click(screen.getByRole('option', { name: /^Photograph 5 of 20: Front/ }));
 
-      expect(shownSlide()).toHaveAccessibleName('4 of 19');
+      expect(shownSlide()).toHaveAccessibleName('5 of 20');
       expect(selectedThumbnail()).toHaveAccessibleName(
-        'Photograph 4 of 19: Front (illustration). Illustrative demo image.',
+        'Photograph 5 of 20: Front (illustration). Illustrative demo image.',
       );
     });
   });
@@ -208,9 +208,9 @@ describe('LotGallery', () => {
 
     carousel().focus();
     await user.keyboard('{ArrowRight}{ArrowRight}');
-    expect(shownSlide()).toHaveAccessibleName('3 of 19');
+    expect(shownSlide()).toHaveAccessibleName('3 of 20');
     await user.keyboard('{ArrowLeft}');
-    expect(shownSlide()).toHaveAccessibleName('2 of 19');
+    expect(shownSlide()).toHaveAccessibleName('2 of 20');
     expect(carousel()).toHaveAccessibleDescription(/left and right arrow keys/);
   });
 
@@ -223,7 +223,7 @@ describe('LotGallery', () => {
       const dialog = screen.getByRole('dialog', { name: `Photographs of ${TITLE}` });
       expect(dialog).toHaveFocus();
       expect(within(dialog).getByRole('button', { name: 'Close full screen' })).toBeVisible();
-      expect(within(dialog).getByText('1 of 19')).toBeInTheDocument();
+      expect(within(dialog).getByText('1 of 20')).toBeInTheDocument();
       expect(within(dialog).getByText('Exterior')).toBeInTheDocument();
 
       // Focus cannot leave the dialog.
@@ -277,13 +277,13 @@ describe('LotGallery', () => {
         'true',
       );
       await user.click(within(dialog).getByRole('button', { name: 'Next photograph' }));
-      expect(within(dialog).getByText('2 of 19')).toBeInTheDocument();
+      expect(within(dialog).getByText('2 of 20')).toBeInTheDocument();
       await user.keyboard('{ArrowRight}');
-      expect(within(dialog).getByText('3 of 19')).toBeInTheDocument();
-      expect(within(dialog).getByText('Right side (illustration)')).toBeInTheDocument();
+      expect(within(dialog).getByText('3 of 20')).toBeInTheDocument();
+      expect(within(dialog).getByText('Rear and right side, two elevations (illustration)')).toBeInTheDocument();
 
       await user.keyboard('{Escape}');
-      expect(shownSlide()).toHaveAccessibleName('3 of 19');
+      expect(shownSlide()).toHaveAccessibleName('3 of 20');
     });
 
     it('switches between fitted and actual size, where the arrow keys move the photograph', async () => {
@@ -304,7 +304,7 @@ describe('LotGallery', () => {
 
       // At actual size the arrows pan; they no longer change the photograph.
       await user.keyboard('{ArrowRight}{ArrowDown}');
-      expect(within(dialog).getByText('1 of 19')).toBeInTheDocument();
+      expect(within(dialog).getByText('1 of 20')).toBeInTheDocument();
       expect(viewport.scrollLeft).toBeGreaterThan(0);
       expect(viewport.scrollTop).toBeGreaterThan(0);
 
@@ -339,8 +339,8 @@ describe('LotGallery', () => {
       const { container } = renderGallery();
 
       const images = [...container.querySelectorAll('img')];
-      // Nineteen slides and the five thumbnails of the group on show.
-      expect(images).toHaveLength(24);
+      // Twenty slides and the six thumbnails of the group on show.
+      expect(images).toHaveLength(26);
       for (const image of images) {
         expect(image.getAttribute('alt'), image.outerHTML).toBeTruthy();
         expect(Number(image.getAttribute('width')), image.outerHTML).toBe(1600);
@@ -369,11 +369,11 @@ describe('LotGallery', () => {
 
       // On each large image, in the caption of the one on show, and once for the thumbnails.
       const slides = [...carousel().children];
-      expect(slides).toHaveLength(19);
+      expect(slides).toHaveLength(20);
       for (const slide of slides) expect(slide).toHaveTextContent('Illustrative demo image');
       expect(screen.getByText(ILLUSTRATIVE_NOTE)).toBeInTheDocument();
       expect(container.querySelector('[data-illustrative-statement]')).toHaveTextContent(
-        'All 19 images of this lot are illustrations, not photographs of the car.',
+        'All 20 images of this lot are illustrations, not photographs of the car.',
       );
     });
 
@@ -399,8 +399,8 @@ describe('LotGallery', () => {
       expect(within(shownSlide()).getByText('Photograph not available')).toBeInTheDocument();
       // The slide still has the frame every slide shares, so nothing below it moves.
       expect(shownSlide().firstElementChild).toHaveClass('aspect-4/3');
-      expect(container.querySelectorAll('.aspect-4\\/3').length).toBeGreaterThanOrEqual(19);
-      expect(screen.getByText('1 of 19', { selector: 'p' })).toBeInTheDocument();
+      expect(container.querySelectorAll('.aspect-4\\/3').length).toBeGreaterThanOrEqual(20);
+      expect(screen.getByText('1 of 20', { selector: 'p' })).toBeInTheDocument();
     });
 
     it('show the fallback tile when a file fails to load', () => {

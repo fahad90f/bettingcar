@@ -17,6 +17,12 @@ const tools = [
       'The gallery, the Condition index and the content sections of the vehicle page, from fixture data, in every state.',
   },
   {
+    href: routes.devBidding,
+    title: 'Bidding panel',
+    description:
+      'Every state of the live bidding panel, and a simulated auction for walking the whole bid flow.',
+  },
+  {
     href: routes.devMailbox,
     title: 'Mailbox',
     description: 'Email and text messages captured locally instead of being sent.',

@@ -313,7 +313,7 @@ test.describe('gallery', () => {
           renditions: new Set(image.srcset.split(', ').map((entry) => entry.split(' ')[0])).size,
         })),
       );
-    expect(images.length).toBeGreaterThanOrEqual(19 + 5);
+    expect(images.length).toBeGreaterThanOrEqual(20 + 6);
     for (const image of images) {
       expect(image.alt).not.toBe('');
       expect(image.width).toBe('1600');
@@ -346,16 +346,16 @@ test.describe('gallery', () => {
       gallery.getByText(/^Illustrative demo image\. It shows a similar vehicle/),
     ).toBeVisible();
     await expect(gallery.locator('[data-illustrative-statement]')).toHaveText(
-      /^Illustrative demo images\s*All 19 images of this lot are illustrations, not photographs of the car\.$/,
+      /^Illustrative demo images\s*All 20 images of this lot are illustrations, not photographs of the car\.$/,
     );
     await expect(gallery.getByText(/Illustration: .+ demo illustration\./)).toBeVisible();
   });
 
   test('steps with the buttons and switches groups with the tabs', async ({ page, visit }) => {
     await visit(PREVIEW);
-    await expect(galleryCount(page)).toHaveText('1 of 19');
+    await expect(galleryCount(page)).toHaveText('1 of 20');
     await expect(page.getByRole('tab')).toHaveText([
-      /^Exterior\s*5/,
+      /^Exterior\s*6/,
       /^Interior\s*5/,
       /^Mechanical\s*2/,
       /^Documents\s*1/,
@@ -364,11 +364,11 @@ test.describe('gallery', () => {
 
     const before = await box(carousel(page));
     await page.getByRole('button', { name: 'Next photograph' }).click();
-    await expect(galleryCount(page)).toHaveText('2 of 19');
-    await expect(page.getByText('Rear and right side, two views (illustration)')).toBeVisible();
+    await expect(galleryCount(page)).toHaveText('2 of 20');
+    await expect(page.getByText('Front and left side, two elevations (illustration)')).toBeVisible();
 
     await page.getByRole('tab', { name: /Faults/ }).click();
-    await expect(galleryCount(page)).toHaveText('14 of 19');
+    await expect(galleryCount(page)).toHaveText('15 of 20');
     await expect(
       page.getByRole('listbox', { name: 'Faults photographs' }).getByRole('option'),
     ).toHaveCount(6);
@@ -396,12 +396,12 @@ test.describe('gallery', () => {
     const scrollBefore = await page.evaluate(() => window.scrollY);
 
     await page.keyboard.press('ArrowRight');
-    await expect(selected).toHaveAccessibleName(/^Photograph 15 of 19/);
+    await expect(selected).toHaveAccessibleName(/^Photograph 16 of 20/);
     await expect(selected).toBeFocused();
-    await expect(galleryCount(page)).toHaveText('15 of 19');
+    await expect(galleryCount(page)).toHaveText('16 of 20');
 
     await page.keyboard.press('End');
-    await expect(selected).toHaveAccessibleName(/^Photograph 19 of 19/);
+    await expect(selected).toHaveAccessibleName(/^Photograph 20 of 20/);
     await expect(selected).toBeFocused();
     // The row scrolled sideways to show it.
     const row = await box(list);
@@ -410,9 +410,9 @@ test.describe('gallery', () => {
     expect(thumbnail.x + thumbnail.width).toBeLessThanOrEqual(row.x + row.width + 1);
 
     await page.keyboard.press('Home');
-    await expect(selected).toHaveAccessibleName(/^Photograph 14 of 19/);
+    await expect(selected).toHaveAccessibleName(/^Photograph 15 of 20/);
     await page.keyboard.press('ArrowLeft');
-    await expect(selected).toHaveAccessibleName(/^Photograph 14 of 19/);
+    await expect(selected).toHaveAccessibleName(/^Photograph 15 of 20/);
 
     // None of that scrolled the page; the vertical arrows still do.
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
@@ -422,7 +422,7 @@ test.describe('gallery', () => {
     // The photograph itself is a stop in the tab order and steps with the arrows.
     await carousel(page).focus();
     await page.keyboard.press('ArrowLeft');
-    await expect(galleryCount(page)).toHaveText('13 of 19');
+    await expect(galleryCount(page)).toHaveText('14 of 20');
   });
 
   test('is swiped on a touch screen, with the position kept up to date', async ({
@@ -445,15 +445,15 @@ test.describe('gallery', () => {
     await track.evaluate((element) =>
       element.scrollTo({ left: element.clientWidth, behavior: 'instant' }),
     );
-    await expect(galleryCount(page)).toHaveText('2 of 19');
+    await expect(galleryCount(page)).toHaveText('2 of 20');
     await expect(page.getByRole('option', { selected: true })).toHaveAccessibleName(
-      /^Photograph 2 of 19/,
+      /^Photograph 2 of 20/,
     );
 
     await track.evaluate((element) =>
-      element.scrollTo({ left: element.clientWidth * 5, behavior: 'instant' }),
+      element.scrollTo({ left: element.clientWidth * 6, behavior: 'instant' }),
     );
-    await expect(galleryCount(page)).toHaveText('6 of 19');
+    await expect(galleryCount(page)).toHaveText('7 of 20');
     await expect(page.getByRole('tab', { name: /Interior/ })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -461,10 +461,10 @@ test.describe('gallery', () => {
 
     // The buttons move the same track.
     await page.getByRole('button', { name: 'Previous photograph' }).click();
-    await expect(galleryCount(page)).toHaveText('5 of 19');
+    await expect(galleryCount(page)).toHaveText('6 of 20');
     await expect
       .poll(() => track.evaluate((element) => Math.round(element.scrollLeft / element.clientWidth)))
-      .toBe(4);
+      .toBe(5);
   });
 
   test('shows a photograph full screen and gives focus back afterwards', async ({
@@ -485,26 +485,26 @@ test.describe('gallery', () => {
     expect(size.width).toBe(viewport.width);
     expect(size.height).toBe(viewport.height);
     await expect(dialog.getByRole('button', { name: 'Close full screen' })).toBeVisible();
-    await expect(dialog.getByText('1 of 19', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('1 of 20', { exact: true })).toBeVisible();
     await expect(
       dialog.getByText(/^Illustrative demo image\. It shows a similar vehicle/),
     ).toBeVisible();
     await expectAccessible();
 
     await dialog.getByRole('button', { name: 'Next photograph' }).click();
-    await expect(dialog.getByText('2 of 19', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('2 of 20', { exact: true })).toBeVisible();
     if (!isMobile) {
       await page.keyboard.press('ArrowRight');
-      await expect(dialog.getByText('3 of 19', { exact: true })).toBeVisible();
+      await expect(dialog.getByText('3 of 20', { exact: true })).toBeVisible();
       await page.keyboard.press('ArrowLeft');
-      await expect(dialog.getByText('2 of 19', { exact: true })).toBeVisible();
+      await expect(dialog.getByText('2 of 20', { exact: true })).toBeVisible();
     }
 
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(opener).toBeFocused();
     // The gallery followed the dialog.
-    await expect(galleryCount(page)).toHaveText('2 of 19');
+    await expect(galleryCount(page)).toHaveText('2 of 20');
   });
 
   test('zooms to actual size, where the photograph is moved by keys, by scrolling and by dragging', async ({
@@ -546,7 +546,7 @@ test.describe('gallery', () => {
       await expect.poll(async () => (await offset())[0]).toBeGreaterThan(left!);
       await expect.poll(async () => (await offset())[1]).toBeGreaterThan(top!);
       // The arrows moved the photograph, not the gallery.
-      await expect(dialog.getByText('1 of 19', { exact: true })).toBeVisible();
+      await expect(dialog.getByText('1 of 20', { exact: true })).toBeVisible();
 
       // Dragging the photograph to the right and down brings what is left and above into view.
       const [beforeDragLeft, beforeDragTop] = await offset();
@@ -662,7 +662,7 @@ test.describe('Condition index', () => {
     await expect(closeup).toHaveAttribute('alt', /Area: left rear door\. Finding: paint scratch\./);
     await expect
       .poll(() => closeup.evaluate((image: HTMLImageElement) => image.currentSrc))
-      .toContain('16-fault-03-left-rear-door.jpg');
+      .toContain('17-fault-03-left-rear-door.jpg');
     await expect(
       viewer(page).getByText('About 12 cm, through the clear coat, not to metal.'),
     ).toBeVisible();
