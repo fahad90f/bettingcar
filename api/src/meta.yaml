@@ -64,7 +64,11 @@ paths:
         Everything a client needs to present the marketplace without hard-coding it: the
         brand, the market's locale, currency and time zone, which integrations are really
         available, the bidding rules, and the published definitions of verification labels
-        and photo slots. The values change only with a deployment.
+        and photo slots. The values change only with a deployment, and the response is
+        sent with `Cache-Control: public, max-age=300`.
+
+        `features` says what is really available: an email or SMS driver that only
+        captures messages locally, or that sends nothing, is reported as unavailable.
       security: []
       responses:
         '200':
@@ -78,7 +82,10 @@ paths:
       operationId: listTerms
       tags: [auctions]
       summary: List the current legal documents
-      description: The published version of each kind of document, without the body text.
+      description: |
+        The published version of each kind of document, without the body text. Like the
+        other three terms operations it carries no price and is sent with
+        `Cache-Control: public, max-age=300`.
       security: []
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -157,11 +164,14 @@ paths:
       description: |
         The published schedule for the market currency, buyer and seller side. An auction
         keeps the schedule it was published with: read that one from the lot
-        (`LotDetail.terms.fee_schedule`), not from here.
+        (`LotDetail.terms.fee_schedule`), not from here. `404` when no schedule is
+        published for the market currency.
       security: []
       responses:
         '200':
           description: The current fee schedule.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FeeSchedule' }
@@ -176,7 +186,11 @@ paths:
         Runs the one fee calculator that also prices bid quotes and settlement statements,
         so the three can never disagree. With `auction_id` the auction's frozen fee schedule
         is used (`404` when it names no published auction); without it, the current
-        schedule.
+        schedule (`404` when none is published).
+
+        The amount is validated as a bid is: it must be greater than zero and a whole
+        multiple of the bid unit (`AuctionState.bid_unit` of the auction, otherwise
+        `BiddingRules.bid_unit`). Anything else answers `400 validation_failed`.
 
         Nothing is stored and no session is needed. It is still a POST: a request that
         carries a session cookie needs the `X-CSRF-Token` header, and one sent by another
@@ -207,7 +221,11 @@ paths:
       summary: Estimate what a seller would receive for a given sale price
       description: |
         Applies the current fee schedule with the same calculator that produces seller
-        statements. Nothing is stored and no session is needed. It is still a POST: a request
+        statements (`404` when no schedule is published). A sale price is a winning bid, so
+        it is validated as one: greater than zero and a whole multiple of
+        `BiddingRules.bid_unit`, or `400 validation_failed`.
+
+        Nothing is stored and no session is needed. It is still a POST: a request
         that carries a session cookie needs the `X-CSRF-Token` header, and one sent by another
         site is refused.
       security: []
@@ -226,6 +244,7 @@ paths:
               schema: { $ref: '#/components/schemas/SellerProceedsBreakdown' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
   /v1/support/requests:
     post:
@@ -937,7 +956,7 @@ components:
       additionalProperties: false
       properties:
         amount:
-          description: The bid to price. Must be greater than zero.
+          description: The bid to price. Must be greater than zero and a whole multiple of the bid unit.
           allOf:
             - $ref: '#/components/schemas/MoneyInput'
         auction_id:
@@ -950,7 +969,7 @@ components:
       additionalProperties: false
       properties:
         sale_price:
-          description: The sale price to work from. Must be greater than zero.
+          description: The sale price to work from. Must be greater than zero and a whole multiple of the bid unit.
           allOf:
             - $ref: '#/components/schemas/MoneyInput'
 

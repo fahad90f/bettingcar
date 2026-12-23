@@ -28,9 +28,15 @@ paths:
       tags: [auctions]
       summary: Get the home page selection
       description: |
-        The featured lot and three short lists. The featured lot is the best-ranked
-        featured auction that is live; when none is live, the next one to start; otherwise
-        it is null and `featured_reason` is `none`.
+        The featured lot and three short lists. A featured lot is always one that staff
+        gave a rank (`setAdminAuctionFeatured`): the best-ranked one that is live or, when
+        none is live, the ranked one that starts next. When no ranked lot is live or
+        upcoming, `featured` is null and `featured_reason` is `none`; another lot is never
+        put in its place.
+
+        `ending_soon` holds lots that are open for bidding, `upcoming` lots that have not
+        started and `recent_results` lots that closed as sold or unsold. A cancelled lot is
+        in none of them. `counts` are the sizes of the live and upcoming catalogue views.
 
         With a session cookie every card reports `watching`; without one it is null.
       security: []
@@ -51,17 +57,26 @@ paths:
       description: |
         One of three views: `live` (bidding is open, or the deadline has passed and the
         result is being confirmed), `upcoming` (published, not yet started) and `results`
-        (closed and cancelled lots).
+        (closed and cancelled lots). A draft is in no view. A cancelled lot is in the
+        results view only, and an `outcome` filter leaves it out.
 
         Filters combine with AND; the values of a multi-value filter combine with OR and
         are sent comma separated (`make=Honda,Toyota`). Text values match case-insensitively
         and cannot contain a comma. A price filter applies to the price shown on the card
         (`display_price.amount`), so a lot with no price to show never matches one.
 
-        The response echoes the filters as the server normalised them and lists the sorts
-        the view supports, default first. A `sort` the view does not support falls back to
-        that default rather than failing. With a session cookie every card reports
-        `watching`; without one it is null.
+        `q` is split into words, and a lot matches when every word is part of its make,
+        model and trim taken together, or is close to one of their words (a word of four
+        letters or more may carry a typing mistake).
+
+        The response echoes the filters as the server normalised them (values trimmed,
+        repeated values dropped, a blank `q` and an `outcome` outside the results view
+        left out) and lists the sorts the view supports, default first. A `sort` the view
+        does not support falls back to that default rather than failing. Lots that are
+        equal under the sort are in lot-number order, so paging is stable. A parameter
+        whose value is not valid answers `400 validation_failed` with one entry in
+        `errors` for each. With a session cookie every card reports `watching`; without
+        one it is null.
       security: []
       parameters:
         - $ref: '#/components/parameters/CatalogueView'
@@ -175,13 +190,19 @@ paths:
         The values each filter can take in one view and how many lots carry each of them,
         counted over the whole view regardless of any filter in use. Values with no lots are
         left out. Makes, models and cities are in alphabetical order; the other lists start
-        with the most common value.
+        with the most common value. Spellings of a make, a model or a city that differ only
+        in case are one value, as they are for the filter.
+
+        `reserve_statuses` counts the public reserve status of each lot. The reserve value
+        plays no part in it and is never published.
       security: []
       parameters:
         - $ref: '#/components/parameters/CatalogueView'
       responses:
         '200':
           description: Filter options for the view.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CatalogueFacets' }
@@ -550,7 +571,11 @@ paths:
       summary: List the public lot pages for the sitemap
       description: |
         Every published lot that is upcoming, live or closed, in lot-number order. Cancelled
-        lots stay reachable but are not listed.
+        lots stay reachable but are not listed. `last_modified` is the latest of the lot's
+        publication, the opening of bidding, its last bid and its close.
+
+        The list carries no price and is the same for every caller, so it is sent with
+        `Cache-Control: public, max-age=300`.
       security: []
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -579,6 +604,10 @@ paths:
 
         `is_illustrative` marks drawings that stand in for photographs. Every image of the
         demonstration data is one: it is not evidence of the condition of any real vehicle.
+
+        The credits of a cancelled lot stay listed for as long as its page shows the images.
+        The list is the same for every caller and is sent with
+        `Cache-Control: public, max-age=300`.
       security: []
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -1775,8 +1804,10 @@ components:
         count: { type: integer, minimum: 1 }
     CatalogueFacets:
       type: object
-      description: The filter options of one view. A range is null when the view has no lots.
-      required: [view, total, makes, cities, body_types, fuel_types, transmissions, year, price, mileage]
+      description: |
+        The filter options of one view. A range is null when the view has no lots; the
+        price range is also null when none of its lots has a price to show.
+      required: [view, total, makes, cities, body_types, fuel_types, transmissions, reserve_statuses, year, price, mileage]
       additionalProperties: false
       properties:
         view: { $ref: '#/components/schemas/CatalogueView' }
@@ -1822,6 +1853,16 @@ components:
             additionalProperties: false
             properties:
               value: { $ref: '#/components/schemas/TransmissionFilter' }
+              count: { type: integer, minimum: 1 }
+        reserve_statuses:
+          type: array
+          description: The values of the `reserve` filter, by the public reserve status of each lot.
+          items:
+            type: object
+            required: [value, count]
+            additionalProperties: false
+            properties:
+              value: { $ref: '#/components/schemas/ReserveStatus' }
               count: { type: integer, minimum: 1 }
         year:
           description: Earliest and latest model year.
@@ -1871,6 +1912,10 @@ components:
         transmissions:
           - { value: automatic, count: 7 }
           - { value: manual, count: 1 }
+        reserve_statuses:
+          - { value: reserve_not_met, count: 4 }
+          - { value: no_reserve, count: 3 }
+          - { value: reserve_met, count: 1 }
         year: { min: 2006, max: 2023 }
         price:
           min: { amount: "2240000.00", currency: PKR }
@@ -1888,7 +1933,7 @@ components:
         featured_reason:
           type: string
           enum: [live, upcoming, none]
-          description: Why `featured` was chosen. `none` when nothing is live or upcoming and `featured` is null.
+          description: Why `featured` was chosen. `none` when no ranked lot is live or upcoming and `featured` is null.
         ending_soon:
           type: array
           maxItems: 12

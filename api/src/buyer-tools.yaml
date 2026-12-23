@@ -44,7 +44,11 @@ paths:
         upcoming or live (`409 questions_closed` afterwards).
 
         The caller needs a verified email address (`403 verification_required`) and
-        cannot be the seller of the lot (`403 forbidden`).
+        cannot be the seller of the lot or a member of the seller's team (`403 forbidden`).
+
+        A question is published text, so one that carries a phone number, an email address
+        or a web address is refused with `400 validation_failed` (field code
+        `contact_details`). Questions are rate limited per account.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -145,9 +149,12 @@ paths:
       tags: [auctions]
       summary: Save a catalogue search
       description: |
-        Stores a set of catalogue filters under a name. `notify_in_app` and `notify_email`
-        choose how the caller hears about newly published lots that match. An account can
-        hold a limited number of saved searches (`409 saved_search_limit_reached`).
+        Stores a set of catalogue filters under a name. The filters are validated like
+        the parameters of `GET /v1/auctions` and stored as the server normalised them.
+        `notify_in_app` and `notify_email` choose how the caller hears about newly
+        published lots that match; with both false the search sends nothing. A search
+        saved on the `results` view never matches a new lot. An account can hold 25 saved
+        searches (`409 saved_search_limit_reached`, with the `limit` in the problem).
       security:
         - sessionCookie: []
           csrfToken: []
@@ -226,10 +233,14 @@ paths:
         booking: the status stays `requested` until the seller confirms or declines it.
 
         The caller needs a verified email address (`403 verification_required`) and
-        cannot be the seller of the lot (`403 forbidden`). The request is refused with
-        `409` when the lot offers no viewings or is no longer upcoming or live
-        (`viewing_not_available`), and when the caller already has a request for this lot
-        that is `requested` or `confirmed` (`viewing_request_exists`).
+        cannot be the seller of the lot or a member of the seller's team (`403 forbidden`).
+        The request is refused with `409` when the lot offers no viewings or is no longer
+        upcoming or live (`viewing_not_available`), and when the caller already has a
+        request for this lot that is `requested` or `confirmed` (`viewing_request_exists`).
+
+        The seller sees the request under the caller's alias in the auction, never under
+        a name, and is told by notification that a request is waiting. Nothing about
+        either account is passed to the other: what the two exchange is what they write.
       security:
         - sessionCookie: []
           csrfToken: []
