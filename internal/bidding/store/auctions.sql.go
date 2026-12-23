@@ -7,23 +7,80 @@ package store
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-const lockAuction = `-- name: LockAuction :one
-SELECT id, status, seller_user_id, currency, opening_minor, increment_minor, bid_unit_minor,
-       starts_at, ends_at, extension_window_seconds, extension_seconds, extension_count,
-       current_bid_minor, current_bid_id, leader_user_id, bid_count, version,
-       fee_schedule_id, terms_version_id
-FROM auctions
-WHERE id = $1
-FOR UPDATE
+const applyBid = `-- name: ApplyBid :exec
+UPDATE auctions
+SET current_bid_minor = $1,
+    current_bid_id    = $2,
+    leader_user_id    = $3,
+    bid_count         = $4,
+    version           = $5,
+    status            = 'live',
+    ends_at           = $6,
+    extension_count   = $7
+WHERE id = $8
 `
 
-type LockAuctionRow struct {
+type ApplyBidParams struct {
+	CurrentBidMinor *int64
+	CurrentBidID    *uuid.UUID
+	LeaderUserID    *uuid.UUID
+	BidCount        int32
+	Version         int64
+	EndsAt          time.Time
+	ExtensionCount  int32
+	ID              uuid.UUID
+}
+
+// The auction row follows the bid just appended: leader, price, count, version and
+// deadline move together, and the trigger checks each against that bid.
+func (q *Queries) ApplyBid(ctx context.Context, arg ApplyBidParams) error {
+	_, err := q.db.Exec(ctx, applyBid,
+		arg.CurrentBidMinor,
+		arg.CurrentBidID,
+		arg.LeaderUserID,
+		arg.BidCount,
+		arg.Version,
+		arg.EndsAt,
+		arg.ExtensionCount,
+		arg.ID,
+	)
+	return err
+}
+
+const consumeBidQuote = `-- name: ConsumeBidQuote :exec
+UPDATE bid_quotes SET consumed_at = $1 WHERE id = $2 AND consumed_at IS NULL
+`
+
+type ConsumeBidQuoteParams struct {
+	ConsumedAt *time.Time
+	ID         uuid.UUID
+}
+
+func (q *Queries) ConsumeBidQuote(ctx context.Context, arg ConsumeBidQuoteParams) error {
+	_, err := q.db.Exec(ctx, consumeBidQuote, arg.ConsumedAt, arg.ID)
+	return err
+}
+
+const getAuction = `-- name: GetAuction :one
+SELECT id, lot_number, slug, listing_id, status, seller_user_id, currency, opening_minor, increment_minor, bid_unit_minor,
+       starts_at, ends_at, extension_window_seconds, extension_seconds, extension_count,
+       current_bid_minor, current_bid_id, leader_user_id, bid_count, version,
+       fee_schedule_id, terms_version_id, published_at
+FROM auctions
+WHERE id = $1
+`
+
+type GetAuctionRow struct {
 	ID                     uuid.UUID
+	LotNumber              int32
+	Slug                   string
+	ListingID              uuid.UUID
 	Status                 string
 	SellerUserID           uuid.UUID
 	Currency               string
@@ -42,15 +99,19 @@ type LockAuctionRow struct {
 	Version                int64
 	FeeScheduleID          *uuid.UUID
 	TermsVersionID         *uuid.UUID
+	PublishedAt            *time.Time
 }
 
-// Step 1 of every bid and closing transaction: take the auction row lock. Everything
-// decided afterwards, including the time, is read under it.
-func (q *Queries) LockAuction(ctx context.Context, id uuid.UUID) (LockAuctionRow, error) {
-	row := q.db.QueryRow(ctx, lockAuction, id)
-	var i LockAuctionRow
+// The same columns without the lock, for a quote and for the caller's standing: both
+// describe a moment and decide nothing.
+func (q *Queries) GetAuction(ctx context.Context, id uuid.UUID) (GetAuctionRow, error) {
+	row := q.db.QueryRow(ctx, getAuction, id)
+	var i GetAuctionRow
 	err := row.Scan(
 		&i.ID,
+		&i.LotNumber,
+		&i.Slug,
+		&i.ListingID,
 		&i.Status,
 		&i.SellerUserID,
 		&i.Currency,
@@ -69,6 +130,603 @@ func (q *Queries) LockAuction(ctx context.Context, id uuid.UUID) (LockAuctionRow
 		&i.Version,
 		&i.FeeScheduleID,
 		&i.TermsVersionID,
+		&i.PublishedAt,
 	)
 	return i, err
+}
+
+const getAuctionEvent = `-- name: GetAuctionEvent :one
+SELECT version, type, payload::text AS payload
+FROM auction_events
+WHERE auction_id = $1 AND version = $2
+`
+
+type GetAuctionEventParams struct {
+	AuctionID uuid.UUID
+	Version   int64
+}
+
+type GetAuctionEventRow struct {
+	Version int64
+	Type    string
+	Payload string
+}
+
+func (q *Queries) GetAuctionEvent(ctx context.Context, arg GetAuctionEventParams) (GetAuctionEventRow, error) {
+	row := q.db.QueryRow(ctx, getAuctionEvent, arg.AuctionID, arg.Version)
+	var i GetAuctionEventRow
+	err := row.Scan(&i.Version, &i.Type, &i.Payload)
+	return i, err
+}
+
+const getBidCommand = `-- name: GetBidCommand :one
+SELECT id, auction_id, request_hash, quote_id, amount_minor, status, rejection_code, http_status,
+       response::text AS response, bid_id, decided_at, auction_version
+FROM bid_commands
+WHERE user_id = $1 AND idempotency_key = $2
+`
+
+type GetBidCommandParams struct {
+	UserID         uuid.UUID
+	IdempotencyKey string
+}
+
+type GetBidCommandRow struct {
+	ID             uuid.UUID
+	AuctionID      uuid.UUID
+	RequestHash    []byte
+	QuoteID        *uuid.UUID
+	AmountMinor    int64
+	Status         string
+	RejectionCode  *string
+	HttpStatus     int32
+	Response       string
+	BidID          *uuid.UUID
+	DecidedAt      time.Time
+	AuctionVersion int64
+}
+
+// The stored outcome of a confirmed bid action, by the account's own key.
+func (q *Queries) GetBidCommand(ctx context.Context, arg GetBidCommandParams) (GetBidCommandRow, error) {
+	row := q.db.QueryRow(ctx, getBidCommand, arg.UserID, arg.IdempotencyKey)
+	var i GetBidCommandRow
+	err := row.Scan(
+		&i.ID,
+		&i.AuctionID,
+		&i.RequestHash,
+		&i.QuoteID,
+		&i.AmountMinor,
+		&i.Status,
+		&i.RejectionCode,
+		&i.HttpStatus,
+		&i.Response,
+		&i.BidID,
+		&i.DecidedAt,
+		&i.AuctionVersion,
+	)
+	return i, err
+}
+
+const getBidQuote = `-- name: GetBidQuote :one
+SELECT id, auction_id, user_id, amount_minor, currency, buyer_fee_minor, buyer_tax_minor, total_minor, breakdown,
+       fee_schedule_id, terms_version_id, auction_version, min_required_minor, issued_at, expires_at, consumed_at
+FROM bid_quotes
+WHERE id = $1
+`
+
+func (q *Queries) GetBidQuote(ctx context.Context, id uuid.UUID) (BidQuote, error) {
+	row := q.db.QueryRow(ctx, getBidQuote, id)
+	var i BidQuote
+	err := row.Scan(
+		&i.ID,
+		&i.AuctionID,
+		&i.UserID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.BuyerFeeMinor,
+		&i.BuyerTaxMinor,
+		&i.TotalMinor,
+		&i.Breakdown,
+		&i.FeeScheduleID,
+		&i.TermsVersionID,
+		&i.AuctionVersion,
+		&i.MinRequiredMinor,
+		&i.IssuedAt,
+		&i.ExpiresAt,
+		&i.ConsumedAt,
+	)
+	return i, err
+}
+
+const getBidderFacts = `-- name: GetBidderFacts :one
+SELECT u.status,
+       (u.email_verified_at IS NOT NULL)::boolean AS email_verified,
+       (u.phone_verified_at IS NOT NULL)::boolean AS phone_verified,
+       u.created_at,
+       bp.status AS bidder_status,
+       bp.bid_limit_minor,
+       EXISTS (SELECT 1 FROM staff_roles s WHERE s.user_id = u.id)::boolean AS is_staff,
+       EXISTS (SELECT 1 FROM seller_team_members t
+               WHERE t.seller_user_id = $1 AND t.member_user_id = u.id)::boolean AS on_seller_team,
+       ta.accepted_at AS terms_accepted_at
+FROM users u
+LEFT JOIN bidder_profiles bp ON bp.user_id = u.id
+LEFT JOIN terms_acceptances ta ON ta.user_id = u.id AND ta.terms_version_id = $2
+WHERE u.id = $3
+`
+
+type GetBidderFactsParams struct {
+	SellerUserID   uuid.UUID
+	TermsVersionID *uuid.UUID
+	UserID         uuid.UUID
+}
+
+type GetBidderFactsRow struct {
+	Status          string
+	EmailVerified   bool
+	PhoneVerified   bool
+	CreatedAt       time.Time
+	BidderStatus    *string
+	BidLimitMinor   *int64
+	IsStaff         bool
+	OnSellerTeam    bool
+	TermsAcceptedAt *time.Time
+}
+
+// What decides whether an account may bid on a lot, read at decision time.
+func (q *Queries) GetBidderFacts(ctx context.Context, arg GetBidderFactsParams) (GetBidderFactsRow, error) {
+	row := q.db.QueryRow(ctx, getBidderFacts, arg.SellerUserID, arg.TermsVersionID, arg.UserID)
+	var i GetBidderFactsRow
+	err := row.Scan(
+		&i.Status,
+		&i.EmailVerified,
+		&i.PhoneVerified,
+		&i.CreatedAt,
+		&i.BidderStatus,
+		&i.BidLimitMinor,
+		&i.IsStaff,
+		&i.OnSellerTeam,
+		&i.TermsAcceptedAt,
+	)
+	return i, err
+}
+
+const getMyStanding = `-- name: GetMyStanding :one
+SELECT
+  coalesce((SELECT ab.alias_no FROM auction_bidders ab
+            WHERE ab.auction_id = $1 AND ab.user_id = $2), 0)::integer AS alias_no,
+  (SELECT count(*) FROM bids b
+   WHERE b.auction_id = $1 AND b.bidder_user_id = $2)::bigint AS bid_count,
+  coalesce((SELECT max(b.amount_minor) FROM bids b
+            WHERE b.auction_id = $1 AND b.bidder_user_id = $2), 0)::bigint AS highest_minor,
+  EXISTS (SELECT 1 FROM watchlist w
+          WHERE w.auction_id = $1 AND w.user_id = $2)::boolean AS watching
+`
+
+type GetMyStandingParams struct {
+	AuctionID uuid.UUID
+	UserID    uuid.UUID
+}
+
+type GetMyStandingRow struct {
+	AliasNo      int32
+	BidCount     int64
+	HighestMinor int64
+	Watching     bool
+}
+
+// The caller's own part in one auction. Zero stands for "none" in alias_no and
+// highest_minor.
+func (q *Queries) GetMyStanding(ctx context.Context, arg GetMyStandingParams) (GetMyStandingRow, error) {
+	row := q.db.QueryRow(ctx, getMyStanding, arg.AuctionID, arg.UserID)
+	var i GetMyStandingRow
+	err := row.Scan(
+		&i.AliasNo,
+		&i.BidCount,
+		&i.HighestMinor,
+		&i.Watching,
+	)
+	return i, err
+}
+
+const insertAuctionEvent = `-- name: InsertAuctionEvent :exec
+INSERT INTO auction_events (auction_id, version, type, payload)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertAuctionEventParams struct {
+	AuctionID uuid.UUID
+	Version   int64
+	Type      string
+	Payload   []byte
+}
+
+// One row per auction version: the durable log the event streams replay from.
+func (q *Queries) InsertAuctionEvent(ctx context.Context, arg InsertAuctionEventParams) error {
+	_, err := q.db.Exec(ctx, insertAuctionEvent,
+		arg.AuctionID,
+		arg.Version,
+		arg.Type,
+		arg.Payload,
+	)
+	return err
+}
+
+const insertBid = `-- name: InsertBid :one
+INSERT INTO bids (auction_id, bidder_user_id, alias_no, seq, amount_minor, currency, accepted_at,
+                  ends_at_before, ends_at_after, terms_version_id, quote_id, ip_hash, user_agent_hash)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7, $8, $9,
+        $10, $11, $12, $13)
+RETURNING id
+`
+
+type InsertBidParams struct {
+	AuctionID      uuid.UUID
+	BidderUserID   uuid.UUID
+	AliasNo        int32
+	Seq            int32
+	AmountMinor    int64
+	Currency       string
+	AcceptedAt     time.Time
+	EndsAtBefore   time.Time
+	EndsAtAfter    time.Time
+	TermsVersionID uuid.UUID
+	QuoteID        *uuid.UUID
+	IPHash         []byte
+	UserAgentHash  []byte
+}
+
+func (q *Queries) InsertBid(ctx context.Context, arg InsertBidParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertBid,
+		arg.AuctionID,
+		arg.BidderUserID,
+		arg.AliasNo,
+		arg.Seq,
+		arg.AmountMinor,
+		arg.Currency,
+		arg.AcceptedAt,
+		arg.EndsAtBefore,
+		arg.EndsAtAfter,
+		arg.TermsVersionID,
+		arg.QuoteID,
+		arg.IPHash,
+		arg.UserAgentHash,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertBidCommand = `-- name: InsertBidCommand :one
+INSERT INTO bid_commands (user_id, idempotency_key, auction_id, request_hash, quote_id, amount_minor, status,
+                          rejection_code, http_status, response, bid_id, decided_at, auction_version)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7, $8, $9,
+        $10, $11, $12, $13)
+RETURNING response::text AS response
+`
+
+type InsertBidCommandParams struct {
+	UserID         uuid.UUID
+	IdempotencyKey string
+	AuctionID      uuid.UUID
+	RequestHash    []byte
+	QuoteID        *uuid.UUID
+	AmountMinor    int64
+	Status         string
+	RejectionCode  *string
+	HttpStatus     int32
+	Response       []byte
+	BidID          *uuid.UUID
+	DecidedAt      time.Time
+	AuctionVersion int64
+}
+
+// The outcome of one confirmed action. The body comes back as the database stores
+// it, and that text is what the first answer and every replay send.
+func (q *Queries) InsertBidCommand(ctx context.Context, arg InsertBidCommandParams) (string, error) {
+	row := q.db.QueryRow(ctx, insertBidCommand,
+		arg.UserID,
+		arg.IdempotencyKey,
+		arg.AuctionID,
+		arg.RequestHash,
+		arg.QuoteID,
+		arg.AmountMinor,
+		arg.Status,
+		arg.RejectionCode,
+		arg.HttpStatus,
+		arg.Response,
+		arg.BidID,
+		arg.DecidedAt,
+		arg.AuctionVersion,
+	)
+	var response string
+	err := row.Scan(&response)
+	return response, err
+}
+
+const insertBidQuote = `-- name: InsertBidQuote :one
+INSERT INTO bid_quotes (auction_id, user_id, amount_minor, currency, buyer_fee_minor, buyer_tax_minor, total_minor,
+                        breakdown, fee_schedule_id, terms_version_id, auction_version, min_required_minor,
+                        issued_at, expires_at)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7, $8, $9,
+        $10, $11, $12,
+        $13, $14)
+RETURNING id
+`
+
+type InsertBidQuoteParams struct {
+	AuctionID        uuid.UUID
+	UserID           uuid.UUID
+	AmountMinor      int64
+	Currency         string
+	BuyerFeeMinor    int64
+	BuyerTaxMinor    int64
+	TotalMinor       int64
+	Breakdown        []byte
+	FeeScheduleID    uuid.UUID
+	TermsVersionID   uuid.UUID
+	AuctionVersion   int64
+	MinRequiredMinor int64
+	IssuedAt         time.Time
+	ExpiresAt        time.Time
+}
+
+func (q *Queries) InsertBidQuote(ctx context.Context, arg InsertBidQuoteParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertBidQuote,
+		arg.AuctionID,
+		arg.UserID,
+		arg.AmountMinor,
+		arg.Currency,
+		arg.BuyerFeeMinor,
+		arg.BuyerTaxMinor,
+		arg.TotalMinor,
+		arg.Breakdown,
+		arg.FeeScheduleID,
+		arg.TermsVersionID,
+		arg.AuctionVersion,
+		arg.MinRequiredMinor,
+		arg.IssuedAt,
+		arg.ExpiresAt,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const listAuctionEventsAfter = `-- name: ListAuctionEventsAfter :many
+SELECT version, type, payload::text AS payload
+FROM auction_events
+WHERE auction_id = $1 AND version > $2
+ORDER BY version
+LIMIT $3
+`
+
+type ListAuctionEventsAfterParams struct {
+	AuctionID    uuid.UUID
+	AfterVersion int64
+	MaxRows      int32
+}
+
+type ListAuctionEventsAfterRow struct {
+	Version int64
+	Type    string
+	Payload string
+}
+
+// Committed changes after a version, oldest first: what a reconnecting stream missed.
+func (q *Queries) ListAuctionEventsAfter(ctx context.Context, arg ListAuctionEventsAfterParams) ([]ListAuctionEventsAfterRow, error) {
+	rows, err := q.db.Query(ctx, listAuctionEventsAfter, arg.AuctionID, arg.AfterVersion, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAuctionEventsAfterRow{}
+	for rows.Next() {
+		var i ListAuctionEventsAfterRow
+		if err := rows.Scan(&i.Version, &i.Type, &i.Payload); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuctionVersions = `-- name: ListAuctionVersions :many
+SELECT id, version FROM auctions WHERE id = ANY($1::uuid[])
+`
+
+type ListAuctionVersionsRow struct {
+	ID      uuid.UUID
+	Version int64
+}
+
+// The fallback poll: the current version of each auction somebody is following.
+func (q *Queries) ListAuctionVersions(ctx context.Context, auctionIds []uuid.UUID) ([]ListAuctionVersionsRow, error) {
+	rows, err := q.db.Query(ctx, listAuctionVersions, auctionIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAuctionVersionsRow{}
+	for rows.Next() {
+		var i ListAuctionVersionsRow
+		if err := rows.Scan(&i.ID, &i.Version); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockAuction = `-- name: LockAuction :one
+SELECT id, lot_number, slug, listing_id, status, seller_user_id, currency, opening_minor, increment_minor, bid_unit_minor,
+       starts_at, ends_at, extension_window_seconds, extension_seconds, extension_count,
+       current_bid_minor, current_bid_id, leader_user_id, bid_count, version,
+       fee_schedule_id, terms_version_id, published_at
+FROM auctions
+WHERE id = $1
+FOR UPDATE
+`
+
+type LockAuctionRow struct {
+	ID                     uuid.UUID
+	LotNumber              int32
+	Slug                   string
+	ListingID              uuid.UUID
+	Status                 string
+	SellerUserID           uuid.UUID
+	Currency               string
+	OpeningMinor           int64
+	IncrementMinor         int64
+	BidUnitMinor           int32
+	StartsAt               time.Time
+	EndsAt                 time.Time
+	ExtensionWindowSeconds int32
+	ExtensionSeconds       int32
+	ExtensionCount         int32
+	CurrentBidMinor        *int64
+	CurrentBidID           *uuid.UUID
+	LeaderUserID           *uuid.UUID
+	BidCount               int32
+	Version                int64
+	FeeScheduleID          *uuid.UUID
+	TermsVersionID         *uuid.UUID
+	PublishedAt            *time.Time
+}
+
+// Take the auction row lock. Everything decided afterwards, including the time, is
+// read under it. The reserve is deliberately not selected: no bid decision needs it.
+func (q *Queries) LockAuction(ctx context.Context, id uuid.UUID) (LockAuctionRow, error) {
+	row := q.db.QueryRow(ctx, lockAuction, id)
+	var i LockAuctionRow
+	err := row.Scan(
+		&i.ID,
+		&i.LotNumber,
+		&i.Slug,
+		&i.ListingID,
+		&i.Status,
+		&i.SellerUserID,
+		&i.Currency,
+		&i.OpeningMinor,
+		&i.IncrementMinor,
+		&i.BidUnitMinor,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.ExtensionWindowSeconds,
+		&i.ExtensionSeconds,
+		&i.ExtensionCount,
+		&i.CurrentBidMinor,
+		&i.CurrentBidID,
+		&i.LeaderUserID,
+		&i.BidCount,
+		&i.Version,
+		&i.FeeScheduleID,
+		&i.TermsVersionID,
+		&i.PublishedAt,
+	)
+	return i, err
+}
+
+const lockIdempotencyKey = `-- name: LockIdempotencyKey :exec
+
+SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || ':' || $2::text, 0))
+`
+
+type LockIdempotencyKeyParams struct {
+	UserID         uuid.UUID
+	IdempotencyKey string
+}
+
+// The bid transaction (docs/ARCHITECTURE.md section 5.2), in the order it runs.
+// Two requests that carry the same key for the same account must not be decided at
+// the same time, whichever auctions they name. The lock is held until the
+// transaction ends, so the second request finds the first one's stored outcome.
+func (q *Queries) LockIdempotencyKey(ctx context.Context, arg LockIdempotencyKeyParams) error {
+	_, err := q.db.Exec(ctx, lockIdempotencyKey, arg.UserID, arg.IdempotencyKey)
+	return err
+}
+
+const notifyAuctionEvent = `-- name: NotifyAuctionEvent :exec
+SELECT pg_notify('auction_events', $1::text)
+`
+
+// Delivered to listeners when the transaction commits, never before.
+func (q *Queries) NotifyAuctionEvent(ctx context.Context, payload string) error {
+	_, err := q.db.Exec(ctx, notifyAuctionEvent, payload)
+	return err
+}
+
+const notifyUserEvent = `-- name: NotifyUserEvent :exec
+SELECT pg_notify('user_events', $1::text)
+`
+
+func (q *Queries) NotifyUserEvent(ctx context.Context, payload string) error {
+	_, err := q.db.Exec(ctx, notifyUserEvent, payload)
+	return err
+}
+
+const recordTermsAcceptance = `-- name: RecordTermsAcceptance :exec
+INSERT INTO terms_acceptances (user_id, terms_version_id, accepted_at, ip, user_agent)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (user_id, terms_version_id) DO NOTHING
+`
+
+type RecordTermsAcceptanceParams struct {
+	UserID         uuid.UUID
+	TermsVersionID uuid.UUID
+	AcceptedAt     time.Time
+	IP             *netip.Addr
+	UserAgent      *string
+}
+
+// Who accepted which version, when and from where. Acceptances are append-only, so
+// a version accepted once stays accepted.
+func (q *Queries) RecordTermsAcceptance(ctx context.Context, arg RecordTermsAcceptanceParams) error {
+	_, err := q.db.Exec(ctx, recordTermsAcceptance,
+		arg.UserID,
+		arg.TermsVersionID,
+		arg.AcceptedAt,
+		arg.IP,
+		arg.UserAgent,
+	)
+	return err
+}
+
+const registerBidder = `-- name: RegisterBidder :one
+WITH registered AS (
+  INSERT INTO auction_bidders (auction_id, user_id, alias_no)
+  SELECT $1::uuid, $2::uuid, coalesce(max(ab.alias_no), 0) + 1
+  FROM auction_bidders ab
+  WHERE ab.auction_id = $1::uuid
+  ON CONFLICT (auction_id, user_id) DO NOTHING
+  RETURNING alias_no
+)
+SELECT alias_no FROM registered
+UNION ALL
+SELECT ab.alias_no FROM auction_bidders ab
+WHERE ab.auction_id = $1::uuid AND ab.user_id = $2::uuid
+LIMIT 1
+`
+
+type RegisterBidderParams struct {
+	AuctionID uuid.UUID
+	UserID    uuid.UUID
+}
+
+// The bidder's alias in this auction, given at their first accepted bid. It runs
+// under the auction row lock, which is what makes the numbering gap-free.
+func (q *Queries) RegisterBidder(ctx context.Context, arg RegisterBidderParams) (int32, error) {
+	row := q.db.QueryRow(ctx, registerBidder, arg.AuctionID, arg.UserID)
+	var alias_no int32
+	err := row.Scan(&alias_no)
+	return alias_no, err
 }
