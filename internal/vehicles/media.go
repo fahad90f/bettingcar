@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -25,58 +24,22 @@ import (
 // its uploads before the row can go, and a relisting starts from copies of the old
 // listing's uploads. ListingMedia is that seam.
 
-// ListingMedia is what a listing's life asks of the media domain. The media
-// domain may supply its own implementation with Module.SetListingMedia; until it
-// does, the SQL implementation in this package is used.
+// ListingMedia is what a listing's life asks of the media domain, which implements
+// it; internal/app connects the two.
 type ListingMedia interface {
 	// WithdrawForDeletedDraft releases every upload of a draft that is about to be
 	// deleted: the rows are kept, marked removed and detached from the listing.
 	WithdrawForDeletedDraft(ctx context.Context, tx pgx.Tx, listingID uuid.UUID, reason string) error
 	// CopyForRelisting copies the usable uploads of an ended listing to its new
-	// draft and returns the new id of every upload copied. The copies are
-	// processed but not reviewed: nothing is public for the new listing until
-	// staff have looked at it again.
+	// draft and returns the new id of every upload copied. The copies are processed
+	// again and not reviewed: nothing is public for the new listing until staff have
+	// looked at it again.
 	CopyForRelisting(ctx context.Context, tx pgx.Tx, fromListingID, toListingID uuid.UUID) (map[uuid.UUID]uuid.UUID, error)
 }
 
-// SetListingMedia replaces the built-in implementation of the media seam. Call it
-// before the application serves requests.
-func (m *Module) SetListingMedia(media ListingMedia) {
-	if media != nil {
-		m.media = media
-	}
-}
-
-// sqlListingMedia implements ListingMedia with this package's own queries.
-//
-// A copy made for a relisting shares the stored original and renditions of the
-// upload it was copied from. Storage keys must therefore be released only when no
-// media_assets row refers to them any more.
-type sqlListingMedia struct{}
-
-func (sqlListingMedia) WithdrawForDeletedDraft(ctx context.Context, tx pgx.Tx, listingID uuid.UUID, reason string) error {
-	if err := store.New(tx).DetachListingAssets(ctx, store.DetachListingAssetsParams{Reason: reason, ListingID: listingID}); err != nil {
-		return fmt.Errorf("vehicles: withdrawing the uploads of listing %s: %w", listingID, err)
-	}
-	return nil
-}
-
-func (sqlListingMedia) CopyForRelisting(ctx context.Context, tx pgx.Tx, fromListingID, toListingID uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
-	queries := store.New(tx)
-	sources, err := queries.ListCopyableAssets(ctx, fromListingID)
-	if err != nil {
-		return nil, fmt.Errorf("vehicles: reading the uploads of listing %s: %w", fromListingID, err)
-	}
-	copies := make(map[uuid.UUID]uuid.UUID, len(sources))
-	for _, source := range sources {
-		copied, err := queries.CopyAssetToListing(ctx, store.CopyAssetToListingParams{ToListingID: toListingID, AssetID: source})
-		if err != nil {
-			return nil, fmt.Errorf("vehicles: copying upload %s to listing %s: %w", source, toListingID, err)
-		}
-		copies[source] = copied
-	}
-	return copies, nil
-}
+// SetListingMedia connects the media domain. internal/app calls it once, before any
+// route runs.
+func (m *Module) SetListingMedia(media ListingMedia) { m.media = media }
 
 // Values of media_assets columns this domain reasons about.
 const (

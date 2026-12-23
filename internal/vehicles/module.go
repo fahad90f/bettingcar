@@ -139,7 +139,7 @@ var (
 
 // New builds the domain from the platform dependencies.
 func New(deps platform.Deps) *Module {
-	m := &Module{deps: deps, lots: lotview.New(deps), media: sqlListingMedia{}, slotOrder: []string{}}
+	m := &Module{deps: deps, lots: lotview.New(deps), slotOrder: []string{}}
 	if deps.Market != nil {
 		for _, slot := range deps.Market.PhotoSlots {
 			m.slotOrder = append(m.slotOrder, slot.Code)

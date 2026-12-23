@@ -42,6 +42,8 @@ var (
 // package, without a change to this file:
 //
 //   - bidding.SettlementOpener: implemented by settlement.Module.OpenForSoldAuction.
+//   - bidding.AccountSuspender: implemented by identity.Module.SuspendAccounts.
+//   - vehicles.ListingMedia: implemented by media.Module (relisting.go).
 //   - Two-person actions: the owner returns the executor from its Module's
 //     ApprovalExecutors method (platform.ApprovalExecutors).
 //   - Case types: the owner returns the resolver from its Module's CaseResolvers
@@ -54,6 +56,10 @@ var (
 func (a *App) connect() error {
 	// A lot that sells opens its settlement inside the closing transaction.
 	a.domains.bidding.SetSettlementOpener(a.domains.settlement)
+	// A case that ends in suspensions has the identity domain carry them out.
+	a.domains.bidding.SetAccountSuspender(a.domains.identity)
+	// A deleted draft releases its uploads, and a relisting starts from copies.
+	a.domains.vehicles.SetListingMedia(a.domains.media)
 
 	connected := make(map[string]bool)
 	for _, d := range a.domains.all() {

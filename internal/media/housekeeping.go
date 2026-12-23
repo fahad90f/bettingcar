@@ -137,8 +137,16 @@ func (m *Module) purgeFile(ctx context.Context, id uuid.UUID) (purged bool, err 
 		if !refused || asset.OriginalKey == nil || asset.PurgedAt != nil || asset.PublishedAt != nil {
 			return nil
 		}
-		if err := m.deleteObject(ctx, storage.Private, *asset.OriginalKey); err != nil {
-			return fmt.Errorf("media: deleting the file of asset %s: %w", id, err)
+		// A relisted vehicle's uploads refer to the files of the listing they were
+		// copied from. The last upload to go takes the file with it.
+		sharing, err := q.CountAssetsSharingOriginal(ctx, store.CountAssetsSharingOriginalParams{OriginalKey: *asset.OriginalKey, AssetID: id})
+		if err != nil {
+			return fmt.Errorf("media: looking for other uses of the file of asset %s: %w", id, err)
+		}
+		if sharing == 0 {
+			if err := m.deleteObject(ctx, storage.Private, *asset.OriginalKey); err != nil {
+				return fmt.Errorf("media: deleting the file of asset %s: %w", id, err)
+			}
 		}
 		if asset.Visibility == visibilityPublic {
 			widths := append([]int{}, renditionWidths...)

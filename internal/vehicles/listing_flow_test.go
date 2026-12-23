@@ -394,8 +394,10 @@ func TestRelistListing(t *testing.T) {
 		t.Errorf("the chassis number of the new draft decrypts to %q (%v)", plain, err)
 	}
 
-	// The uploads are copied, processed already and awaiting review again.
-	copied := count(t, h, `SELECT count(*) FROM media_assets WHERE listing_id = $1 AND status = 'ready' AND redaction_status = 'not_reviewed' AND published_at IS NULL`, newID)
+	// The uploads are copied, to be processed and reviewed again under their own ids,
+	// and none names a public picture of the old listing.
+	copied := count(t, h, `SELECT count(*) FROM media_assets WHERE listing_id = $1 AND status = 'processing' AND redaction_status = 'not_reviewed'
+		AND published_at IS NULL AND derivatives = '[]'`, newID)
 	if want := len(requiredSlots(h)) + 2; copied != want {
 		t.Errorf("%d uploads were copied, want %d", copied, want)
 	}
@@ -404,8 +406,12 @@ func TestRelistListing(t *testing.T) {
 	if newCloseup == closeup.String() || count(t, h, `SELECT count(*) FROM media_assets WHERE id = $1 AND listing_id = $2`, newCloseup, newID) != 1 {
 		t.Errorf("the finding points at the copy of its photograph, got %s", newCloseup)
 	}
-	if at(t, relisted.JSON, "completeness", "sections", "photos", "complete") != true {
-		t.Errorf("the copied photographs fill the required slots: %v", at(t, relisted.JSON, "completeness"))
+	// These uploads are rows without files, so their processing is played by hand; the
+	// media domain's tests run it.
+	exec(t, h, `UPDATE media_assets SET status = 'ready', metadata_stripped = true WHERE listing_id = $1`, newID)
+	processed := seller.GET(t, "/v1/seller/listings/"+newID.String()).RequireStatus(t, http.StatusOK)
+	if at(t, processed.JSON, "completeness", "sections", "photos", "complete") != true {
+		t.Errorf("the copied photographs fill the required slots: %v", at(t, processed.JSON, "completeness"))
 	}
 
 	// The old listing is a record and is not changed.

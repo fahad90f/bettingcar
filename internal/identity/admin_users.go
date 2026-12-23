@@ -337,49 +337,40 @@ func (m *Module) changeStanding(w http.ResponseWriter, r *http.Request, from, to
 		if target.Status != from {
 			return errDecisionNotApplicable
 		}
-		var statusReason *string
-		if to == statusSuspended {
-			statusReason = &reason
-		}
-		if err := q.SetUserStatus(ctx, store.SetUserStatusParams{ID: id, Status: to, StatusReason: statusReason}); err != nil {
-			return fmt.Errorf("identity: changing an account's status: %w", err)
-		}
 		metadata := map[string]any{"previous_status": from, "status": to}
-		if to == statusSuspended && target.IsStaff {
-			admins, err := q.CountActiveAdmins(ctx)
-			if err != nil {
-				return fmt.Errorf("identity: counting admins: %w", err)
-			}
-			if admins == 0 {
-				return errLastAdmin
-			}
-		}
 		if to == statusSuspended {
-			revoked, err := m.deps.Auth.Sessions.RevokeAllForUser(ctx, tx, id, uuid.Nil, revokedSuspended)
+			revoked, err := m.suspend(ctx, tx, q, target, reason)
 			if err != nil {
 				return err
 			}
 			metadata["sessions_revoked"] = revoked
-			// Its links stop working with it: recovery, a pending sign-in, a
-			// pending change of address.
-			if err := withdrawTokens(ctx, q, id, purposePasswordReset, purposePendingSignIn, purposeEmailChange, purposeEmailVerify, purposePhoneCode); err != nil {
-				return err
+			if target.IsStaff {
+				admins, err := q.CountActiveAdmins(ctx)
+				if err != nil {
+					return fmt.Errorf("identity: counting admins: %w", err)
+				}
+				if admins == 0 {
+					return errLastAdmin
+				}
 			}
-		} else if err := q.ClearLoginFailures(ctx, id); err != nil {
-			return fmt.Errorf("identity: clearing the sign-in throttle: %w", err)
+		} else {
+			if err := q.SetUserStatus(ctx, store.SetUserStatusParams{ID: id, Status: to}); err != nil {
+				return fmt.Errorf("identity: reinstating an account: %w", err)
+			}
+			if err := q.ClearLoginFailures(ctx, id); err != nil {
+				return fmt.Errorf("identity: clearing the sign-in throttle: %w", err)
+			}
 		}
 		if err := audit.Record(ctx, tx, staffEntry(r, action, audit.TargetUser, id, reason, metadata)); err != nil {
 			return err
 		}
-		// A suspended account cannot read its notifications, so it is told by email.
-		if m.emailDelivery() != deliveryUnavailable {
-			message := m.reinstatedMessage(target.Email, target.DisplayName, id)
-			if to == statusSuspended {
-				message = m.suspendedMessage(target.Email, target.DisplayName, id, reason)
-			}
-			if err := m.queueEmail(ctx, tx, message); err != nil {
-				return err
-			}
+		if to == statusSuspended {
+			err = m.tellSuspended(ctx, tx, target, reason)
+		} else if m.emailDelivery() != deliveryUnavailable {
+			err = m.queueEmail(ctx, tx, m.reinstatedMessage(target.Email, target.DisplayName, id))
+		}
+		if err != nil {
+			return err
 		}
 		view, err = m.loadAdminUser(ctx, q, id)
 		return err
