@@ -26,6 +26,8 @@ export const routes = {
   signIn: '/sign-in',
   signUp: '/sign-up',
   recover: '/recover',
+  verifyEmail: '/verify/email',
+  verifyContact: '/verify/contact',
 
   watchlist: '/watchlist',
   account: '/account',
@@ -48,6 +50,7 @@ export const routes = {
   devStyleguide: '/dev/styleguide',
   devMailbox: '/dev/mailbox',
   devAccounts: '/dev/accounts',
+  devBidding: '/dev/bidding',
 } as const;
 
 /** Path prefixes that require a session. The proxy marks them private and noindex. */
@@ -86,6 +89,17 @@ export function legalPath(kind: LegalDocumentKind, version?: string): string {
 export function signInPath(next?: string): string {
   const target = next ? safeNextPath(next, '') : '';
   return target ? `${routes.signIn}?next=${encodeURIComponent(target)}` : routes.signIn;
+}
+
+/**
+ * A page that sends the visitor back to `next` once its task is done, such as
+ * `/verify/contact?next=%2Flots%2F024-2022-honda-civic-rs`. An unsafe `next` is dropped.
+ */
+export function withNextPath(path: string, next?: string): string {
+  if (path === routes.signIn) return signInPath(next);
+  const target = next ? safeNextPath(next, '') : '';
+  if (!target) return path;
+  return `${path}${path.includes('?') ? '&' : '?'}next=${encodeURIComponent(target)}`;
 }
 
 const MAX_PATH_LENGTH = 2048;

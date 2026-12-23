@@ -48,6 +48,11 @@ export interface DialogContentProps extends Omit<
   size?: DialogSize;
   /** Label of the close button. */
   closeLabel?: string;
+  /**
+   * Leave out the close button, for the moments when the dialog cannot be dismissed
+   * (an irreversible request is in flight). Prevent Escape with `onEscapeKeyDown` too.
+   */
+  hideClose?: boolean;
 }
 
 /** The dialog panel. Put a `<DialogBody>` and, for actions, a `<DialogFooter>` inside. */
@@ -56,6 +61,7 @@ export function DialogContent({
   description,
   size = 'md',
   closeLabel = 'Close',
+  hideClose = false,
   className,
   children,
   ...props
@@ -77,11 +83,13 @@ export function DialogContent({
               </DialogPrimitive.Description>
             )}
           </div>
-          <DialogPrimitive.Close asChild>
-            <IconButton label={closeLabel} size="sm" className="-mt-1 -mr-1">
-              <Icon icon={X} />
-            </IconButton>
-          </DialogPrimitive.Close>
+          {!hideClose && (
+            <DialogPrimitive.Close asChild>
+              <IconButton label={closeLabel} size="sm" className="-mt-1 -mr-1">
+                <Icon icon={X} />
+              </IconButton>
+            </DialogPrimitive.Close>
+          )}
         </header>
         {children}
       </DialogPrimitive.Content>

@@ -7,6 +7,7 @@ import {
   lotPath,
   safeNextPath,
   signInPath,
+  withNextPath,
 } from './routes';
 
 describe('safeNextPath', () => {
@@ -69,6 +70,24 @@ describe('signInPath', () => {
   it('drops an unsafe return path', () => {
     expect(signInPath('https://evil.example')).toBe('/sign-in');
     expect(signInPath()).toBe('/sign-in');
+  });
+});
+
+describe('withNextPath', () => {
+  it('adds a validated return path to a page that finishes a task', () => {
+    expect(withNextPath('/verify/contact', '/lots/024-2022-honda-civic-rs')).toBe(
+      '/verify/contact?next=%2Flots%2F024-2022-honda-civic-rs',
+    );
+    expect(withNextPath('/sign-in', '/lots/024-2022-honda-civic-rs')).toBe(
+      signInPath('/lots/024-2022-honda-civic-rs'),
+    );
+  });
+
+  it('drops an unsafe return path and keeps the page', () => {
+    expect(withNextPath('/account/bidder-approval', 'https://evil.example')).toBe(
+      '/account/bidder-approval',
+    );
+    expect(withNextPath('/account/bidder-approval')).toBe('/account/bidder-approval');
   });
 });
 
