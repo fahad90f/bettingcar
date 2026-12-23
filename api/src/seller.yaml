@@ -1081,7 +1081,11 @@ paths:
         Stores the answer for moderation: it is published only after staff have reviewed
         it, so the answer comes back with status `pending`. A published answer is a
         statement about the vehicle that buyers may rely on, like the listing itself.
+        The seller of the lot answers, or a member of the seller's team; to anyone else
+        the question does not exist (`404`).
 
+        - `400 validation_failed` (field code `contact_details`): the answer carries a
+          phone number, an email address or a web address.
         - `409 question_already_answered`: an answer is pending or published. An answer
           that was rejected can be replaced.
         - `409 questions_closed`: the auction has ended.
@@ -1147,7 +1151,8 @@ paths:
       description: |
         A `requested` viewing can be `confirmed` or `declined`; a `confirmed` one can be
         `cancelled`. Any other change answers `409 viewing_request_closed`. The buyer is
-        told by notification and reads `response_note` in their own list of requests.
+        told by notification and reads `response_note` in their own list of requests. A
+        reply without a note keeps the note given before.
       security:
         - sessionCookie: []
           csrfToken: []

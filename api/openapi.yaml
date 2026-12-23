@@ -3411,17 +3411,26 @@ paths:
       description: |
         One of three views: `live` (bidding is open, or the deadline has passed and the
         result is being confirmed), `upcoming` (published, not yet started) and `results`
-        (closed and cancelled lots).
+        (closed and cancelled lots). A draft is in no view. A cancelled lot is in the
+        results view only, and an `outcome` filter leaves it out.
 
         Filters combine with AND; the values of a multi-value filter combine with OR and
         are sent comma separated (`make=Honda,Toyota`). Text values match case-insensitively
         and cannot contain a comma. A price filter applies to the price shown on the card
         (`display_price.amount`), so a lot with no price to show never matches one.
 
-        The response echoes the filters as the server normalised them and lists the sorts
-        the view supports, default first. A `sort` the view does not support falls back to
-        that default rather than failing. With a session cookie every card reports
-        `watching`; without one it is null.
+        `q` is split into words, and a lot matches when every word is part of its make,
+        model and trim taken together, or is close to one of their words (a word of four
+        letters or more may carry a typing mistake).
+
+        The response echoes the filters as the server normalised them (values trimmed,
+        repeated values dropped, a blank `q` and an `outcome` outside the results view
+        left out) and lists the sorts the view supports, default first. A `sort` the view
+        does not support falls back to that default rather than failing. Lots that are
+        equal under the sort are in lot-number order, so paging is stable. A parameter
+        whose value is not valid answers `400 validation_failed` with one entry in
+        `errors` for each. With a session cookie every card reports `watching`; without
+        one it is null.
       operationId: listAuctions
       parameters:
         - $ref: '#/components/parameters/CatalogueView'
@@ -4087,7 +4096,11 @@ paths:
         upcoming or live (`409 questions_closed` afterwards).
 
         The caller needs a verified email address (`403 verification_required`) and
-        cannot be the seller of the lot (`403 forbidden`).
+        cannot be the seller of the lot or a member of the seller's team (`403 forbidden`).
+
+        A question is published text, so one that carries a phone number, an email address
+        or a web address is refused with `400 validation_failed` (field code
+        `contact_details`). Questions are rate limited per account.
       operationId: askAuctionQuestion
       requestBody:
         content:
@@ -4195,10 +4208,14 @@ paths:
         booking: the status stays `requested` until the seller confirms or declines it.
 
         The caller needs a verified email address (`403 verification_required`) and
-        cannot be the seller of the lot (`403 forbidden`). The request is refused with
-        `409` when the lot offers no viewings or is no longer upcoming or live
-        (`viewing_not_available`), and when the caller already has a request for this lot
-        that is `requested` or `confirmed` (`viewing_request_exists`).
+        cannot be the seller of the lot or a member of the seller's team (`403 forbidden`).
+        The request is refused with `409` when the lot offers no viewings or is no longer
+        upcoming or live (`viewing_not_available`), and when the caller already has a
+        request for this lot that is `requested` or `confirmed` (`viewing_request_exists`).
+
+        The seller sees the request under the caller's alias in the auction, never under
+        a name, and is told by notification that a request is waiting. Nothing about
+        either account is passed to the other: what the two exchange is what they write.
       operationId: createViewingRequest
       requestBody:
         content:
@@ -4237,7 +4254,11 @@ paths:
         The values each filter can take in one view and how many lots carry each of them,
         counted over the whole view regardless of any filter in use. Values with no lots are
         left out. Makes, models and cities are in alphabetical order; the other lists start
-        with the most common value.
+        with the most common value. Spellings of a make, a model or a city that differ only
+        in case are one value, as they are for the filter.
+
+        `reserve_statuses` counts the public reserve status of each lot. The reserve value
+        plays no part in it and is never published.
       operationId: getAuctionFacets
       parameters:
         - $ref: '#/components/parameters/CatalogueView'
@@ -4248,6 +4269,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/CatalogueFacets'
           description: Filter options for the view.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
         "400":
           $ref: '#/components/responses/BadRequest'
         "429":
@@ -5126,7 +5150,11 @@ paths:
         Runs the one fee calculator that also prices bid quotes and settlement statements,
         so the three can never disagree. With `auction_id` the auction's frozen fee schedule
         is used (`404` when it names no published auction); without it, the current
-        schedule.
+        schedule (`404` when none is published).
+
+        The amount is validated as a bid is: it must be greater than zero and a whole
+        multiple of the bid unit (`AuctionState.bid_unit` of the auction, otherwise
+        `BiddingRules.bid_unit`). Anything else answers `400 validation_failed`.
 
         Nothing is stored and no session is needed. It is still a POST: a request that
         carries a session cookie needs the `X-CSRF-Token` header, and one sent by another
@@ -5165,7 +5193,8 @@ paths:
       description: |
         The published schedule for the market currency, buyer and seller side. An auction
         keeps the schedule it was published with: read that one from the lot
-        (`LotDetail.terms.fee_schedule`), not from here.
+        (`LotDetail.terms.fee_schedule`), not from here. `404` when no schedule is
+        published for the market currency.
       operationId: getCurrentFeeSchedule
       responses:
         "200":
@@ -5174,6 +5203,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/FeeSchedule'
           description: The current fee schedule.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
         "404":
           $ref: '#/components/responses/NotFound'
         "429":
@@ -5186,7 +5218,11 @@ paths:
     post:
       description: |
         Applies the current fee schedule with the same calculator that produces seller
-        statements. Nothing is stored and no session is needed. It is still a POST: a request
+        statements (`404` when no schedule is published). A sale price is a winning bid, so
+        it is validated as one: greater than zero and a whole multiple of
+        `BiddingRules.bid_unit`, or `400 validation_failed`.
+
+        Nothing is stored and no session is needed. It is still a POST: a request
         that carries a session cookie needs the `X-CSRF-Token` header, and one sent by another
         site is refused.
       operationId: estimateSellerProceeds
@@ -5209,6 +5245,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         "403":
           $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
         "429":
           $ref: '#/components/responses/TooManyRequests'
       security: []
@@ -5218,9 +5256,15 @@ paths:
   /v1/home:
     get:
       description: |
-        The featured lot and three short lists. The featured lot is the best-ranked
-        featured auction that is live; when none is live, the next one to start; otherwise
-        it is null and `featured_reason` is `none`.
+        The featured lot and three short lists. A featured lot is always one that staff
+        gave a rank (`setAdminAuctionFeatured`): the best-ranked one that is live or, when
+        none is live, the ranked one that starts next. When no ranked lot is live or
+        upcoming, `featured` is null and `featured_reason` is `none`; another lot is never
+        put in its place.
+
+        `ending_soon` holds lots that are open for bidding, `upcoming` lots that have not
+        started and `recent_results` lots that closed as sold or unsold. A cancelled lot is
+        in none of them. `counts` are the sizes of the live and upcoming catalogue views.
 
         With a session cookie every card reports `watching`; without one it is null.
       operationId: getHome
@@ -6464,9 +6508,12 @@ paths:
         - auctions
     post:
       description: |
-        Stores a set of catalogue filters under a name. `notify_in_app` and `notify_email`
-        choose how the caller hears about newly published lots that match. An account can
-        hold a limited number of saved searches (`409 saved_search_limit_reached`).
+        Stores a set of catalogue filters under a name. The filters are validated like
+        the parameters of `GET /v1/auctions` and stored as the server normalised them.
+        `notify_in_app` and `notify_email` choose how the caller hears about newly
+        published lots that match; with both false the search sends nothing. A search
+        saved on the `results` view never matches a new lot. An account can hold 25 saved
+        searches (`409 saved_search_limit_reached`, with the `limit` in the problem).
       operationId: createSavedSearch
       requestBody:
         content:
@@ -7976,7 +8023,11 @@ paths:
         Everything a client needs to present the marketplace without hard-coding it: the
         brand, the market's locale, currency and time zone, which integrations are really
         available, the bidding rules, and the published definitions of verification labels
-        and photo slots. The values change only with a deployment.
+        and photo slots. The values change only with a deployment, and the response is
+        sent with `Cache-Control: public, max-age=300`.
+
+        `features` says what is really available: an email or SMS driver that only
+        captures messages locally, or that sends nothing, is reported as unavailable.
       operationId: getMeta
       responses:
         "200":
@@ -8001,6 +8052,10 @@ paths:
 
         `is_illustrative` marks drawings that stand in for photographs. Every image of the
         demonstration data is one: it is not evidence of the condition of any real vehicle.
+
+        The credits of a cancelled lot stay listed for as long as its page shows the images.
+        The list is the same for every caller and is sent with
+        `Cache-Control: public, max-age=300`.
       operationId: listPhotoCredits
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -9209,7 +9264,11 @@ paths:
         Stores the answer for moderation: it is published only after staff have reviewed
         it, so the answer comes back with status `pending`. A published answer is a
         statement about the vehicle that buyers may rely on, like the listing itself.
+        The seller of the lot answers, or a member of the seller's team; to anyone else
+        the question does not exist (`404`).
 
+        - `400 validation_failed` (field code `contact_details`): the answer carries a
+          phone number, an email address or a web address.
         - `409 question_already_answered`: an answer is pending or published. An answer
           that was rejected can be replaced.
         - `409 questions_closed`: the auction has ended.
@@ -9397,7 +9456,8 @@ paths:
       description: |
         A `requested` viewing can be `confirmed` or `declined`; a `confirmed` one can be
         `cancelled`. Any other change answers `409 viewing_request_closed`. The buyer is
-        told by notification and reads `response_note` in their own list of requests.
+        told by notification and reads `response_note` in their own list of requests. A
+        reply without a note keeps the note given before.
       operationId: respondToViewingRequest
       requestBody:
         content:
@@ -9498,7 +9558,11 @@ paths:
     get:
       description: |
         Every published lot that is upcoming, live or closed, in lot-number order. Cancelled
-        lots stay reachable but are not listed.
+        lots stay reachable but are not listed. `last_modified` is the latest of the lot's
+        publication, the opening of bidding, its last bid and its close.
+
+        The list carries no price and is the same for every caller, so it is sent with
+        `Cache-Control: public, max-age=300`.
       operationId: listSitemapLots
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -9558,7 +9622,10 @@ paths:
         - admin
   /v1/terms:
     get:
-      description: The published version of each kind of document, without the body text.
+      description: |
+        The published version of each kind of document, without the body text. Like the
+        other three terms operations it carries no price and is sent with
+        `Cache-Control: public, max-age=300`.
       operationId: listTerms
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -17424,7 +17491,7 @@ components:
         amount:
           allOf:
             - $ref: '#/components/schemas/MoneyInput'
-          description: The bid to price. Must be greater than zero.
+          description: The bid to price. Must be greater than zero and a whole multiple of the bid unit.
         auction_id:
           description: Price the bid with this auction's frozen fee schedule instead of the current one.
           format: uuid
@@ -17446,7 +17513,9 @@ components:
       type: string
     CatalogueFacets:
       additionalProperties: false
-      description: The filter options of one view. A range is null when the view has no lots.
+      description: |
+        The filter options of one view. A range is null when the view has no lots; the
+        price range is also null when none of its lots has a price to show.
       example:
         body_types:
           - count: 3
@@ -17520,6 +17589,13 @@ components:
           min:
             amount: "2240000.00"
             currency: PKR
+        reserve_statuses:
+          - count: 4
+            value: reserve_not_met
+          - count: 3
+            value: no_reserve
+          - count: 1
+            value: reserve_met
         total: 8
         transmissions:
           - count: 7
@@ -17592,6 +17668,21 @@ components:
           oneOf:
             - $ref: '#/components/schemas/MoneyRange'
             - $ref: '#/components/schemas/NullValue'
+        reserve_statuses:
+          description: The values of the `reserve` filter, by the public reserve status of each lot.
+          items:
+            additionalProperties: false
+            properties:
+              count:
+                minimum: 1
+                type: integer
+              value:
+                $ref: '#/components/schemas/ReserveStatus'
+            required:
+              - value
+              - count
+            type: object
+          type: array
         total:
           description: Number of lots in the view.
           minimum: 0
@@ -17625,6 +17716,7 @@ components:
         - body_types
         - fuel_types
         - transmissions
+        - reserve_statuses
         - year
         - price
         - mileage
@@ -19063,7 +19155,7 @@ components:
             - $ref: '#/components/schemas/LotCard'
             - $ref: '#/components/schemas/NullValue'
         featured_reason:
-          description: Why `featured` was chosen. `none` when nothing is live or upcoming and `featured` is null.
+          description: Why `featured` was chosen. `none` when no ranked lot is live or upcoming and `featured` is null.
           enum:
             - live
             - upcoming
@@ -22875,7 +22967,7 @@ components:
         sale_price:
           allOf:
             - $ref: '#/components/schemas/MoneyInput'
-          description: The sale price to work from. Must be greater than zero.
+          description: The sale price to work from. Must be greater than zero and a whole multiple of the bid unit.
       required:
         - sale_price
       type: object
