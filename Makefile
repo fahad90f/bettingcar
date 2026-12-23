@@ -7,8 +7,11 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-# The domain packages under internal/ that have sqlc queries.
+# The domain packages under internal/.
 DOMAINS := identity media vehicles auctions bidding settlement notifications admin
+# The packages under internal/ that have sqlc queries: every domain, and the
+# public projection they share.
+SQLC_PACKAGES := $(DOMAINS) lotview
 # Directories that hold Go code (listed so that formatting never walks node_modules).
 GO_DIRS := cmd config db internal tools
 # The web application. Its targets are skipped when the directory does not exist.
@@ -79,10 +82,10 @@ dev-worker: ## Run the job runner and background loops as their own process
 ##@ Generated code
 
 .PHONY: sqlc
-sqlc: ## Regenerate the query code of every domain (internal/<domain>/store)
-	@for domain in $(DOMAINS); do \
-		echo "sqlc generate -f internal/$$domain/sqlc.yaml"; \
-		sqlc generate -f internal/$$domain/sqlc.yaml; \
+sqlc: ## Regenerate the query code of every domain and of lotview (internal/<package>/store)
+	@for package in $(SQLC_PACKAGES); do \
+		echo "sqlc generate -f internal/$$package/sqlc.yaml"; \
+		sqlc generate -f internal/$$package/sqlc.yaml; \
 	done
 
 .PHONY: api
@@ -144,7 +147,7 @@ contract-check: ## Fail if api/openapi.yaml is not what api/src bundles to
 
 .PHONY: sqlc-check
 sqlc-check: sqlc ## Fail if the committed query code is not what sqlc generates
-	git diff --exit-code -- $(addsuffix /store,$(addprefix internal/,$(DOMAINS)))
+	git diff --exit-code -- $(addsuffix /store,$(addprefix internal/,$(SQLC_PACKAGES)))
 
 .PHONY: vuln
 vuln: ## Known vulnerabilities in the Go dependencies (needs govulncheck)
