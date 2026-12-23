@@ -5,7 +5,7 @@
         {
           "file": "lot-018/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a white 2020 Honda City 1.5L Aspire CVT",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -19,7 +19,55 @@
           "sort_order": 1
         },
         {
-          "file": "lot-018/02-front.jpg",
+          "file": "lot-018/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a white 2020 Honda City 1.5L Aspire CVT, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-018/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a white 2020 Honda City 1.5L Aspire CVT, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-018/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a white 2020 Honda City 1.5L Aspire CVT",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-018/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a white 2020 Honda City 1.5L Aspire CVT with a blank number plate",
@@ -32,10 +80,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 5
         },
         {
-          "file": "lot-018/03-rear.jpg",
+          "file": "lot-018/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a white 2020 Honda City 1.5L Aspire CVT with a blank number plate",
@@ -48,10 +96,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 6
         },
         {
-          "file": "lot-018/04-dashboard.jpg",
+          "file": "lot-018/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2020 Honda City 1.5L Aspire CVT, interior in beige",
@@ -64,10 +112,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 7
         },
         {
-          "file": "lot-018/05-odometer.jpg",
+          "file": "lot-018/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2020 Honda City 1.5L Aspire CVT with the odometer reading 58,200 km",
@@ -80,10 +128,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 8
         },
         {
-          "file": "lot-018/06-rear-seats.jpg",
+          "file": "lot-018/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2020 Honda City 1.5L Aspire CVT seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-018/10-rear-seats.jpg",
           "category": "interior",
           "slot": "rear_seats",
           "alt": "Illustration: rear seats of a 2020 Honda City 1.5L Aspire CVT",
@@ -96,10 +160,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 10
         },
         {
-          "file": "lot-018/07-engine-bay.jpg",
+          "file": "lot-018/11-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2020 Honda City 1.5L Aspire CVT seen from above, petrol layout",
@@ -112,10 +176,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 7
+          "sort_order": 11
         },
         {
-          "file": "lot-018/08-fault-01-front-bumper.jpg",
+          "file": "lot-018/12-fault-01-front-bumper.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a white 2020 Honda City 1.5L Aspire CVT. Area: front bumper. Finding: stone chips.",
@@ -128,10 +192,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 8
+          "sort_order": 12
         },
         {
-          "file": "lot-018/09-fault-02-left-front-door.jpg",
+          "file": "lot-018/13-fault-02-left-front-door.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a white 2020 Honda City 1.5L Aspire CVT. Area: left front door. Finding: small dent.",
@@ -144,10 +208,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 9
+          "sort_order": 13
         },
         {
-          "file": "lot-018/10-fault-03-rear-seat.jpg",
+          "file": "lot-018/14-fault-03-rear-seat.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a white 2020 Honda City 1.5L Aspire CVT. Area: rear seat. Finding: light staining.",
@@ -160,28 +224,28 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 10
+          "sort_order": 14
         }
       ],
       "findings": [
         {
           "seq": 1,
-          "closeup_file": "lot-018/08-fault-01-front-bumper.jpg",
-          "context_file": "lot-018/02-front.jpg",
+          "closeup_file": "lot-018/12-fault-01-front-bumper.jpg",
+          "context_file": "lot-018/05-front.jpg",
           "marker_x": 0.3315,
           "marker_y": 0.5852
         },
         {
           "seq": 2,
-          "closeup_file": "lot-018/09-fault-02-left-front-door.jpg",
+          "closeup_file": "lot-018/13-fault-02-left-front-door.jpg",
           "context_file": "lot-018/01-cover.jpg",
           "marker_x": 0.4447,
           "marker_y": 0.5104
         },
         {
           "seq": 3,
-          "closeup_file": "lot-018/10-fault-03-rear-seat.jpg",
-          "context_file": "lot-018/06-rear-seats.jpg",
+          "closeup_file": "lot-018/14-fault-03-rear-seat.jpg",
+          "context_file": "lot-018/10-rear-seats.jpg",
           "marker_x": 0.6712,
           "marker_y": 0.6086
         }
@@ -192,7 +256,7 @@
         {
           "file": "lot-019/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a silver 2019 Toyota Hilux Revo V 2.8 Automatic",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -206,7 +270,39 @@
           "sort_order": 1
         },
         {
-          "file": "lot-019/02-right-side.jpg",
+          "file": "lot-019/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a silver 2019 Toyota Hilux Revo V 2.8 Automatic, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-019/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a silver 2019 Toyota Hilux Revo V 2.8 Automatic, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-019/04-right-side.jpg",
           "category": "exterior",
           "slot": "right_side",
           "alt": "Illustration: right side of a silver 2019 Toyota Hilux Revo V 2.8 Automatic",
@@ -219,10 +315,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 4
         },
         {
-          "file": "lot-019/03-front.jpg",
+          "file": "lot-019/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a silver 2019 Toyota Hilux Revo V 2.8 Automatic with a blank number plate",
@@ -235,10 +331,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 5
         },
         {
-          "file": "lot-019/04-rear.jpg",
+          "file": "lot-019/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a silver 2019 Toyota Hilux Revo V 2.8 Automatic with a blank number plate",
@@ -251,10 +347,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 6
         },
         {
-          "file": "lot-019/05-dashboard.jpg",
+          "file": "lot-019/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2019 Toyota Hilux Revo V 2.8 Automatic, interior in black",
@@ -267,10 +363,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 7
         },
         {
-          "file": "lot-019/06-odometer.jpg",
+          "file": "lot-019/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2019 Toyota Hilux Revo V 2.8 Automatic with the odometer reading 109,500 km",
@@ -283,10 +379,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 8
         },
         {
-          "file": "lot-019/07-engine-bay.jpg",
+          "file": "lot-019/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2019 Toyota Hilux Revo V 2.8 Automatic seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-019/10-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2019 Toyota Hilux Revo V 2.8 Automatic seen from above, turbocharged diesel layout",
@@ -299,10 +411,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 7
+          "sort_order": 10
         },
         {
-          "file": "lot-019/08-fault-01-load-bed.jpg",
+          "file": "lot-019/11-fault-01-load-bed.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a silver 2019 Toyota Hilux Revo V 2.8 Automatic. Area: load bed. Finding: scratches from use.",
@@ -315,10 +427,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 8
+          "sort_order": 11
         },
         {
-          "file": "lot-019/09-fault-02-right-rear-wheel-arch.jpg",
+          "file": "lot-019/12-fault-02-right-rear-wheel-arch.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a silver 2019 Toyota Hilux Revo V 2.8 Automatic. Area: right rear wheel arch. Finding: paint touch-up.",
@@ -331,10 +443,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 9
+          "sort_order": 12
         },
         {
-          "file": "lot-019/10-fault-03-windscreen.jpg",
+          "file": "lot-019/13-fault-03-windscreen.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a silver 2019 Toyota Hilux Revo V 2.8 Automatic. Area: windscreen. Finding: replaced, non-original glass.",
@@ -347,28 +459,28 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 10
+          "sort_order": 13
         }
       ],
       "findings": [
         {
           "seq": 1,
-          "closeup_file": "lot-019/08-fault-01-load-bed.jpg",
+          "closeup_file": "lot-019/11-fault-01-load-bed.jpg",
           "context_file": "lot-019/01-cover.jpg",
           "marker_x": 0.7337,
           "marker_y": 0.4281
         },
         {
           "seq": 2,
-          "closeup_file": "lot-019/09-fault-02-right-rear-wheel-arch.jpg",
-          "context_file": "lot-019/02-right-side.jpg",
+          "closeup_file": "lot-019/12-fault-02-right-rear-wheel-arch.jpg",
+          "context_file": "lot-019/04-right-side.jpg",
           "marker_x": 0.3035,
           "marker_y": 0.4841
         },
         {
           "seq": 3,
-          "closeup_file": "lot-019/10-fault-03-windscreen.jpg",
-          "context_file": "lot-019/03-front.jpg",
+          "closeup_file": "lot-019/13-fault-03-windscreen.jpg",
+          "context_file": "lot-019/05-front.jpg",
           "marker_x": 0.6442,
           "marker_y": 0.3597
         }
@@ -379,7 +491,7 @@
         {
           "file": "lot-021/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a black 2016 Mercedes-Benz C 180 Avantgarde",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -393,7 +505,39 @@
           "sort_order": 1
         },
         {
-          "file": "lot-021/02-right-side.jpg",
+          "file": "lot-021/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a black 2016 Mercedes-Benz C 180 Avantgarde, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-021/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a black 2016 Mercedes-Benz C 180 Avantgarde, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-021/04-right-side.jpg",
           "category": "exterior",
           "slot": "right_side",
           "alt": "Illustration: right side of a black 2016 Mercedes-Benz C 180 Avantgarde",
@@ -406,10 +550,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 4
         },
         {
-          "file": "lot-021/03-front.jpg",
+          "file": "lot-021/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a black 2016 Mercedes-Benz C 180 Avantgarde with a blank number plate",
@@ -422,10 +566,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 5
         },
         {
-          "file": "lot-021/04-rear.jpg",
+          "file": "lot-021/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a black 2016 Mercedes-Benz C 180 Avantgarde with a blank number plate",
@@ -438,10 +582,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 6
         },
         {
-          "file": "lot-021/05-dashboard.jpg",
+          "file": "lot-021/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2016 Mercedes-Benz C 180 Avantgarde, interior in black",
@@ -454,10 +598,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 7
         },
         {
-          "file": "lot-021/06-odometer.jpg",
+          "file": "lot-021/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2016 Mercedes-Benz C 180 Avantgarde with the odometer reading 71,200 km",
@@ -470,10 +614,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 8
         },
         {
-          "file": "lot-021/07-engine-bay.jpg",
+          "file": "lot-021/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2016 Mercedes-Benz C 180 Avantgarde seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-021/10-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2016 Mercedes-Benz C 180 Avantgarde seen from above, petrol layout",
@@ -486,10 +646,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 7
+          "sort_order": 10
         },
         {
-          "file": "lot-021/08-fault-01-front-right-alloy-wheel.jpg",
+          "file": "lot-021/11-fault-01-front-right-alloy-wheel.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a black 2016 Mercedes-Benz C 180 Avantgarde. Area: front right alloy wheel. Finding: kerb rash.",
@@ -502,10 +662,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 8
+          "sort_order": 11
         },
         {
-          "file": "lot-021/09-fault-02-drivers-door-card.jpg",
+          "file": "lot-021/12-fault-02-drivers-door-card.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a black 2016 Mercedes-Benz C 180 Avantgarde. Area: driver's door card. Finding: trim lifting.",
@@ -518,21 +678,21 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 9
+          "sort_order": 12
         }
       ],
       "findings": [
         {
           "seq": 1,
-          "closeup_file": "lot-021/08-fault-01-front-right-alloy-wheel.jpg",
-          "context_file": "lot-021/02-right-side.jpg",
+          "closeup_file": "lot-021/11-fault-01-front-right-alloy-wheel.jpg",
+          "context_file": "lot-021/04-right-side.jpg",
           "marker_x": 0.7294,
           "marker_y": 0.5704
         },
         {
           "seq": 2,
-          "closeup_file": "lot-021/09-fault-02-drivers-door-card.jpg",
-          "context_file": "lot-021/05-dashboard.jpg",
+          "closeup_file": "lot-021/12-fault-02-drivers-door-card.jpg",
+          "context_file": "lot-021/07-dashboard.jpg",
           "marker_x": 0.894,
           "marker_y": 0.5567
         }
@@ -543,7 +703,7 @@
         {
           "file": "lot-022/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a white 2012 Suzuki Mehran VXR",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -557,7 +717,55 @@
           "sort_order": 1
         },
         {
-          "file": "lot-022/02-front.jpg",
+          "file": "lot-022/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a white 2012 Suzuki Mehran VXR, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-022/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a white 2012 Suzuki Mehran VXR, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-022/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a white 2012 Suzuki Mehran VXR",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-022/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a white 2012 Suzuki Mehran VXR with a blank number plate",
@@ -570,10 +778,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 5
         },
         {
-          "file": "lot-022/03-rear.jpg",
+          "file": "lot-022/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a white 2012 Suzuki Mehran VXR with a blank number plate",
@@ -586,10 +794,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 6
         },
         {
-          "file": "lot-022/04-dashboard.jpg",
+          "file": "lot-022/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2012 Suzuki Mehran VXR, interior in grey",
@@ -602,10 +810,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 7
         },
         {
-          "file": "lot-022/05-odometer.jpg",
+          "file": "lot-022/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2012 Suzuki Mehran VXR with the odometer reading 143,000 km",
@@ -618,10 +826,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 8
         },
         {
-          "file": "lot-022/06-engine-bay.jpg",
+          "file": "lot-022/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2012 Suzuki Mehran VXR seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-022/10-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2012 Suzuki Mehran VXR seen from above, petrol layout",
@@ -634,10 +858,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 10
         },
         {
-          "file": "lot-022/07-fault-01-bonnet.jpg",
+          "file": "lot-022/11-fault-01-bonnet.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a white 2012 Suzuki Mehran VXR. Area: bonnet. Finding: repainted.",
@@ -650,10 +874,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 7
+          "sort_order": 11
         },
         {
-          "file": "lot-022/08-fault-02-left-sill.jpg",
+          "file": "lot-022/12-fault-02-left-sill.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a white 2012 Suzuki Mehran VXR. Area: left sill. Finding: surface rust.",
@@ -666,20 +890,20 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 8
+          "sort_order": 12
         }
       ],
       "findings": [
         {
           "seq": 1,
-          "closeup_file": "lot-022/07-fault-01-bonnet.jpg",
-          "context_file": "lot-022/02-front.jpg",
+          "closeup_file": "lot-022/11-fault-01-bonnet.jpg",
+          "context_file": "lot-022/05-front.jpg",
           "marker_x": 0.5455,
           "marker_y": 0.4413
         },
         {
           "seq": 2,
-          "closeup_file": "lot-022/08-fault-02-left-sill.jpg",
+          "closeup_file": "lot-022/12-fault-02-left-sill.jpg",
           "context_file": "lot-022/01-cover.jpg",
           "marker_x": 0.5048,
           "marker_y": 0.5959
@@ -687,7 +911,7 @@
         {
           "seq": 3,
           "closeup_file": null,
-          "context_file": "lot-022/04-dashboard.jpg",
+          "context_file": "lot-022/07-dashboard.jpg",
           "marker_x": 0.5,
           "marker_y": 0.5967
         }
@@ -698,7 +922,7 @@
         {
           "file": "lot-023/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a red 2021 Toyota Yaris ATIV X CVT 1.5",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -712,7 +936,55 @@
           "sort_order": 1
         },
         {
-          "file": "lot-023/02-front.jpg",
+          "file": "lot-023/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a red 2021 Toyota Yaris ATIV X CVT 1.5, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-023/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a red 2021 Toyota Yaris ATIV X CVT 1.5, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-023/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a red 2021 Toyota Yaris ATIV X CVT 1.5",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-023/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a red 2021 Toyota Yaris ATIV X CVT 1.5 with a blank number plate",
@@ -725,10 +997,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 5
         },
         {
-          "file": "lot-023/03-rear.jpg",
+          "file": "lot-023/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a red 2021 Toyota Yaris ATIV X CVT 1.5 with a blank number plate",
@@ -741,10 +1013,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 6
         },
         {
-          "file": "lot-023/04-dashboard.jpg",
+          "file": "lot-023/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2021 Toyota Yaris ATIV X CVT 1.5, interior in black",
@@ -757,10 +1029,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 7
         },
         {
-          "file": "lot-023/05-odometer.jpg",
+          "file": "lot-023/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2021 Toyota Yaris ATIV X CVT 1.5 with the odometer reading 47,600 km",
@@ -773,10 +1045,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 8
         },
         {
-          "file": "lot-023/06-engine-bay.jpg",
+          "file": "lot-023/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2021 Toyota Yaris ATIV X CVT 1.5 seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-023/10-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2021 Toyota Yaris ATIV X CVT 1.5 seen from above, petrol layout",
@@ -789,10 +1077,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 10
         },
         {
-          "file": "lot-023/07-fault-01-rear-bumper.jpg",
+          "file": "lot-023/11-fault-01-rear-bumper.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a red 2021 Toyota Yaris ATIV X CVT 1.5. Area: rear bumper. Finding: scuff.",
@@ -805,10 +1093,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 7
+          "sort_order": 11
         },
         {
-          "file": "lot-023/08-fault-02-front-left-tyre.jpg",
+          "file": "lot-023/12-fault-02-front-left-tyre.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a red 2021 Toyota Yaris ATIV X CVT 1.5. Area: front left tyre. Finding: worn to about 3 mm.",
@@ -821,20 +1109,20 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 8
+          "sort_order": 12
         }
       ],
       "findings": [
         {
           "seq": 1,
-          "closeup_file": "lot-023/07-fault-01-rear-bumper.jpg",
-          "context_file": "lot-023/03-rear.jpg",
+          "closeup_file": "lot-023/11-fault-01-rear-bumper.jpg",
+          "context_file": "lot-023/06-rear.jpg",
           "marker_x": 0.404,
           "marker_y": 0.5879
         },
         {
           "seq": 2,
-          "closeup_file": "lot-023/08-fault-02-front-left-tyre.jpg",
+          "closeup_file": "lot-023/12-fault-02-front-left-tyre.jpg",
           "context_file": "lot-023/01-cover.jpg",
           "marker_x": 0.2946,
           "marker_y": 0.5816
@@ -846,7 +1134,7 @@
         {
           "file": "lot-024/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a grey 2022 Honda Civic RS",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -860,11 +1148,11 @@
           "sort_order": 1
         },
         {
-          "file": "lot-024/02-rear-and-right-side.jpg",
+          "file": "lot-024/02-front-and-left-side.jpg",
           "category": "exterior",
-          "slot": "rear_three_quarter",
-          "alt": "Illustration: rear and right side of a grey 2022 Honda Civic RS, drawn as two elevations in place of a rear three-quarter view",
-          "caption": "Rear and right side, two views (illustration)",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a grey 2022 Honda Civic RS, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
           "width": 1600,
           "height": 1200,
           "is_illustrative": true,
@@ -876,7 +1164,23 @@
           "sort_order": 2
         },
         {
-          "file": "lot-024/03-right-side.jpg",
+          "file": "lot-024/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a grey 2022 Honda Civic RS, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-024/04-right-side.jpg",
           "category": "exterior",
           "slot": "right_side",
           "alt": "Illustration: right side of a grey 2022 Honda Civic RS",
@@ -889,10 +1193,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 4
         },
         {
-          "file": "lot-024/04-front.jpg",
+          "file": "lot-024/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a grey 2022 Honda Civic RS with a blank number plate",
@@ -905,10 +1209,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 5
         },
         {
-          "file": "lot-024/05-rear.jpg",
+          "file": "lot-024/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a grey 2022 Honda Civic RS with a blank number plate",
@@ -921,10 +1225,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 6
         },
         {
-          "file": "lot-024/06-dashboard.jpg",
+          "file": "lot-024/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2022 Honda Civic RS, interior in black with red stitching",
@@ -937,10 +1241,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 7
         },
         {
-          "file": "lot-024/07-odometer.jpg",
+          "file": "lot-024/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2022 Honda Civic RS with the odometer reading 38,400 km",
@@ -953,10 +1257,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 7
+          "sort_order": 8
         },
         {
-          "file": "lot-024/08-front-seats.jpg",
+          "file": "lot-024/09-front-seats.jpg",
           "category": "interior",
           "slot": "front_seats",
           "alt": "Illustration: front seats of a 2022 Honda Civic RS seen through the open driver's door",
@@ -969,10 +1273,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 8
+          "sort_order": 9
         },
         {
-          "file": "lot-024/09-rear-seats.jpg",
+          "file": "lot-024/10-rear-seats.jpg",
           "category": "interior",
           "slot": "rear_seats",
           "alt": "Illustration: rear seats of a 2022 Honda Civic RS",
@@ -985,10 +1289,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 9
+          "sort_order": 10
         },
         {
-          "file": "lot-024/10-boot.jpg",
+          "file": "lot-024/11-boot.jpg",
           "category": "interior",
           "slot": "boot",
           "alt": "Illustration: open boot of a grey 2022 Honda Civic RS showing the spare wheel and tool tray",
@@ -1001,10 +1305,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 10
+          "sort_order": 11
         },
         {
-          "file": "lot-024/11-engine-bay.jpg",
+          "file": "lot-024/12-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2022 Honda Civic RS seen from above, petrol layout",
@@ -1017,10 +1321,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 11
+          "sort_order": 12
         },
         {
-          "file": "lot-024/12-wheels-tyres.jpg",
+          "file": "lot-024/13-wheels-tyres.jpg",
           "category": "mechanical",
           "slot": "wheels_tyres",
           "alt": "Illustration: the four wheels and tyres of a 2022 Honda Civic RS",
@@ -1033,10 +1337,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 12
+          "sort_order": 13
         },
         {
-          "file": "lot-024/13-documents.jpg",
+          "file": "lot-024/14-documents.jpg",
           "category": "documents",
           "slot": null,
           "alt": "Illustration: registration book pages for a 2022 Honda Civic RS with every personal detail covered by a redaction bar",
@@ -1049,10 +1353,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 13
+          "sort_order": 14
         },
         {
-          "file": "lot-024/14-fault-01-front-bumper-lower-lip.jpg",
+          "file": "lot-024/15-fault-01-front-bumper-lower-lip.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a grey 2022 Honda Civic RS. Area: front bumper, lower lip. Finding: stone chips.",
@@ -1065,10 +1369,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 14
+          "sort_order": 15
         },
         {
-          "file": "lot-024/15-fault-02-windscreen.jpg",
+          "file": "lot-024/16-fault-02-windscreen.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a grey 2022 Honda Civic RS. Area: windscreen. Finding: small chip outside the wiper sweep.",
@@ -1081,10 +1385,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 15
+          "sort_order": 16
         },
         {
-          "file": "lot-024/16-fault-03-left-rear-door.jpg",
+          "file": "lot-024/17-fault-03-left-rear-door.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a grey 2022 Honda Civic RS. Area: left rear door. Finding: paint scratch.",
@@ -1097,10 +1401,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 16
+          "sort_order": 17
         },
         {
-          "file": "lot-024/17-fault-04-right-front-alloy-wheel.jpg",
+          "file": "lot-024/18-fault-04-right-front-alloy-wheel.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a grey 2022 Honda Civic RS. Area: right front alloy wheel. Finding: kerb rash.",
@@ -1113,10 +1417,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 17
+          "sort_order": 18
         },
         {
-          "file": "lot-024/18-fault-05-drivers-seat-bolster.jpg",
+          "file": "lot-024/19-fault-05-drivers-seat-bolster.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a grey 2022 Honda Civic RS. Area: driver's seat bolster. Finding: light wear.",
@@ -1129,10 +1433,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 18
+          "sort_order": 19
         },
         {
-          "file": "lot-024/19-fault-06-rear-bumper-right-corner.jpg",
+          "file": "lot-024/20-fault-06-rear-bumper-right-corner.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a grey 2022 Honda Civic RS. Area: rear bumper, right corner. Finding: repainted.",
@@ -1145,56 +1449,56 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 19
+          "sort_order": 20
         }
       ],
       "findings": [
         {
           "seq": 1,
-          "closeup_file": "lot-024/14-fault-01-front-bumper-lower-lip.jpg",
-          "context_file": "lot-024/04-front.jpg",
+          "closeup_file": "lot-024/15-fault-01-front-bumper-lower-lip.jpg",
+          "context_file": "lot-024/05-front.jpg",
           "marker_x": 0.5708,
           "marker_y": 0.6431
         },
         {
           "seq": 2,
-          "closeup_file": "lot-024/15-fault-02-windscreen.jpg",
-          "context_file": "lot-024/04-front.jpg",
+          "closeup_file": "lot-024/16-fault-02-windscreen.jpg",
+          "context_file": "lot-024/05-front.jpg",
           "marker_x": 0.6229,
           "marker_y": 0.3064
         },
         {
           "seq": 3,
-          "closeup_file": "lot-024/16-fault-03-left-rear-door.jpg",
+          "closeup_file": "lot-024/17-fault-03-left-rear-door.jpg",
           "context_file": "lot-024/01-cover.jpg",
           "marker_x": 0.6001,
           "marker_y": 0.5101
         },
         {
           "seq": 4,
-          "closeup_file": "lot-024/17-fault-04-right-front-alloy-wheel.jpg",
-          "context_file": "lot-024/03-right-side.jpg",
+          "closeup_file": "lot-024/18-fault-04-right-front-alloy-wheel.jpg",
+          "context_file": "lot-024/04-right-side.jpg",
           "marker_x": 0.7102,
           "marker_y": 0.5692
         },
         {
           "seq": 5,
-          "closeup_file": "lot-024/18-fault-05-drivers-seat-bolster.jpg",
-          "context_file": "lot-024/08-front-seats.jpg",
+          "closeup_file": "lot-024/19-fault-05-drivers-seat-bolster.jpg",
+          "context_file": "lot-024/09-front-seats.jpg",
           "marker_x": 0.3603,
           "marker_y": 0.4905
         },
         {
           "seq": 6,
-          "closeup_file": "lot-024/19-fault-06-rear-bumper-right-corner.jpg",
-          "context_file": "lot-024/05-rear.jpg",
+          "closeup_file": "lot-024/20-fault-06-rear-bumper-right-corner.jpg",
+          "context_file": "lot-024/06-rear.jpg",
           "marker_x": 0.6804,
           "marker_y": 0.5925
         },
         {
           "seq": 7,
           "closeup_file": null,
-          "context_file": "lot-024/10-boot.jpg",
+          "context_file": "lot-024/11-boot.jpg",
           "marker_x": 0.587,
           "marker_y": 0.5093
         }
@@ -1205,7 +1509,7 @@
         {
           "file": "lot-029/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a silver 2019 Suzuki Alto VXL AGS",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -1219,7 +1523,55 @@
           "sort_order": 1
         },
         {
-          "file": "lot-029/02-front.jpg",
+          "file": "lot-029/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a silver 2019 Suzuki Alto VXL AGS, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-029/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a silver 2019 Suzuki Alto VXL AGS, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-029/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a silver 2019 Suzuki Alto VXL AGS",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-029/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a silver 2019 Suzuki Alto VXL AGS with a blank number plate",
@@ -1232,10 +1584,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 5
         },
         {
-          "file": "lot-029/03-rear.jpg",
+          "file": "lot-029/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a silver 2019 Suzuki Alto VXL AGS with a blank number plate",
@@ -1248,10 +1600,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 6
         },
         {
-          "file": "lot-029/04-dashboard.jpg",
+          "file": "lot-029/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2019 Suzuki Alto VXL AGS, interior in grey",
@@ -1264,10 +1616,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 7
         },
         {
-          "file": "lot-029/05-odometer.jpg",
+          "file": "lot-029/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2019 Suzuki Alto VXL AGS with the odometer reading 61,300 km",
@@ -1280,10 +1632,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 8
         },
         {
-          "file": "lot-029/06-engine-bay.jpg",
+          "file": "lot-029/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2019 Suzuki Alto VXL AGS seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-029/10-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2019 Suzuki Alto VXL AGS seen from above, petrol layout",
@@ -1296,10 +1664,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 10
         },
         {
-          "file": "lot-029/07-fault-01-rear-left-door.jpg",
+          "file": "lot-029/11-fault-01-rear-left-door.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a silver 2019 Suzuki Alto VXL AGS. Area: rear left door. Finding: dent.",
@@ -1312,10 +1680,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 7
+          "sort_order": 11
         },
         {
-          "file": "lot-029/08-fault-02-front-bumper.jpg",
+          "file": "lot-029/12-fault-02-front-bumper.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a silver 2019 Suzuki Alto VXL AGS. Area: front bumper. Finding: repainted.",
@@ -1328,21 +1696,21 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 8
+          "sort_order": 12
         }
       ],
       "findings": [
         {
           "seq": 1,
-          "closeup_file": "lot-029/07-fault-01-rear-left-door.jpg",
+          "closeup_file": "lot-029/11-fault-01-rear-left-door.jpg",
           "context_file": "lot-029/01-cover.jpg",
           "marker_x": 0.627,
           "marker_y": 0.514
         },
         {
           "seq": 2,
-          "closeup_file": "lot-029/08-fault-02-front-bumper.jpg",
-          "context_file": "lot-029/02-front.jpg",
+          "closeup_file": "lot-029/12-fault-02-front-bumper.jpg",
+          "context_file": "lot-029/05-front.jpg",
           "marker_x": 0.3533,
           "marker_y": 0.5905
         }
@@ -1353,7 +1721,7 @@
         {
           "file": "lot-031/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a white 2021 Toyota Corolla Altis Grande X 1.8 CVT",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -1367,7 +1735,39 @@
           "sort_order": 1
         },
         {
-          "file": "lot-031/02-right-side.jpg",
+          "file": "lot-031/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a white 2021 Toyota Corolla Altis Grande X 1.8 CVT, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-031/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a white 2021 Toyota Corolla Altis Grande X 1.8 CVT, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-031/04-right-side.jpg",
           "category": "exterior",
           "slot": "right_side",
           "alt": "Illustration: right side of a white 2021 Toyota Corolla Altis Grande X 1.8 CVT",
@@ -1380,10 +1780,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 4
         },
         {
-          "file": "lot-031/03-front.jpg",
+          "file": "lot-031/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a white 2021 Toyota Corolla Altis Grande X 1.8 CVT with a blank number plate",
@@ -1396,10 +1796,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 5
         },
         {
-          "file": "lot-031/04-rear.jpg",
+          "file": "lot-031/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a white 2021 Toyota Corolla Altis Grande X 1.8 CVT with a blank number plate",
@@ -1412,10 +1812,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 6
         },
         {
-          "file": "lot-031/05-dashboard.jpg",
+          "file": "lot-031/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2021 Toyota Corolla Altis Grande X 1.8 CVT, interior in black",
@@ -1428,10 +1828,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 7
         },
         {
-          "file": "lot-031/06-odometer.jpg",
+          "file": "lot-031/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2021 Toyota Corolla Altis Grande X 1.8 CVT with the odometer reading 52,100 km",
@@ -1444,10 +1844,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 8
         },
         {
-          "file": "lot-031/07-engine-bay.jpg",
+          "file": "lot-031/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2021 Toyota Corolla Altis Grande X 1.8 CVT seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-031/10-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2021 Toyota Corolla Altis Grande X 1.8 CVT seen from above, petrol layout",
@@ -1460,10 +1876,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 7
+          "sort_order": 10
         },
         {
-          "file": "lot-031/08-fault-01-right-rear-quarter-panel.jpg",
+          "file": "lot-031/11-fault-01-right-rear-quarter-panel.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a white 2021 Toyota Corolla Altis Grande X 1.8 CVT. Area: right rear quarter panel. Finding: paint scratch.",
@@ -1476,10 +1892,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 8
+          "sort_order": 11
         },
         {
-          "file": "lot-031/09-fault-02-infotainment-screen.jpg",
+          "file": "lot-031/12-fault-02-infotainment-screen.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a white 2021 Toyota Corolla Altis Grande X 1.8 CVT. Area: infotainment screen. Finding: hairline scratch.",
@@ -1492,21 +1908,21 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 9
+          "sort_order": 12
         }
       ],
       "findings": [
         {
           "seq": 1,
-          "closeup_file": "lot-031/08-fault-01-right-rear-quarter-panel.jpg",
-          "context_file": "lot-031/02-right-side.jpg",
+          "closeup_file": "lot-031/11-fault-01-right-rear-quarter-panel.jpg",
+          "context_file": "lot-031/04-right-side.jpg",
           "marker_x": 0.2895,
           "marker_y": 0.4673
         },
         {
           "seq": 2,
-          "closeup_file": "lot-031/09-fault-02-infotainment-screen.jpg",
-          "context_file": "lot-031/05-dashboard.jpg",
+          "closeup_file": "lot-031/12-fault-02-infotainment-screen.jpg",
+          "context_file": "lot-031/07-dashboard.jpg",
           "marker_x": 0.5,
           "marker_y": 0.4501
         }
@@ -1517,7 +1933,7 @@
         {
           "file": "lot-033/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a black 2020 KIA Sportage AWD",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -1531,7 +1947,55 @@
           "sort_order": 1
         },
         {
-          "file": "lot-033/02-front.jpg",
+          "file": "lot-033/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a black 2020 KIA Sportage AWD, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-033/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a black 2020 KIA Sportage AWD, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-033/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a black 2020 KIA Sportage AWD",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-033/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a black 2020 KIA Sportage AWD with a blank number plate",
@@ -1544,10 +2008,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 5
         },
         {
-          "file": "lot-033/03-rear.jpg",
+          "file": "lot-033/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a black 2020 KIA Sportage AWD with a blank number plate",
@@ -1560,10 +2024,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 6
         },
         {
-          "file": "lot-033/04-dashboard.jpg",
+          "file": "lot-033/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2020 KIA Sportage AWD, interior in black",
@@ -1576,10 +2040,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 7
         },
         {
-          "file": "lot-033/05-odometer.jpg",
+          "file": "lot-033/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2020 KIA Sportage AWD with the odometer reading 74,800 km",
@@ -1592,10 +2056,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 8
         },
         {
-          "file": "lot-033/06-engine-bay.jpg",
+          "file": "lot-033/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2020 KIA Sportage AWD seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-033/10-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2020 KIA Sportage AWD seen from above, petrol layout",
@@ -1608,10 +2088,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 10
         },
         {
-          "file": "lot-033/07-fault-01-tailgate.jpg",
+          "file": "lot-033/11-fault-01-tailgate.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a black 2020 KIA Sportage AWD. Area: tailgate. Finding: small dent.",
@@ -1624,10 +2104,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 7
+          "sort_order": 11
         },
         {
-          "file": "lot-033/08-fault-02-left-front-alloy-wheel.jpg",
+          "file": "lot-033/12-fault-02-left-front-alloy-wheel.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a black 2020 KIA Sportage AWD. Area: left front alloy wheel. Finding: kerb rash.",
@@ -1640,20 +2120,20 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 8
+          "sort_order": 12
         }
       ],
       "findings": [
         {
           "seq": 1,
-          "closeup_file": "lot-033/07-fault-01-tailgate.jpg",
-          "context_file": "lot-033/03-rear.jpg",
+          "closeup_file": "lot-033/11-fault-01-tailgate.jpg",
+          "context_file": "lot-033/06-rear.jpg",
           "marker_x": 0.5729,
           "marker_y": 0.4633
         },
         {
           "seq": 2,
-          "closeup_file": "lot-033/08-fault-02-left-front-alloy-wheel.jpg",
+          "closeup_file": "lot-033/12-fault-02-left-front-alloy-wheel.jpg",
           "context_file": "lot-033/01-cover.jpg",
           "marker_x": 0.2985,
           "marker_y": 0.5882
@@ -1672,7 +2152,7 @@
         {
           "file": "lot-035/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a blue 2018 Toyota Aqua S",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -1686,7 +2166,55 @@
           "sort_order": 1
         },
         {
-          "file": "lot-035/02-front.jpg",
+          "file": "lot-035/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a blue 2018 Toyota Aqua S, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-035/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a blue 2018 Toyota Aqua S, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-035/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a blue 2018 Toyota Aqua S",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-035/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a blue 2018 Toyota Aqua S with a blank number plate",
@@ -1699,10 +2227,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 5
         },
         {
-          "file": "lot-035/03-rear.jpg",
+          "file": "lot-035/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a blue 2018 Toyota Aqua S with a blank number plate",
@@ -1715,10 +2243,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 6
         },
         {
-          "file": "lot-035/04-dashboard.jpg",
+          "file": "lot-035/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2018 Toyota Aqua S, interior in grey",
@@ -1731,10 +2259,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 7
         },
         {
-          "file": "lot-035/05-odometer.jpg",
+          "file": "lot-035/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2018 Toyota Aqua S with the odometer reading 88,950 km",
@@ -1747,10 +2275,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 8
         },
         {
-          "file": "lot-035/06-engine-bay.jpg",
+          "file": "lot-035/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2018 Toyota Aqua S seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-035/10-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2018 Toyota Aqua S seen from above, hybrid layout with inverter",
@@ -1763,10 +2307,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 10
         },
         {
-          "file": "lot-035/07-fault-02-front-bumper.jpg",
+          "file": "lot-035/11-fault-02-front-bumper.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a blue 2018 Toyota Aqua S. Area: front bumper. Finding: scuff.",
@@ -1779,7 +2323,7 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 7
+          "sort_order": 11
         }
       ],
       "findings": [
@@ -1792,8 +2336,8 @@
         },
         {
           "seq": 2,
-          "closeup_file": "lot-035/07-fault-02-front-bumper.jpg",
-          "context_file": "lot-035/02-front.jpg",
+          "closeup_file": "lot-035/11-fault-02-front-bumper.jpg",
+          "context_file": "lot-035/05-front.jpg",
           "marker_x": 0.3315,
           "marker_y": 0.5984
         }
@@ -1804,7 +2348,7 @@
         {
           "file": "lot-036/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a white 2023 Haval H6 HEV",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -1818,7 +2362,39 @@
           "sort_order": 1
         },
         {
-          "file": "lot-036/02-right-side.jpg",
+          "file": "lot-036/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a white 2023 Haval H6 HEV, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-036/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a white 2023 Haval H6 HEV, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-036/04-right-side.jpg",
           "category": "exterior",
           "slot": "right_side",
           "alt": "Illustration: right side of a white 2023 Haval H6 HEV",
@@ -1831,10 +2407,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 4
         },
         {
-          "file": "lot-036/03-front.jpg",
+          "file": "lot-036/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a white 2023 Haval H6 HEV with a blank number plate",
@@ -1847,10 +2423,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 5
         },
         {
-          "file": "lot-036/04-rear.jpg",
+          "file": "lot-036/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a white 2023 Haval H6 HEV with a blank number plate",
@@ -1863,10 +2439,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 6
         },
         {
-          "file": "lot-036/05-dashboard.jpg",
+          "file": "lot-036/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2023 Haval H6 HEV, interior in black",
@@ -1879,10 +2455,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 7
         },
         {
-          "file": "lot-036/06-odometer.jpg",
+          "file": "lot-036/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2023 Haval H6 HEV with the odometer reading 21,700 km",
@@ -1895,10 +2471,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 8
         },
         {
-          "file": "lot-036/07-engine-bay.jpg",
+          "file": "lot-036/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2023 Haval H6 HEV seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-036/10-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2023 Haval H6 HEV seen from above, hybrid layout with inverter",
@@ -1911,10 +2503,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 7
+          "sort_order": 10
         },
         {
-          "file": "lot-036/08-fault-01-rear-right-door.jpg",
+          "file": "lot-036/11-fault-01-rear-right-door.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a white 2023 Haval H6 HEV. Area: rear right door. Finding: paint chip.",
@@ -1927,14 +2519,14 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 8
+          "sort_order": 11
         }
       ],
       "findings": [
         {
           "seq": 1,
-          "closeup_file": "lot-036/08-fault-01-rear-right-door.jpg",
-          "context_file": "lot-036/02-right-side.jpg",
+          "closeup_file": "lot-036/11-fault-01-rear-right-door.jpg",
+          "context_file": "lot-036/04-right-side.jpg",
           "marker_x": 0.3984,
           "marker_y": 0.5049
         }
@@ -1945,7 +2537,7 @@
         {
           "file": "lot-037/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a bronze 2017 Toyota Fortuner 2.8 Sigma-4",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -1959,7 +2551,55 @@
           "sort_order": 1
         },
         {
-          "file": "lot-037/02-front.jpg",
+          "file": "lot-037/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a bronze 2017 Toyota Fortuner 2.8 Sigma-4, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-037/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a bronze 2017 Toyota Fortuner 2.8 Sigma-4, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-037/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a bronze 2017 Toyota Fortuner 2.8 Sigma-4",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-037/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a bronze 2017 Toyota Fortuner 2.8 Sigma-4 with a blank number plate",
@@ -1972,10 +2612,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 5
         },
         {
-          "file": "lot-037/03-rear.jpg",
+          "file": "lot-037/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a bronze 2017 Toyota Fortuner 2.8 Sigma-4 with a blank number plate",
@@ -1988,10 +2628,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 6
         },
         {
-          "file": "lot-037/04-dashboard.jpg",
+          "file": "lot-037/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2017 Toyota Fortuner 2.8 Sigma-4, interior in brown",
@@ -2004,10 +2644,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 7
         },
         {
-          "file": "lot-037/05-odometer.jpg",
+          "file": "lot-037/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2017 Toyota Fortuner 2.8 Sigma-4 with the odometer reading 132,400 km",
@@ -2020,10 +2660,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 8
         },
         {
-          "file": "lot-037/06-rear-seats.jpg",
+          "file": "lot-037/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2017 Toyota Fortuner 2.8 Sigma-4 seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-037/10-rear-seats.jpg",
           "category": "interior",
           "slot": "rear_seats",
           "alt": "Illustration: rear seats of a 2017 Toyota Fortuner 2.8 Sigma-4",
@@ -2036,10 +2692,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 10
         },
         {
-          "file": "lot-037/07-engine-bay.jpg",
+          "file": "lot-037/11-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2017 Toyota Fortuner 2.8 Sigma-4 seen from above, turbocharged diesel layout",
@@ -2052,10 +2708,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 7
+          "sort_order": 11
         },
         {
-          "file": "lot-037/08-fault-01-bonnet.jpg",
+          "file": "lot-037/12-fault-01-bonnet.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a bronze 2017 Toyota Fortuner 2.8 Sigma-4. Area: bonnet. Finding: stone chips.",
@@ -2068,10 +2724,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 8
+          "sort_order": 12
         },
         {
-          "file": "lot-037/09-fault-02-third-row-seat.jpg",
+          "file": "lot-037/13-fault-02-third-row-seat.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a bronze 2017 Toyota Fortuner 2.8 Sigma-4. Area: third-row seat. Finding: torn stitching.",
@@ -2084,10 +2740,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 9
+          "sort_order": 13
         },
         {
-          "file": "lot-037/10-fault-03-underbody.jpg",
+          "file": "lot-037/14-fault-03-underbody.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a bronze 2017 Toyota Fortuner 2.8 Sigma-4. Area: underbody. Finding: surface corrosion on skid plate.",
@@ -2100,28 +2756,28 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 10
+          "sort_order": 14
         }
       ],
       "findings": [
         {
           "seq": 1,
-          "closeup_file": "lot-037/08-fault-01-bonnet.jpg",
-          "context_file": "lot-037/02-front.jpg",
+          "closeup_file": "lot-037/12-fault-01-bonnet.jpg",
+          "context_file": "lot-037/05-front.jpg",
           "marker_x": 0.5601,
           "marker_y": 0.3936
         },
         {
           "seq": 2,
-          "closeup_file": "lot-037/09-fault-02-third-row-seat.jpg",
-          "context_file": "lot-037/06-rear-seats.jpg",
+          "closeup_file": "lot-037/13-fault-02-third-row-seat.jpg",
+          "context_file": "lot-037/10-rear-seats.jpg",
           "marker_x": 0.632,
           "marker_y": 0.2925
         },
         {
           "seq": 3,
-          "closeup_file": "lot-037/10-fault-03-underbody.jpg",
-          "context_file": "lot-037/02-front.jpg",
+          "closeup_file": "lot-037/14-fault-03-underbody.jpg",
+          "context_file": "lot-037/05-front.jpg",
           "marker_x": 0.5,
           "marker_y": 0.648
         }
@@ -2132,7 +2788,7 @@
         {
           "file": "lot-038/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a red 2006 Mazda MX-5 2.0 Roadster (NC)",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -2146,11 +2802,11 @@
           "sort_order": 1
         },
         {
-          "file": "lot-038/02-left-side-roof-raised.jpg",
+          "file": "lot-038/02-front-and-left-side.jpg",
           "category": "exterior",
-          "slot": "left_side",
-          "alt": "Illustration: left side of a red 2006 Mazda MX-5 2.0 Roadster (NC) with the soft top raised",
-          "caption": "Left side, soft top raised (illustration)",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a red 2006 Mazda MX-5 2.0 Roadster (NC), drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
           "width": 1600,
           "height": 1200,
           "is_illustrative": true,
@@ -2162,7 +2818,39 @@
           "sort_order": 2
         },
         {
-          "file": "lot-038/03-front.jpg",
+          "file": "lot-038/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a red 2006 Mazda MX-5 2.0 Roadster (NC), drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-038/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a red 2006 Mazda MX-5 2.0 Roadster (NC)",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-038/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a red 2006 Mazda MX-5 2.0 Roadster (NC) with a blank number plate",
@@ -2175,10 +2863,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 5
         },
         {
-          "file": "lot-038/04-rear.jpg",
+          "file": "lot-038/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a red 2006 Mazda MX-5 2.0 Roadster (NC) with a blank number plate",
@@ -2191,10 +2879,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 6
         },
         {
-          "file": "lot-038/05-dashboard.jpg",
+          "file": "lot-038/07-left-side-roof-raised.jpg",
+          "category": "exterior",
+          "slot": null,
+          "alt": "Illustration: left side of a red 2006 Mazda MX-5 2.0 Roadster (NC) with the soft top raised",
+          "caption": "Left side, soft top raised (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 7
+        },
+        {
+          "file": "lot-038/08-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2006 Mazda MX-5 2.0 Roadster (NC), interior in black",
@@ -2207,10 +2911,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 8
         },
         {
-          "file": "lot-038/06-odometer.jpg",
+          "file": "lot-038/09-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2006 Mazda MX-5 2.0 Roadster (NC) with the odometer reading 96,200 km",
@@ -2223,10 +2927,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 9
         },
         {
-          "file": "lot-038/07-front-seats.jpg",
+          "file": "lot-038/10-front-seats.jpg",
           "category": "interior",
           "slot": "front_seats",
           "alt": "Illustration: front seats of a 2006 Mazda MX-5 2.0 Roadster (NC) seen through the open driver's door",
@@ -2239,10 +2943,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 7
+          "sort_order": 10
         },
         {
-          "file": "lot-038/08-engine-bay.jpg",
+          "file": "lot-038/11-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2006 Mazda MX-5 2.0 Roadster (NC) seen from above, petrol layout",
@@ -2255,10 +2959,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 8
+          "sort_order": 11
         },
         {
-          "file": "lot-038/09-fault-01-soft-top.jpg",
+          "file": "lot-038/12-fault-01-soft-top.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a red 2006 Mazda MX-5 2.0 Roadster (NC). Area: soft top. Finding: wear at the fold line.",
@@ -2271,10 +2975,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 9
+          "sort_order": 12
         },
         {
-          "file": "lot-038/10-fault-02-front-bumper.jpg",
+          "file": "lot-038/13-fault-02-front-bumper.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a red 2006 Mazda MX-5 2.0 Roadster (NC). Area: front bumper. Finding: repainted.",
@@ -2287,10 +2991,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 10
+          "sort_order": 13
         },
         {
-          "file": "lot-038/11-fault-03-drivers-seat.jpg",
+          "file": "lot-038/14-fault-03-drivers-seat.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a red 2006 Mazda MX-5 2.0 Roadster (NC). Area: driver's seat. Finding: bolster wear.",
@@ -2303,14 +3007,625 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 11
+          "sort_order": 14
         },
         {
-          "file": "lot-038/12-fault-04-rear-arches.jpg",
+          "file": "lot-038/15-fault-04-rear-arches.jpg",
           "category": "faults",
           "slot": null,
           "alt": "Illustration: close-up on a red 2006 Mazda MX-5 2.0 Roadster (NC). Area: rear arches. Finding: no corrosion found.",
           "caption": "Rear arches: no corrosion found (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 15
+        }
+      ],
+      "findings": [
+        {
+          "seq": 1,
+          "closeup_file": "lot-038/12-fault-01-soft-top.jpg",
+          "context_file": "lot-038/07-left-side-roof-raised.jpg",
+          "marker_x": 0.6231,
+          "marker_y": 0.4144
+        },
+        {
+          "seq": 2,
+          "closeup_file": "lot-038/13-fault-02-front-bumper.jpg",
+          "context_file": "lot-038/05-front.jpg",
+          "marker_x": 0.329,
+          "marker_y": 0.5803
+        },
+        {
+          "seq": 3,
+          "closeup_file": "lot-038/14-fault-03-drivers-seat.jpg",
+          "context_file": "lot-038/10-front-seats.jpg",
+          "marker_x": 0.3569,
+          "marker_y": 0.4898
+        },
+        {
+          "seq": 4,
+          "closeup_file": "lot-038/15-fault-04-rear-arches.jpg",
+          "context_file": "lot-038/01-cover.jpg",
+          "marker_x": 0.6794,
+          "marker_y": 0.4776
+        }
+      ]
+    },
+    "40": {
+      "images": [
+        {
+          "file": "lot-040/01-cover.jpg",
+          "category": "exterior",
+          "slot": "left_side",
+          "alt": "Illustration: left side of a grey 2022 Hyundai Tucson AWD Ultimate",
+          "caption": "Left side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 1
+        },
+        {
+          "file": "lot-040/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a grey 2022 Hyundai Tucson AWD Ultimate, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-040/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a grey 2022 Hyundai Tucson AWD Ultimate, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-040/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a grey 2022 Hyundai Tucson AWD Ultimate",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-040/05-front.jpg",
+          "category": "exterior",
+          "slot": "front",
+          "alt": "Illustration: front of a grey 2022 Hyundai Tucson AWD Ultimate with a blank number plate",
+          "caption": "Front (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 5
+        },
+        {
+          "file": "lot-040/06-rear.jpg",
+          "category": "exterior",
+          "slot": "rear",
+          "alt": "Illustration: rear of a grey 2022 Hyundai Tucson AWD Ultimate with a blank number plate",
+          "caption": "Rear (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 6
+        },
+        {
+          "file": "lot-040/07-dashboard.jpg",
+          "category": "interior",
+          "slot": "dashboard",
+          "alt": "Illustration: right-hand-drive dashboard of a 2022 Hyundai Tucson AWD Ultimate, interior in black",
+          "caption": "Dashboard (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 7
+        },
+        {
+          "file": "lot-040/08-odometer.jpg",
+          "category": "interior",
+          "slot": "odometer",
+          "alt": "Illustration: instrument cluster of a 2022 Hyundai Tucson AWD Ultimate with the odometer reading 41,250 km",
+          "caption": "Odometer reading 41,250 km (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 8
+        },
+        {
+          "file": "lot-040/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2022 Hyundai Tucson AWD Ultimate seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-040/10-engine-bay.jpg",
+          "category": "mechanical",
+          "slot": "engine_bay",
+          "alt": "Illustration: engine bay of a 2022 Hyundai Tucson AWD Ultimate seen from above, petrol layout",
+          "caption": "Engine bay (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 10
+        },
+        {
+          "file": "lot-040/11-fault-01-front-bumper.jpg",
+          "category": "faults",
+          "slot": null,
+          "alt": "Illustration: close-up on a grey 2022 Hyundai Tucson AWD Ultimate. Area: front bumper. Finding: stone chips.",
+          "caption": "Front bumper: stone chips (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 11
+        }
+      ],
+      "findings": [
+        {
+          "seq": 1,
+          "closeup_file": "lot-040/11-fault-01-front-bumper.jpg",
+          "context_file": "lot-040/05-front.jpg",
+          "marker_x": 0.3145,
+          "marker_y": 0.5601
+        }
+      ]
+    },
+    "41": {
+      "images": [
+        {
+          "file": "lot-041/01-cover.jpg",
+          "category": "exterior",
+          "slot": "left_side",
+          "alt": "Illustration: left side of a white 2015 Honda Vezel Hybrid Z",
+          "caption": "Left side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 1
+        },
+        {
+          "file": "lot-041/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a white 2015 Honda Vezel Hybrid Z, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-041/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a white 2015 Honda Vezel Hybrid Z, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-041/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a white 2015 Honda Vezel Hybrid Z",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-041/05-front.jpg",
+          "category": "exterior",
+          "slot": "front",
+          "alt": "Illustration: front of a white 2015 Honda Vezel Hybrid Z with a blank number plate",
+          "caption": "Front (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 5
+        },
+        {
+          "file": "lot-041/06-rear.jpg",
+          "category": "exterior",
+          "slot": "rear",
+          "alt": "Illustration: rear of a white 2015 Honda Vezel Hybrid Z with a blank number plate",
+          "caption": "Rear (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 6
+        },
+        {
+          "file": "lot-041/07-dashboard.jpg",
+          "category": "interior",
+          "slot": "dashboard",
+          "alt": "Illustration: right-hand-drive dashboard of a 2015 Honda Vezel Hybrid Z, interior in black",
+          "caption": "Dashboard (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 7
+        },
+        {
+          "file": "lot-041/08-odometer.jpg",
+          "category": "interior",
+          "slot": "odometer",
+          "alt": "Illustration: instrument cluster of a 2015 Honda Vezel Hybrid Z with the odometer reading 97,300 km",
+          "caption": "Odometer reading 97,300 km (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 8
+        },
+        {
+          "file": "lot-041/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2015 Honda Vezel Hybrid Z seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-041/10-engine-bay.jpg",
+          "category": "mechanical",
+          "slot": "engine_bay",
+          "alt": "Illustration: engine bay of a 2015 Honda Vezel Hybrid Z seen from above, hybrid layout with inverter",
+          "caption": "Engine bay (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 10
+        },
+        {
+          "file": "lot-041/11-fault-01-left-front-wing.jpg",
+          "category": "faults",
+          "slot": null,
+          "alt": "Illustration: close-up on a white 2015 Honda Vezel Hybrid Z. Area: left front wing. Finding: repainted.",
+          "caption": "Left front wing: repainted (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 11
+        }
+      ],
+      "findings": [
+        {
+          "seq": 1,
+          "closeup_file": "lot-041/11-fault-01-left-front-wing.jpg",
+          "context_file": "lot-041/01-cover.jpg",
+          "marker_x": 0.3139,
+          "marker_y": 0.4691
+        },
+        {
+          "seq": 2,
+          "closeup_file": null,
+          "context_file": "lot-041/10-engine-bay.jpg",
+          "marker_x": 0.6102,
+          "marker_y": 0.5559
+        }
+      ]
+    },
+    "42": {
+      "images": [
+        {
+          "file": "lot-042/01-cover.jpg",
+          "category": "exterior",
+          "slot": "left_side",
+          "alt": "Illustration: left side of a dark green 1994 Toyota Land Cruiser 80 Series VX",
+          "caption": "Left side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 1
+        },
+        {
+          "file": "lot-042/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a dark green 1994 Toyota Land Cruiser 80 Series VX, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-042/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a dark green 1994 Toyota Land Cruiser 80 Series VX, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-042/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a dark green 1994 Toyota Land Cruiser 80 Series VX",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-042/05-front.jpg",
+          "category": "exterior",
+          "slot": "front",
+          "alt": "Illustration: front of a dark green 1994 Toyota Land Cruiser 80 Series VX with a blank number plate",
+          "caption": "Front (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 5
+        },
+        {
+          "file": "lot-042/06-rear.jpg",
+          "category": "exterior",
+          "slot": "rear",
+          "alt": "Illustration: rear of a dark green 1994 Toyota Land Cruiser 80 Series VX with a blank number plate",
+          "caption": "Rear (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 6
+        },
+        {
+          "file": "lot-042/07-dashboard.jpg",
+          "category": "interior",
+          "slot": "dashboard",
+          "alt": "Illustration: right-hand-drive dashboard of a 1994 Toyota Land Cruiser 80 Series VX, interior in grey",
+          "caption": "Dashboard (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 7
+        },
+        {
+          "file": "lot-042/08-odometer.jpg",
+          "category": "interior",
+          "slot": "odometer",
+          "alt": "Illustration: instrument cluster of a 1994 Toyota Land Cruiser 80 Series VX with the odometer reading 248,000 km",
+          "caption": "Odometer reading 248,000 km (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 8
+        },
+        {
+          "file": "lot-042/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 1994 Toyota Land Cruiser 80 Series VX seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-042/10-engine-bay.jpg",
+          "category": "mechanical",
+          "slot": "engine_bay",
+          "alt": "Illustration: engine bay of a 1994 Toyota Land Cruiser 80 Series VX seen from above, turbocharged diesel layout",
+          "caption": "Engine bay (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 10
+        },
+        {
+          "file": "lot-042/11-fault-01-rear-tailgate-lower-edge.jpg",
+          "category": "faults",
+          "slot": null,
+          "alt": "Illustration: close-up on a dark green 1994 Toyota Land Cruiser 80 Series VX. Area: rear tailgate, lower edge. Finding: corrosion.",
+          "caption": "Rear tailgate, lower edge: corrosion (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 11
+        },
+        {
+          "file": "lot-042/12-fault-02-whole-body.jpg",
+          "category": "faults",
+          "slot": null,
+          "alt": "Illustration: close-up on a dark green 1994 Toyota Land Cruiser 80 Series VX. Area: whole body. Finding: resprayed in original colour.",
+          "caption": "Whole body: resprayed in original colour (illustration)",
           "width": 1600,
           "height": 1200,
           "is_illustrative": true,
@@ -2325,433 +3640,14 @@
       "findings": [
         {
           "seq": 1,
-          "closeup_file": "lot-038/09-fault-01-soft-top.jpg",
-          "context_file": "lot-038/02-left-side-roof-raised.jpg",
-          "marker_x": 0.6231,
-          "marker_y": 0.4144
-        },
-        {
-          "seq": 2,
-          "closeup_file": "lot-038/10-fault-02-front-bumper.jpg",
-          "context_file": "lot-038/03-front.jpg",
-          "marker_x": 0.329,
-          "marker_y": 0.5803
-        },
-        {
-          "seq": 3,
-          "closeup_file": "lot-038/11-fault-03-drivers-seat.jpg",
-          "context_file": "lot-038/07-front-seats.jpg",
-          "marker_x": 0.3569,
-          "marker_y": 0.4898
-        },
-        {
-          "seq": 4,
-          "closeup_file": "lot-038/12-fault-04-rear-arches.jpg",
-          "context_file": "lot-038/01-cover.jpg",
-          "marker_x": 0.6794,
-          "marker_y": 0.4776
-        }
-      ]
-    },
-    "40": {
-      "images": [
-        {
-          "file": "lot-040/01-cover.jpg",
-          "category": "exterior",
-          "slot": "front_three_quarter",
-          "alt": "Illustration: left side of a grey 2022 Hyundai Tucson AWD Ultimate",
-          "caption": "Left side (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 1
-        },
-        {
-          "file": "lot-040/02-front.jpg",
-          "category": "exterior",
-          "slot": "front",
-          "alt": "Illustration: front of a grey 2022 Hyundai Tucson AWD Ultimate with a blank number plate",
-          "caption": "Front (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 2
-        },
-        {
-          "file": "lot-040/03-rear.jpg",
-          "category": "exterior",
-          "slot": "rear",
-          "alt": "Illustration: rear of a grey 2022 Hyundai Tucson AWD Ultimate with a blank number plate",
-          "caption": "Rear (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 3
-        },
-        {
-          "file": "lot-040/04-dashboard.jpg",
-          "category": "interior",
-          "slot": "dashboard",
-          "alt": "Illustration: right-hand-drive dashboard of a 2022 Hyundai Tucson AWD Ultimate, interior in black",
-          "caption": "Dashboard (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 4
-        },
-        {
-          "file": "lot-040/05-odometer.jpg",
-          "category": "interior",
-          "slot": "odometer",
-          "alt": "Illustration: instrument cluster of a 2022 Hyundai Tucson AWD Ultimate with the odometer reading 41,250 km",
-          "caption": "Odometer reading 41,250 km (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 5
-        },
-        {
-          "file": "lot-040/06-engine-bay.jpg",
-          "category": "mechanical",
-          "slot": "engine_bay",
-          "alt": "Illustration: engine bay of a 2022 Hyundai Tucson AWD Ultimate seen from above, petrol layout",
-          "caption": "Engine bay (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 6
-        },
-        {
-          "file": "lot-040/07-fault-01-front-bumper.jpg",
-          "category": "faults",
-          "slot": null,
-          "alt": "Illustration: close-up on a grey 2022 Hyundai Tucson AWD Ultimate. Area: front bumper. Finding: stone chips.",
-          "caption": "Front bumper: stone chips (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 7
-        }
-      ],
-      "findings": [
-        {
-          "seq": 1,
-          "closeup_file": "lot-040/07-fault-01-front-bumper.jpg",
-          "context_file": "lot-040/02-front.jpg",
-          "marker_x": 0.3145,
-          "marker_y": 0.5601
-        }
-      ]
-    },
-    "41": {
-      "images": [
-        {
-          "file": "lot-041/01-cover.jpg",
-          "category": "exterior",
-          "slot": "front_three_quarter",
-          "alt": "Illustration: left side of a white 2015 Honda Vezel Hybrid Z",
-          "caption": "Left side (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 1
-        },
-        {
-          "file": "lot-041/02-front.jpg",
-          "category": "exterior",
-          "slot": "front",
-          "alt": "Illustration: front of a white 2015 Honda Vezel Hybrid Z with a blank number plate",
-          "caption": "Front (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 2
-        },
-        {
-          "file": "lot-041/03-rear.jpg",
-          "category": "exterior",
-          "slot": "rear",
-          "alt": "Illustration: rear of a white 2015 Honda Vezel Hybrid Z with a blank number plate",
-          "caption": "Rear (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 3
-        },
-        {
-          "file": "lot-041/04-dashboard.jpg",
-          "category": "interior",
-          "slot": "dashboard",
-          "alt": "Illustration: right-hand-drive dashboard of a 2015 Honda Vezel Hybrid Z, interior in black",
-          "caption": "Dashboard (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 4
-        },
-        {
-          "file": "lot-041/05-odometer.jpg",
-          "category": "interior",
-          "slot": "odometer",
-          "alt": "Illustration: instrument cluster of a 2015 Honda Vezel Hybrid Z with the odometer reading 97,300 km",
-          "caption": "Odometer reading 97,300 km (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 5
-        },
-        {
-          "file": "lot-041/06-engine-bay.jpg",
-          "category": "mechanical",
-          "slot": "engine_bay",
-          "alt": "Illustration: engine bay of a 2015 Honda Vezel Hybrid Z seen from above, hybrid layout with inverter",
-          "caption": "Engine bay (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 6
-        },
-        {
-          "file": "lot-041/07-fault-01-left-front-wing.jpg",
-          "category": "faults",
-          "slot": null,
-          "alt": "Illustration: close-up on a white 2015 Honda Vezel Hybrid Z. Area: left front wing. Finding: repainted.",
-          "caption": "Left front wing: repainted (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 7
-        }
-      ],
-      "findings": [
-        {
-          "seq": 1,
-          "closeup_file": "lot-041/07-fault-01-left-front-wing.jpg",
-          "context_file": "lot-041/01-cover.jpg",
-          "marker_x": 0.3139,
-          "marker_y": 0.4691
-        },
-        {
-          "seq": 2,
-          "closeup_file": null,
-          "context_file": "lot-041/06-engine-bay.jpg",
-          "marker_x": 0.6102,
-          "marker_y": 0.5559
-        }
-      ]
-    },
-    "42": {
-      "images": [
-        {
-          "file": "lot-042/01-cover.jpg",
-          "category": "exterior",
-          "slot": "front_three_quarter",
-          "alt": "Illustration: left side of a dark green 1994 Toyota Land Cruiser 80 Series VX",
-          "caption": "Left side (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 1
-        },
-        {
-          "file": "lot-042/02-front.jpg",
-          "category": "exterior",
-          "slot": "front",
-          "alt": "Illustration: front of a dark green 1994 Toyota Land Cruiser 80 Series VX with a blank number plate",
-          "caption": "Front (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 2
-        },
-        {
-          "file": "lot-042/03-rear.jpg",
-          "category": "exterior",
-          "slot": "rear",
-          "alt": "Illustration: rear of a dark green 1994 Toyota Land Cruiser 80 Series VX with a blank number plate",
-          "caption": "Rear (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 3
-        },
-        {
-          "file": "lot-042/04-dashboard.jpg",
-          "category": "interior",
-          "slot": "dashboard",
-          "alt": "Illustration: right-hand-drive dashboard of a 1994 Toyota Land Cruiser 80 Series VX, interior in grey",
-          "caption": "Dashboard (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 4
-        },
-        {
-          "file": "lot-042/05-odometer.jpg",
-          "category": "interior",
-          "slot": "odometer",
-          "alt": "Illustration: instrument cluster of a 1994 Toyota Land Cruiser 80 Series VX with the odometer reading 248,000 km",
-          "caption": "Odometer reading 248,000 km (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 5
-        },
-        {
-          "file": "lot-042/06-engine-bay.jpg",
-          "category": "mechanical",
-          "slot": "engine_bay",
-          "alt": "Illustration: engine bay of a 1994 Toyota Land Cruiser 80 Series VX seen from above, turbocharged diesel layout",
-          "caption": "Engine bay (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 6
-        },
-        {
-          "file": "lot-042/07-fault-01-rear-tailgate-lower-edge.jpg",
-          "category": "faults",
-          "slot": null,
-          "alt": "Illustration: close-up on a dark green 1994 Toyota Land Cruiser 80 Series VX. Area: rear tailgate, lower edge. Finding: corrosion.",
-          "caption": "Rear tailgate, lower edge: corrosion (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 7
-        },
-        {
-          "file": "lot-042/08-fault-02-whole-body.jpg",
-          "category": "faults",
-          "slot": null,
-          "alt": "Illustration: close-up on a dark green 1994 Toyota Land Cruiser 80 Series VX. Area: whole body. Finding: resprayed in original colour.",
-          "caption": "Whole body: resprayed in original colour (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 8
-        }
-      ],
-      "findings": [
-        {
-          "seq": 1,
-          "closeup_file": "lot-042/07-fault-01-rear-tailgate-lower-edge.jpg",
-          "context_file": "lot-042/03-rear.jpg",
+          "closeup_file": "lot-042/11-fault-01-rear-tailgate-lower-edge.jpg",
+          "context_file": "lot-042/06-rear.jpg",
           "marker_x": 0.4464,
           "marker_y": 0.5199
         },
         {
           "seq": 2,
-          "closeup_file": "lot-042/08-fault-02-whole-body.jpg",
+          "closeup_file": "lot-042/12-fault-02-whole-body.jpg",
           "context_file": "lot-042/01-cover.jpg",
           "marker_x": 0.5112,
           "marker_y": 0.4825
@@ -2759,7 +3655,7 @@
         {
           "seq": 3,
           "closeup_file": null,
-          "context_file": "lot-042/05-odometer.jpg",
+          "context_file": "lot-042/08-odometer.jpg",
           "marker_x": 0.5,
           "marker_y": 0.5057
         }
@@ -2770,7 +3666,7 @@
         {
           "file": "lot-043/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a blue 2022 Suzuki Swift GLX CVT",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -2784,7 +3680,55 @@
           "sort_order": 1
         },
         {
-          "file": "lot-043/02-front.jpg",
+          "file": "lot-043/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a blue 2022 Suzuki Swift GLX CVT, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-043/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a blue 2022 Suzuki Swift GLX CVT, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-043/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a blue 2022 Suzuki Swift GLX CVT",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-043/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a blue 2022 Suzuki Swift GLX CVT with a blank number plate",
@@ -2797,10 +3741,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 5
         },
         {
-          "file": "lot-043/03-rear.jpg",
+          "file": "lot-043/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a blue 2022 Suzuki Swift GLX CVT with a blank number plate",
@@ -2813,10 +3757,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 6
         },
         {
-          "file": "lot-043/04-dashboard.jpg",
+          "file": "lot-043/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2022 Suzuki Swift GLX CVT, interior in black",
@@ -2829,10 +3773,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 7
         },
         {
-          "file": "lot-043/05-odometer.jpg",
+          "file": "lot-043/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2022 Suzuki Swift GLX CVT with the odometer reading 33,900 km",
@@ -2845,10 +3789,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 8
         },
         {
-          "file": "lot-043/06-engine-bay.jpg",
+          "file": "lot-043/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2022 Suzuki Swift GLX CVT seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-043/10-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2022 Suzuki Swift GLX CVT seen from above, petrol layout",
@@ -2861,7 +3821,7 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 10
         }
       ],
       "findings": []
@@ -2873,7 +3833,7 @@
         {
           "file": "submission-draft-corolla/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a silver 2020 Toyota Corolla Altis 1.6 Automatic",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -2903,23 +3863,7 @@
           "sort_order": 2
         },
         {
-          "file": "submission-draft-corolla/03-rear.jpg",
-          "category": "exterior",
-          "slot": "rear",
-          "alt": "Illustration: rear of a silver 2020 Toyota Corolla Altis 1.6 Automatic with a blank number plate",
-          "caption": "Rear (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 3
-        },
-        {
-          "file": "submission-draft-corolla/04-dashboard.jpg",
+          "file": "submission-draft-corolla/03-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2020 Toyota Corolla Altis 1.6 Automatic",
@@ -2932,10 +3876,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 3
         },
         {
-          "file": "submission-draft-corolla/05-odometer.jpg",
+          "file": "submission-draft-corolla/04-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2020 Toyota Corolla Altis 1.6 Automatic with the odometer reading 66,000 km",
@@ -2948,33 +3892,24 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
-        },
-        {
-          "file": "submission-draft-corolla/06-engine-bay.jpg",
-          "category": "mechanical",
-          "slot": "engine_bay",
-          "alt": "Illustration: engine bay of a 2020 Toyota Corolla Altis 1.6 Automatic seen from above, petrol layout",
-          "caption": "Engine bay (illustration)",
-          "width": 1600,
-          "height": 1200,
-          "is_illustrative": true,
-          "credit": {
-            "author": "Alder demo illustration",
-            "license": "Original illustration created for this repository",
-            "source_url": null
-          },
-          "sort_order": 6
+          "sort_order": 4
         }
       ],
-      "findings": []
+      "findings": [],
+      "missing_required_slots": [
+        "front_three_quarter",
+        "rear_three_quarter",
+        "right_side",
+        "front_seats",
+        "engine_bay"
+      ]
     },
     "submitted_picanto": {
       "images": [
         {
           "file": "submission-submitted-picanto/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a red 2019 KIA Picanto 1.0 Automatic",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -2988,7 +3923,55 @@
           "sort_order": 1
         },
         {
-          "file": "submission-submitted-picanto/02-front.jpg",
+          "file": "submission-submitted-picanto/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a red 2019 KIA Picanto 1.0 Automatic, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "submission-submitted-picanto/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a red 2019 KIA Picanto 1.0 Automatic, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "submission-submitted-picanto/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a red 2019 KIA Picanto 1.0 Automatic",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "submission-submitted-picanto/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a red 2019 KIA Picanto 1.0 Automatic with a blank number plate",
@@ -3001,10 +3984,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 5
         },
         {
-          "file": "submission-submitted-picanto/03-rear.jpg",
+          "file": "submission-submitted-picanto/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a red 2019 KIA Picanto 1.0 Automatic with a blank number plate",
@@ -3017,10 +4000,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 6
         },
         {
-          "file": "submission-submitted-picanto/04-dashboard.jpg",
+          "file": "submission-submitted-picanto/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2019 KIA Picanto 1.0 Automatic",
@@ -3033,10 +4016,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 7
         },
         {
-          "file": "submission-submitted-picanto/05-odometer.jpg",
+          "file": "submission-submitted-picanto/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2019 KIA Picanto 1.0 Automatic with the odometer reading 54,300 km",
@@ -3049,10 +4032,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 8
         },
         {
-          "file": "submission-submitted-picanto/06-engine-bay.jpg",
+          "file": "submission-submitted-picanto/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2019 KIA Picanto 1.0 Automatic seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "submission-submitted-picanto/10-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2019 KIA Picanto 1.0 Automatic seen from above, petrol layout",
@@ -3065,7 +4064,7 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 10
         }
       ],
       "findings": []
@@ -3075,7 +4074,7 @@
         {
           "file": "submission-changes-brv/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a brown 2017 Honda BR-V i-VTEC S",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -3089,7 +4088,55 @@
           "sort_order": 1
         },
         {
-          "file": "submission-changes-brv/02-front.jpg",
+          "file": "submission-changes-brv/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a brown 2017 Honda BR-V i-VTEC S, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "submission-changes-brv/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a brown 2017 Honda BR-V i-VTEC S, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "submission-changes-brv/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a brown 2017 Honda BR-V i-VTEC S",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "submission-changes-brv/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a brown 2017 Honda BR-V i-VTEC S with a blank number plate",
@@ -3102,10 +4149,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 5
         },
         {
-          "file": "submission-changes-brv/03-rear.jpg",
+          "file": "submission-changes-brv/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a brown 2017 Honda BR-V i-VTEC S with a blank number plate",
@@ -3118,10 +4165,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 6
         },
         {
-          "file": "submission-changes-brv/04-dashboard.jpg",
+          "file": "submission-changes-brv/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2017 Honda BR-V i-VTEC S",
@@ -3134,14 +4181,14 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 7
         },
         {
-          "file": "submission-changes-brv/05-odometer.jpg",
+          "file": "submission-changes-brv/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
-          "alt": "Illustration: instrument cluster of a 2017 Honda BR-V i-VTEC S with the odometer reading 92,800 km",
-          "caption": "Odometer reading 92,800 km (illustration)",
+          "alt": "Illustration: instrument cluster of a 2017 Honda BR-V i-VTEC S, drawn out of focus so that the odometer reading cannot be made out",
+          "caption": "Odometer, out of focus (illustration)",
           "width": 1600,
           "height": 1200,
           "is_illustrative": true,
@@ -3150,10 +4197,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 8
         },
         {
-          "file": "submission-changes-brv/06-engine-bay.jpg",
+          "file": "submission-changes-brv/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2017 Honda BR-V i-VTEC S seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "submission-changes-brv/10-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2017 Honda BR-V i-VTEC S seen from above, petrol layout",
@@ -3166,17 +4229,36 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 10
         }
       ],
-      "findings": []
+      "findings": [],
+      "replacements": [
+        {
+          "replaces": "submission-changes-brv/08-odometer.jpg",
+          "file": "submission-changes-brv/08-odometer-retake.jpg",
+          "category": "interior",
+          "slot": "odometer",
+          "alt": "Illustration: instrument cluster of a 2017 Honda BR-V i-VTEC S in focus, with the odometer reading 92,800 km; the retake of an out-of-focus plate",
+          "caption": "Odometer reading 92,800 km, retaken in focus (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 8
+        }
+      ]
     },
     "approved_mghs": {
       "images": [
         {
           "file": "submission-approved-mghs/01-cover.jpg",
           "category": "exterior",
-          "slot": "front_three_quarter",
+          "slot": "left_side",
           "alt": "Illustration: left side of a black 2022 MG HS 1.5T Trophy",
           "caption": "Left side (illustration)",
           "width": 1600,
@@ -3190,7 +4272,55 @@
           "sort_order": 1
         },
         {
-          "file": "submission-approved-mghs/02-front.jpg",
+          "file": "submission-approved-mghs/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a black 2022 MG HS 1.5T Trophy, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "submission-approved-mghs/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a black 2022 MG HS 1.5T Trophy, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "submission-approved-mghs/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a black 2022 MG HS 1.5T Trophy",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "submission-approved-mghs/05-front.jpg",
           "category": "exterior",
           "slot": "front",
           "alt": "Illustration: front of a black 2022 MG HS 1.5T Trophy with a blank number plate",
@@ -3203,10 +4333,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 2
+          "sort_order": 5
         },
         {
-          "file": "submission-approved-mghs/03-rear.jpg",
+          "file": "submission-approved-mghs/06-rear.jpg",
           "category": "exterior",
           "slot": "rear",
           "alt": "Illustration: rear of a black 2022 MG HS 1.5T Trophy with a blank number plate",
@@ -3219,10 +4349,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 3
+          "sort_order": 6
         },
         {
-          "file": "submission-approved-mghs/04-dashboard.jpg",
+          "file": "submission-approved-mghs/07-dashboard.jpg",
           "category": "interior",
           "slot": "dashboard",
           "alt": "Illustration: right-hand-drive dashboard of a 2022 MG HS 1.5T Trophy",
@@ -3235,10 +4365,10 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 4
+          "sort_order": 7
         },
         {
-          "file": "submission-approved-mghs/05-odometer.jpg",
+          "file": "submission-approved-mghs/08-odometer.jpg",
           "category": "interior",
           "slot": "odometer",
           "alt": "Illustration: instrument cluster of a 2022 MG HS 1.5T Trophy with the odometer reading 36,400 km",
@@ -3251,10 +4381,26 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 5
+          "sort_order": 8
         },
         {
-          "file": "submission-approved-mghs/06-engine-bay.jpg",
+          "file": "submission-approved-mghs/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2022 MG HS 1.5T Trophy seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "submission-approved-mghs/10-engine-bay.jpg",
           "category": "mechanical",
           "slot": "engine_bay",
           "alt": "Illustration: engine bay of a 2022 MG HS 1.5T Trophy seen from above, petrol layout",
@@ -3267,7 +4413,7 @@
             "license": "Original illustration created for this repository",
             "source_url": null
           },
-          "sort_order": 6
+          "sort_order": 10
         }
       ],
       "findings": []

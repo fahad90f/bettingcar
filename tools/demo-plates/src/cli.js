@@ -2,22 +2,27 @@
 // Command line entry point.
 //   generate  draw every plate, write the JPEGs and manifest.json, then validate
 //   validate  check an existing output directory against the inventory
+//   overlay   draw the finding markers on their context plates, for review by eye
 
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { MEDIA_DIR, loadInventory, loadMarket } from './inventory.js';
+import { jpegCommentBytes, withJpegComment } from './jpeg.js';
+import { noticeOf } from './lib/plate.js';
 import { buildManifest } from './manifest.js';
+import { drawOverlays } from './overlay.js';
 import { loadPhotographs } from './photographs.js';
+import { checkPixels } from './pixels.js';
 import { buildPlan } from './plan.js';
-import { JPEG_QUALITY, Rasteriser } from './raster.js';
+import { JPEG_QUALITY, MAX_PLATE_BYTES, Rasteriser } from './raster.js';
 import { validateMedia } from './validate.js';
 
 const GENERATED_DIR = /^(lot-\d{3}|submission-[a-z0-9-]+)$/;
 const MANIFEST = 'manifest.json';
 
-const megabytes = (bytes) => `${(bytes / 1024 / 1024).toFixed(2)} MB`;
-const kilobytes = (bytes) => `${Math.round(bytes / 1024)} KB`;
+const megabytes = (bytes) => `${(bytes / 1_000_000).toFixed(2)} MB`;
+const kilobytes = (bytes) => `${Math.round(bytes / 1000)} KB`;
 
 // Only directories this tool names are removed; photographs and anything else stay.
 async function clearGenerated(outDir) {
@@ -28,23 +33,40 @@ async function clearGenerated(outDir) {
   }
 }
 
+async function withRasteriser(work) {
+  const raster = new Rasteriser();
+  await raster.open();
+  try {
+    return await work(raster);
+  } finally {
+    await raster.close();
+  }
+}
+
 async function drawEntry(entry, raster, outDir, anchorsByFile) {
   let bytesWritten = 0;
   let reduced = 0;
-  for (const plate of entry.plates) {
+  const plates = [...entry.plates, ...entry.replacements.map((replacement) => replacement.plate)];
+  for (const plate of plates) {
     const { svg, anchors } = plate.render();
     anchorsByFile.set(plate.file, anchors);
-    const { bytes, quality } = await raster.encode(svg);
+    // The notice drawn into the plate also travels with the file as a comment,
+    // which counts towards the size a plate may have.
+    const notice = noticeOf(svg);
+    const { bytes, quality } = await raster.encode(svg, {
+      maxBytes: MAX_PLATE_BYTES - jpegCommentBytes(notice),
+    });
     if (quality < JPEG_QUALITY) reduced += 1;
+    const labelled = withJpegComment(bytes, notice);
     const target = join(outDir, plate.file);
     await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, bytes);
-    bytesWritten += bytes.length;
+    await writeFile(target, labelled);
+    bytesWritten += labelled.length;
   }
-  return { bytesWritten, reduced };
+  return { count: plates.length, bytesWritten, reduced };
 }
 
-async function generate({ outDir, only }) {
+async function generate({ outDir, only, pixels }) {
   const [inventory, market, photographs] = await Promise.all([
     loadInventory(),
     loadMarket(),
@@ -59,11 +81,9 @@ async function generate({ outDir, only }) {
   }
   if (!only) await clearGenerated(outDir);
 
-  const raster = new Rasteriser();
-  await raster.open();
   const anchorsByFile = new Map();
   let reduced = 0;
-  try {
+  await withRasteriser(async (raster) => {
     for (const entry of plan) {
       if (entry.photographed) {
         console.log(`${entry.dir.padEnd(30)} photographed: not drawn`);
@@ -71,12 +91,10 @@ async function generate({ outDir, only }) {
       }
       const drawn = await drawEntry(entry, raster, outDir, anchorsByFile);
       reduced += drawn.reduced;
-      const count = String(entry.plates.length).padStart(2);
+      const count = String(drawn.count).padStart(2);
       console.log(`${entry.dir.padEnd(30)} ${count} plates  ${megabytes(drawn.bytesWritten)}`);
     }
-  } finally {
-    await raster.close();
-  }
+  });
   if (reduced) {
     console.log(
       `${reduced} plate(s) encoded below quality ${JPEG_QUALITY} to stay within the size limit`,
@@ -88,7 +106,7 @@ async function generate({ outDir, only }) {
   }
   const manifest = buildManifest(plan, anchorsByFile, market);
   await writeFile(join(outDir, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
-  return validate({ outDir });
+  return validate({ outDir, pixels });
 }
 
 async function readManifest(outDir) {
@@ -101,7 +119,7 @@ async function readManifest(outDir) {
   }
 }
 
-async function validate({ outDir }) {
+async function validate({ outDir, pixels }) {
   const [inventory, market] = await Promise.all([loadInventory(), loadMarket()]);
   const manifest = await readManifest(outDir);
   if (!manifest) return false;
@@ -112,15 +130,35 @@ async function validate({ outDir }) {
     mediaDir: outDir,
   });
   const { lots, submissions } = inventory;
-  console.log(
-    [
-      `Entries:      ${stats.entries} (${lots.length} lots, ${submissions.length} submissions)`,
-      `Plates:       ${stats.plates} illustrative, ${stats.photographs} licensed photographs`,
-      `Findings:     ${stats.findings}: ${stats.closeups} with a close-up, ${stats.findings - stats.closeups} without one by design`,
-      `Plates total: ${stats.totalBytes} bytes (${megabytes(stats.totalBytes)})`,
-      `Plate size:   ${kilobytes(stats.smallestBytes)} smallest, ${kilobytes(stats.medianBytes)} median, ${kilobytes(stats.largestBytes)} largest; ${stats.outsideTypical} outside 40-110 KB`,
-    ].join('\n'),
-  );
+  const report = [
+    `Entries:      ${stats.entries} (${lots.length} lots, ${submissions.length} submissions)`,
+    `Plates:       ${stats.plates} illustrative (${stats.replacements} of them a replacement outside the image lists), ${stats.photographs} licensed photographs`,
+    `Findings:     ${stats.findings}: ${stats.closeups} with a close-up, ${stats.findings - stats.closeups} without one by design`,
+    `Plates total: ${stats.totalBytes} bytes (${megabytes(stats.totalBytes)})`,
+    `Plate size:   ${kilobytes(stats.smallestBytes)} smallest, ${kilobytes(stats.medianBytes)} median, ${kilobytes(stats.largestBytes)} largest; ${stats.outsideTypical} outside 40-110 KB`,
+    `Directory:    ${stats.directoryBytes} bytes (${megabytes(stats.directoryBytes)}) with the manifest and README`,
+  ];
+  if (pixels) {
+    // Read the files back as pictures: the notice has to be in the pixels.
+    try {
+      const seen = await withRasteriser((raster) =>
+        checkPixels({ manifest, mediaDir: outDir, raster }),
+      );
+      errors.push(...seen.errors);
+      report.push(
+        `Pixels:       notice read in ${seen.stats.plates} plates (largest difference ${seen.stats.worstNotice.toFixed(1)}), ${seen.stats.markers} finding markers sampled`,
+      );
+    } catch (error) {
+      // Not being able to look is a failure, never a pass.
+      report.push('Pixels:       could not be read');
+      errors.push(
+        `the files could not be read back as pictures (${error.message.split('\n')[0]}); install the browser, or pass --no-pixels to check everything else`,
+      );
+    }
+  } else {
+    report.push('Pixels:       not read (--no-pixels)');
+  }
+  console.log(report.join('\n'));
   for (const warning of warnings) console.warn(`warning: ${warning}`);
   for (const error of errors) console.error(`error: ${error}`);
   console.log(
@@ -131,11 +169,30 @@ async function validate({ outDir }) {
   return errors.length === 0;
 }
 
-const USAGE = `Usage: node src/cli.js <generate|validate> [--out <dir>] [--only <dir,dir>]
+async function overlay({ outDir, toDir }) {
+  // Review pictures in the media directory would be files the manifest does not know.
+  const target = toDir && resolve(toDir);
+  if (!target || !relative(outDir, target).startsWith('..')) {
+    console.error('error: overlay needs --to <dir>, a directory outside the media directory');
+    return false;
+  }
+  const inventory = await loadInventory();
+  const manifest = await readManifest(outDir);
+  if (!manifest) return false;
+  const written = await withRasteriser((raster) =>
+    drawOverlays({ inventory, manifest, mediaDir: outDir, toDir: target, raster }),
+  );
+  console.log(`${written.length} context plates with their markers written to ${target}`);
+  return true;
+}
 
-  generate   draw every plate into --out (default seed/demo/media), write manifest.json, validate
-  validate   check --out against seed/demo/inventory.json
-  --only     with generate: redraw only the named entries (e.g. lot-024); the manifest is left alone`;
+const USAGE = `Usage: node src/cli.js <generate|validate|overlay> [--out <dir>] [--only <dir,dir>] [--no-pixels] [--to <dir>]
+
+  generate     draw every plate into --out (default seed/demo/media), write manifest.json, validate
+  validate     check --out against seed/demo/inventory.json and config/market.json
+  overlay      draw the finding markers of --out on their context plates, into --to
+  --only       with generate: redraw only the named entries (e.g. lot-024); the manifest is left alone
+  --no-pixels  with generate or validate: skip reading the files back in the browser`;
 
 function parseCommandLine() {
   try {
@@ -144,6 +201,8 @@ function parseCommandLine() {
       options: {
         out: { type: 'string' },
         only: { type: 'string' },
+        to: { type: 'string' },
+        'no-pixels': { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
     });
@@ -155,9 +214,11 @@ function parseCommandLine() {
 
 const { values, positionals } = parseCommandLine();
 const outDir = resolve(values.out ?? MEDIA_DIR);
+const pixels = !values['no-pixels'];
 const commands = {
-  generate: () => generate({ outDir, only: values.only?.split(',') }),
-  validate: () => validate({ outDir }),
+  generate: () => generate({ outDir, only: values.only?.split(','), pixels }),
+  validate: () => validate({ outDir, pixels }),
+  overlay: () => overlay({ outDir, toDir: values.to }),
 };
 const run = commands[positionals[0]];
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { loadInventory, loadMarket } from '../src/inventory.js';
 import { buildManifest } from '../src/manifest.js';
@@ -13,8 +13,9 @@ const [inventory, market] = await Promise.all([loadInventory(), loadMarket()]);
 const mediaDir = await mkdtemp(join(tmpdir(), 'demo-plates-'));
 after(() => rm(mediaDir, { recursive: true }));
 
-// The smallest byte sequence the size reader accepts: start of image and a frame header.
-const jpegHeader = (width, height) =>
+// The smallest byte sequence the size reader accepts: start of image and a frame
+// header. `salt` makes each file's content its own.
+const jpegHeader = (width, height, salt = 0) =>
   Buffer.from([
     0xff,
     0xd8,
@@ -37,6 +38,7 @@ const jpegHeader = (width, height) =>
     3,
     0x11,
     1,
+    salt,
   ]);
 
 const photograph = (file, overrides = {}) => ({
@@ -60,15 +62,36 @@ const photograph = (file, overrides = {}) => ({
 // A one-lot inventory keeps the validation run to the lot under test.
 const swift = inventory.lots.find((lot) => lot.lot === 43);
 const oneLot = { lots: [swift], submissions: [] };
-const record = { images: [photograph('photographs/lot-043/front.jpg')], findings: [] };
+const FRONT = 'photographs/lot-043/front-three-quarter.jpg';
+
+// One photograph for every slot the market requires, in capture order.
+const record = {
+  images: market.photo_slots
+    .filter((slot) => slot.required)
+    .map((slot, i) =>
+      photograph(`photographs/lot-043/${slot.code.replaceAll('_', '-')}.jpg`, {
+        category: slot.category,
+        slot: slot.code,
+        alt: `${slot.label} of the car in daylight`,
+        caption: slot.label,
+        sort_order: i + 1,
+      }),
+    ),
+  findings: [],
+};
 
 async function writePhotographs(json) {
-  await mkdir(join(mediaDir, 'photographs/lot-043'), { recursive: true });
-  await writeFile(join(mediaDir, 'photographs/lot-043/front.jpg'), jpegHeader(2400, 1600));
+  await rm(join(mediaDir, 'photographs'), { recursive: true, force: true });
+  for (const [i, image] of record.images.entries()) {
+    const target = join(mediaDir, image.file);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, jpegHeader(2400, 1600, i));
+  }
   await writeFile(join(mediaDir, 'photographs.json'), JSON.stringify(json));
 }
 
 const validate = (manifest) => validateMedia({ inventory: oneLot, market, manifest, mediaDir });
+const only = (images) => ({ lots: { 43: { images, findings: [] } }, submissions: {} });
 
 test('without photographs.json every entry is illustrated', async () => {
   const empty = await mkdtemp(join(tmpdir(), 'demo-plates-empty-'));
@@ -82,11 +105,32 @@ test('a photographed lot is not drawn and keeps its record in the manifest', asy
   const plan = buildPlan(inventory, market, photographs);
   const entry = plan.find((e) => e.dir === 'lot-043');
   assert.equal(entry.plates.length, 0);
-  assert.equal(plan.find((e) => e.dir === 'lot-024').plates.length, 19);
+  assert.deepEqual(entry.replacements, []);
+  assert.equal(plan.find((e) => e.dir === 'lot-024').plates.length, 20);
 
   const manifest = buildManifest([entry], new Map(), market);
   assert.deepEqual(manifest.lots['43'], record);
   assert.deepEqual((await validate(manifest)).errors, []);
+});
+
+test('a photographed lot needs every required slot and an exterior photograph first', async () => {
+  await writePhotographs({ lots: { 43: record } });
+  const withoutOdometer = record.images
+    .filter((image) => image.slot !== 'odometer')
+    .map((image, i) => ({ ...image, sort_order: i + 1 }));
+  await rm(join(mediaDir, 'photographs/lot-043/odometer.jpg'));
+  assert.deepEqual((await validate(only(withoutOdometer))).errors, [
+    'lots.43: no image for the required slot "odometer"',
+  ]);
+
+  await writePhotographs({ lots: { 43: record } });
+  const dashboardFirst = [
+    ...record.images.filter((image) => image.slot === 'dashboard'),
+    ...record.images.filter((image) => image.slot !== 'dashboard'),
+  ].map((image, i) => ({ ...image, sort_order: i + 1 }));
+  const errors = (await validate(only(dashboardFirst))).errors.join('\n');
+  assert.match(errors, /the first image must be an exterior image/);
+  assert.match(errors, /images must be ordered exterior, interior, mechanical, documents, faults/);
 });
 
 test('photographs must live under photographs/', async () => {
@@ -98,53 +142,25 @@ test('photographs must live under photographs/', async () => {
 
 test('a photograph may not be labelled or mixed with illustrations', async () => {
   await writePhotographs({ lots: { 43: record } });
-  const labelled = {
-    lots: {
-      43: {
-        images: [photograph(record.images[0].file, { alt: 'Illustration: front' })],
-        findings: [],
-      },
-    },
-    submissions: {},
-  };
+  const [front, ...rest] = record.images;
+  const labelled = only([{ ...front, alt: 'Illustration: front' }, ...rest]);
   assert.match((await validate(labelled)).errors.join('\n'), /does not call it an illustration/);
 
-  const mixed = {
-    lots: {
-      43: {
-        images: [
-          record.images[0],
-          photograph('photographs/lot-043/front.jpg', { is_illustrative: true, sort_order: 2 }),
-        ],
-        findings: [],
-      },
-    },
-    submissions: {},
-  };
+  const mixed = only([{ ...front, is_illustrative: true }, ...rest]);
   assert.match((await validate(mixed)).errors.join('\n'), /must not be mixed/);
 });
 
 test('missing, mis-sized and unreferenced files are reported', async () => {
   await writePhotographs({ lots: { 43: record } });
-  const wrongSize = {
-    lots: {
-      43: {
-        images: [photograph(record.images[0].file, { width: 1600, height: 1200 })],
-        findings: [],
-      },
-    },
-    submissions: {},
-  };
+  const [front, ...rest] = record.images;
+  const wrongSize = only([{ ...front, width: 1600, height: 1200 }, ...rest]);
   assert.match(
     (await validate(wrongSize)).errors.join('\n'),
     /image is 2400x1600, the manifest says 1600x1200/,
   );
 
-  const missing = {
-    lots: { 43: { images: [photograph('photographs/lot-043/rear.jpg')], findings: [] } },
-    submissions: {},
-  };
+  const missing = only([{ ...front, file: 'photographs/lot-043/front.jpg' }, ...rest]);
   const errors = (await validate(missing)).errors.join('\n');
-  assert.match(errors, /rear\.jpg: file is missing/);
-  assert.match(errors, /photographs\/lot-043\/front\.jpg: on disk but not in the manifest/);
+  assert.match(errors, /front\.jpg: file is missing/);
+  assert.ok(errors.includes(`${FRONT}: on disk but not in the manifest`));
 });

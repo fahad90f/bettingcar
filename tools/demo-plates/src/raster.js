@@ -1,6 +1,7 @@
 // Rasterises plate SVG to JPEG with headless Chromium. One page is reused for
 // every plate; fonts are embedded so the result does not depend on what is
-// installed on the machine.
+// installed on the machine. The same page reads finished files back, so that
+// what is checked is the pixels a viewer will see.
 
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -73,6 +74,46 @@ export class Rasteriser {
       bytes = await this.#page.screenshot({ type: 'jpeg', quality: used });
     }
     return { bytes, quality: used };
+  }
+
+  /** Renders markup that may contain `<img>` elements, once they have decoded. */
+  async picture(markup, { type = 'png', quality } = {}) {
+    await this.#page.evaluate(async (html) => {
+      document.body.innerHTML = html;
+      await Promise.all([...document.images].map((image) => image.decode()));
+    }, markup);
+    return this.#page.screenshot({ type, quality });
+  }
+
+  /**
+   * Decodes an image file and returns the pixels of the given boxes.
+   * @param {Buffer} bytes  a JPEG or PNG file
+   * @param {Array<{x: number, y: number, width: number, height: number}>} boxes in image pixels
+   * @returns {Promise<{width: number, height: number, regions: Buffer[]}>} the image size and
+   *   one RGBA buffer per box, row by row
+   */
+  async readPixels(bytes, boxes) {
+    const read = await this.#page.evaluate(
+      async ({ file, areas }) => {
+        const binary = (text) => Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([binary(file)]));
+        const regions = areas.map((area) => {
+          const canvas = new OffscreenCanvas(area.width, area.height);
+          const context = canvas.getContext('2d', { willReadFrequently: true });
+          context.drawImage(bitmap, -area.x, -area.y);
+          const { data } = context.getImageData(0, 0, area.width, area.height);
+          let text = '';
+          for (let i = 0; i < data.length; i += 0x8000)
+            text += String.fromCharCode(...data.subarray(i, i + 0x8000));
+          return btoa(text);
+        });
+        const size = { width: bitmap.width, height: bitmap.height };
+        bitmap.close();
+        return { ...size, regions };
+      },
+      { file: bytes.toString('base64'), areas: boxes },
+    );
+    return { ...read, regions: read.regions.map((region) => Buffer.from(region, 'base64')) };
   }
 
   async close() {

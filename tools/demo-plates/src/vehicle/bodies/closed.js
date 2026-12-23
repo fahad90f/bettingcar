@@ -5,6 +5,7 @@
 import { lerp, pt, rad } from '../../lib/geom.js';
 import { INK, LINE, LINE_FINE, MATERIAL } from '../../lib/style.js';
 import {
+  DRIVER_SIDE,
   NOSE_X,
   archLips,
   aroundAxle,
@@ -20,6 +21,7 @@ import {
   lowerBody,
   screenGeometry,
   screenSliver,
+  sideShown,
   sideStep,
   underside,
   wheelHousings,
@@ -296,11 +298,12 @@ function panelLines(sk, s, g, paint, lamp, tailTip) {
 
 function fittings(sk, s, g, paint) {
   const handleY = (x) => g.belt(x) - 102;
-  doorHandle(sk, s.bPillarX - 190, handleY(s.bPillarX - 190), paint);
+  doorHandle(sk, s.bPillarX - 190, handleY(s.bPillarX - 190), paint, {
+    lock: sideShown(sk) === DRIVER_SIDE,
+  });
   if (s.variant !== 'coupe') doorHandle(sk, g.rearDoorX - 185, handleY(g.rearDoorX - 185), paint);
   doorMirror(sk, g.aBaseX + 40, s.beltF - 20, paint);
-  if (!sk.view.mirror)
-    fuelDoor(sk, s.xr + 0.6 * s.Ra, s.R + s.Ra + 0.42 * (s.beltR - s.R - s.Ra), paint);
+  fuelDoor(sk, s.xr + 0.6 * s.Ra, s.R + s.Ra + 0.42 * (s.beltR - s.R - s.Ra), paint);
 
   const accessory = { stroke: INK, width: LINE_FINE };
   if (s.roofRails) {

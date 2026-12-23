@@ -12,6 +12,12 @@ export function escapeText(value) {
   return String(value).replace(/[&<>"]/g, (ch) => ESCAPES[ch]);
 }
 
+const UNESCAPES = Object.fromEntries(Object.entries(ESCAPES).map(([ch, entity]) => [entity, ch]));
+
+export function unescapeText(value) {
+  return String(value).replace(/&(?:amp|lt|gt|quot);/g, (entity) => UNESCAPES[entity]);
+}
+
 export function el(name, attrs, ...children) {
   let out = `<${name}`;
   for (const [key, value] of Object.entries(attrs ?? {})) {

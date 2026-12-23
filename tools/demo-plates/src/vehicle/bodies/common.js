@@ -9,6 +9,19 @@ import { wheel } from '../../parts/wheel.js';
 /** x of the bonnet's leading edge. */
 export const NOSE_X = 85;
 
+/**
+ * Which side of the car a side elevation shows. The geometry is written for
+ * the left side; the right side is the same outline mirrored, with the parts
+ * that exist on one side only decided by this.
+ */
+export const sideShown = (sk) => (sk.view.mirror ? 'right' : 'left');
+
+/** Every demo car is right-hand drive, so the driver's door is on the right. */
+export const DRIVER_SIDE = 'right';
+
+/** The fuel filler is on the left of every demo car; the right side has none. */
+export const FUEL_FILLER_SIDE = 'left';
+
 const deg = (radians) => (radians * 180) / Math.PI;
 
 /** Half-width of a wheel arch where it meets a horizontal line at height `h`. */
@@ -226,8 +239,11 @@ export function wheelHousings(sk, spec) {
   }
 }
 
-/** Flush door handle centred on (x, y). */
-export function doorHandle(sk, x, y, paint) {
+/**
+ * Flush door handle centred on (x, y). With `lock` the door also carries the
+ * key cylinder, just behind the handle: only the driver's door has one.
+ */
+export function doorHandle(sk, x, y, paint, { lock = false } = {}) {
   sk.shape(
     [
       pt(x - 88, y - 17, 17),
@@ -241,6 +257,9 @@ export function doorHandle(sk, x, y, paint) {
       width: LINE_FINE,
     },
   );
+  if (lock) {
+    sk.circle(x + 124, y, 15, { fill: MATERIAL.chrome, stroke: INK, width: LINE_FINE });
+  }
 }
 
 /** Door mirror housing seen from the side, anchored at its mounting point. */
@@ -258,7 +277,9 @@ export function doorMirror(sk, x, y, paint) {
   sk.line([pt(x - 104, y + 52), pt(x + 40, y + 52)], { stroke: paint.line, width: LINE_FINE });
 }
 
+/** Fuel filler flap centred on (x, y), drawn only on the side that has it. */
 export function fuelDoor(sk, x, y, paint) {
+  if (sideShown(sk) !== FUEL_FILLER_SIDE) return;
   sk.shape(
     [
       pt(x - 78, y - 72, 26),

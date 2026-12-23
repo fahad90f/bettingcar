@@ -29,29 +29,33 @@ const ENGINE_LAYOUT = {
  * zoom:     the detail scene a fault close-up of this plate zooms into
  */
 export const PLATES = {
+  // The clean left side elevation is every entry's first image, which is what
+  // consumers show as the cover. It fills the left side slot.
   cover: {
-    slot: 'front_three_quarter',
+    slot: 'left_side',
     slug: 'cover',
     zoom: 'left',
     caption: () => illustration('Left side'),
     alt: (v) => `Illustration: left side of a ${painted(v)}`,
     render: (c) => sidePlate({ spec: c.spec, paint: c.paint, side: 'left' }),
   },
-  two_view: {
+  // A flat elevation cannot honestly imitate a three-quarter photograph, so
+  // those two slots are filled by sheets of two elevations and say so.
+  front_two_view: {
+    slot: 'front_three_quarter',
+    slug: 'front-and-left-side',
+    caption: () => illustration('Front and left side, two elevations'),
+    alt: (v) =>
+      `Illustration: front and left side of a ${painted(v)}, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank`,
+    render: (c) => twoViewPlate({ spec: c.spec, paint: c.paint, end: 'front' }),
+  },
+  rear_two_view: {
     slot: 'rear_three_quarter',
     slug: 'rear-and-right-side',
-    caption: () => illustration('Rear and right side, two views'),
+    caption: () => illustration('Rear and right side, two elevations'),
     alt: (v) =>
-      `Illustration: rear and right side of a ${painted(v)}, drawn as two elevations in place of a rear three-quarter view`,
-    render: (c) => twoViewPlate({ spec: c.spec, paint: c.paint }),
-  },
-  left_roof_up: {
-    slot: 'left_side',
-    slug: 'left-side-roof-raised',
-    zoom: 'left_roof_up',
-    caption: () => illustration('Left side, soft top raised'),
-    alt: (v) => `Illustration: left side of a ${painted(v)} with the soft top raised`,
-    render: (c) => sidePlate({ spec: c.spec, paint: c.paint, side: 'left', roofUp: true }),
+      `Illustration: rear and right side of a ${painted(v)}, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank`,
+    render: (c) => twoViewPlate({ spec: c.spec, paint: c.paint, end: 'rear' }),
   },
   right_side: {
     slot: 'right_side',
@@ -60,6 +64,16 @@ export const PLATES = {
     caption: () => illustration('Right side'),
     alt: (v) => `Illustration: right side of a ${painted(v)}`,
     render: (c) => sidePlate({ spec: c.spec, paint: c.paint, side: 'right' }),
+  },
+  // An extra exterior plate outside the guided set: the cover already fills the left side slot.
+  left_roof_up: {
+    slot: null,
+    category: 'exterior',
+    slug: 'left-side-roof-raised',
+    zoom: 'left_roof_up',
+    caption: () => illustration('Left side, soft top raised'),
+    alt: (v) => `Illustration: left side of a ${painted(v)} with the soft top raised`,
+    render: (c) => sidePlate({ spec: c.spec, paint: c.paint, side: 'left', roofUp: true }),
   },
   front: {
     slot: 'front',
@@ -92,6 +106,23 @@ export const PLATES = {
     caption: (v) => illustration(`Odometer reading ${formatKm(v.mileage_km)}`),
     alt: (v) =>
       `Illustration: instrument cluster of a ${vehicleName(v)} with the odometer reading ${formatKm(v.mileage_km)}`,
+    render: (c) => clusterPlate({ spec: c.spec, mileage: c.mileage }),
+  },
+  // The plate a reviewer sends back: the same cluster, too soft to read.
+  odometer_soft: {
+    slot: 'odometer',
+    slug: 'odometer',
+    caption: () => illustration('Odometer, out of focus'),
+    alt: (v) =>
+      `Illustration: instrument cluster of a ${vehicleName(v)}, drawn out of focus so that the odometer reading cannot be made out`,
+    render: (c) => clusterPlate({ spec: c.spec, mileage: c.mileage, soft: true }),
+  },
+  odometer_retake: {
+    slot: 'odometer',
+    slug: 'odometer-retake',
+    caption: (v) => illustration(`Odometer reading ${formatKm(v.mileage_km)}, retaken in focus`),
+    alt: (v) =>
+      `Illustration: instrument cluster of a ${vehicleName(v)} in focus, with the odometer reading ${formatKm(v.mileage_km)}; the retake of an out-of-focus plate`,
     render: (c) => clusterPlate({ spec: c.spec, mileage: c.mileage }),
   },
   front_seats: {
@@ -144,16 +175,37 @@ export const PLATES = {
   },
 };
 
-/** Every entry gets these. */
-export const BASE_SET = ['cover', 'front', 'rear', 'dashboard', 'odometer', 'engine_bay'];
+/**
+ * Every complete entry gets these: one plate for each required slot of
+ * config/market.json, and the two square-on ends.
+ */
+export const BASE_SET = [
+  'cover',
+  'front_two_view',
+  'rear_two_view',
+  'right_side',
+  'front',
+  'rear',
+  'dashboard',
+  'odometer',
+  'front_seats',
+  'engine_bay',
+];
+
+/**
+ * A draft submission has stopped half-way through the photos step of the
+ * guided upload, so it has these plates and no others.
+ */
+export const DRAFT_SET = ['cover', 'front', 'dashboard', 'odometer'];
 
 /** Added for the featured (acceptance) lot so every guided-capture slot is shown. */
-export const FULL_SET_EXTRAS = [
-  'two_view',
-  'right_side',
-  'front_seats',
-  'rear_seats',
-  'boot',
-  'wheels',
-  'documents',
-];
+export const FULL_SET_EXTRAS = ['rear_seats', 'boot', 'wheels', 'documents'];
+
+/**
+ * Slots whose plate can be drawn out of focus when a review note asks for the
+ * photograph to be retaken: the soft plate takes the slot and the sharp one
+ * is kept beside it as its replacement.
+ */
+export const OUT_OF_FOCUS = {
+  odometer: { instead: 'odometer', soft: 'odometer_soft', retake: 'odometer_retake' },
+};

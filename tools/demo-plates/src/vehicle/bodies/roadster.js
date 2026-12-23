@@ -5,6 +5,7 @@
 import { lerp, pt } from '../../lib/geom.js';
 import { INK, LINE, LINE_FINE, MATERIAL } from '../../lib/style.js';
 import {
+  DRIVER_SIDE,
   NOSE_X,
   archLips,
   aroundAxle,
@@ -17,6 +18,7 @@ import {
   headlamp,
   lowerBody,
   screenGeometry,
+  sideShown,
   underside,
   wheelHousings,
   wheels,
@@ -263,9 +265,11 @@ export function drawRoadsterSide(sk, s, paint, { roofUp = false } = {}) {
   sk.shape(body, { stroke: INK, width: LINE });
   if (roofUp) raisedTop(sk, s, g);
   windscreen(sk, s, g, paint);
-  doorHandle(sk, g.doorRearX - 200, s.beltF - 96, paint);
+  doorHandle(sk, g.doorRearX - 200, s.beltF - 96, paint, {
+    lock: sideShown(sk) === DRIVER_SIDE,
+  });
   doorMirror(sk, g.screen.aBaseX + 60, s.beltF - 30, paint);
-  if (!sk.view.mirror) fuelDoor(sk, s.xr + 40, s.R + s.Ra + 0.5 * (g.deckH - s.R - s.Ra), paint);
+  fuelDoor(sk, s.xr + 40, s.R + s.Ra + 0.5 * (g.deckH - s.R - s.Ra), paint);
   wheels(sk, s);
   return anchors(s, g, roofUp);
 }

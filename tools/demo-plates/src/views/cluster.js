@@ -7,6 +7,7 @@ import { CHARCOAL } from '../lib/interior.js';
 import { plate } from '../lib/plate.js';
 import { createView, Sketch } from '../lib/sketch.js';
 import { INK, LINE, LINE_FINE, PLATE_HEIGHT, PLATE_WIDTH } from '../lib/style.js';
+import { el, group } from '../lib/svg.js';
 import { MARK, dial, powerMeter, quadrant } from '../parts/gauges.js';
 
 const PANEL = '#262C2D';
@@ -174,7 +175,30 @@ export function drawCluster(sk, { spec, mileage, detail = true }) {
   return { odometer: pt(0, -110) };
 }
 
-export function clusterPlate({ spec, mileage }) {
+/** Blur radius, in plate pixels, of a plate drawn deliberately out of focus. */
+const SOFT_FOCUS_PX = 11;
+
+// The whole drawing is blurred, as a photograph taken out of focus would be.
+// The caption below it is not part of the drawing and stays sharp.
+function outOfFocus(content) {
+  const id = 'out-of-focus';
+  return group(
+    null,
+    el(
+      'filter',
+      { id, x: '-10%', y: '-10%', width: '120%', height: '120%' },
+      el('feGaussianBlur', { stdDeviation: SOFT_FOCUS_PX }),
+    ),
+    group({ filter: `url(#${id})` }, content),
+  );
+}
+
+/**
+ * @param {object} c
+ * @param {boolean} [c.soft] draw the cluster out of focus, so that the reading
+ *   is hard to make out: the plate a reviewer would ask a seller to retake
+ */
+export function clusterPlate({ spec, mileage, soft = false }) {
   const view = createView({
     scale: 0.92,
     originX: PLATE_WIDTH / 2,
@@ -186,5 +210,9 @@ export function clusterPlate({ spec, mileage }) {
     x: view.x(anchor.odometer.x) / PLATE_WIDTH,
     y: view.y(anchor.odometer.y) / PLATE_HEIGHT,
   };
-  return { svg: plate({ content: sk.toString(), label: 'Odometer' }), anchors: { odometer } };
+  const content = soft ? outOfFocus(sk.toString()) : sk.toString();
+  return {
+    svg: plate({ content, label: soft ? 'Odometer, out of focus' : 'Odometer' }),
+    anchors: { odometer },
+  };
 }
