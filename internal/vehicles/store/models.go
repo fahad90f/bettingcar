@@ -3,3 +3,184 @@
 //   sqlc v1.31.1
 
 package store
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type ConditionFinding struct {
+	ID             uuid.UUID
+	ListingID      uuid.UUID
+	Seq            int32
+	Area           string
+	Finding        string
+	Severity       string
+	Description    *string
+	Source         string
+	CloseupAssetID *uuid.UUID
+	ContextAssetID *uuid.UUID
+	MarkerX        *float64
+	MarkerY        *float64
+	CreatedAt      time.Time
+}
+
+type Disclosure struct {
+	ID          uuid.UUID
+	ListingID   uuid.UUID
+	Kind        string
+	OccurredOn  *time.Time
+	Description string
+	Source      string
+	CreatedAt   time.Time
+}
+
+type Inspection struct {
+	ID            uuid.UUID
+	ListingID     uuid.UUID
+	Source        string
+	InspectorOrg  *string
+	InspectorName *string
+	InspectedOn   time.Time
+	Summary       *string
+	OverallGrade  *string
+	Checklist     []byte
+	ReportAssetID *uuid.UUID
+	CreatedAt     time.Time
+}
+
+type Listing struct {
+	ID                      uuid.UUID
+	SellerUserID            uuid.UUID
+	Status                  string
+	Revision                int32
+	Version                 int32
+	DraftStep               *string
+	VINEncrypted            []byte
+	VINHmac                 []byte
+	VINLast6                *string
+	RegistrationNoEncrypted []byte
+	RegistrationNoHmac      []byte
+	RegistrationRegion      *string
+	RegistrationYear        *int32
+	RegistrationStatus      *string
+	Make                    *string
+	Model                   *string
+	Trim                    *string
+	ModelYear               *int32
+	BodyType                *string
+	FuelType                *string
+	Transmission            *string
+	Drivetrain              *string
+	EngineCc                *int32
+	ExteriorColor           *string
+	InteriorColor           *string
+	Seats                   *int32
+	Assembly                *string
+	MileageKm               *int32
+	AuthorityToSell         *string
+	OwnersCount             *int32
+	OwnershipNotes          *string
+	AccidentHistory         *string
+	LienStatus              *string
+	ServiceHistorySummary   *string
+	SellerDescription       *string
+	KnownFaultsSummary      *string
+	PickupCity              *string
+	PickupAddressPrivate    *string
+	ViewingAvailable        bool
+	ViewingNotes            *string
+	ReserveChoice           *string
+	ReserveMinor            *int64
+	ProposedOpeningMinor    *int64
+	ProposedStartAt         *time.Time
+	ProposedDurationDays    *int32
+	EstimateSaleMinor       *int64
+	SellerTermsVersionID    *uuid.UUID
+	SellerTermsAcceptedAt   *time.Time
+	SubmittedAt             *time.Time
+	ApprovedAt              *time.Time
+	ApprovedBy              *uuid.UUID
+	FrozenAt                *time.Time
+	RelistedFromListingID   *uuid.UUID
+	ClosedReason            *string
+	IsDemo                  bool
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+}
+
+type MediaAsset struct {
+	ID                  uuid.UUID
+	OwnerUserID         uuid.UUID
+	ListingID           *uuid.UUID
+	SettlementID        *uuid.UUID
+	Purpose             string
+	Visibility          string
+	Category            *string
+	Slot                *string
+	Status              string
+	RejectReason        *string
+	RemovedReason       *string
+	OriginalKey         *string
+	OriginalFilename    *string
+	DeclaredContentType *string
+	DetectedContentType *string
+	ByteSize            *int64
+	Sha256              []byte
+	Width               *int32
+	Height              *int32
+	ScanStatus          string
+	ScanEngine          *string
+	ScannedAt           *time.Time
+	MetadataStripped    bool
+	RedactionStatus     string
+	RedactionBoxes      []byte
+	RedactionReviewedBy *uuid.UUID
+	RedactionReviewedAt *time.Time
+	Derivatives         []byte
+	PlaceholderColor    *string
+	AltText             *string
+	Caption             *string
+	SortOrder           int32
+	IsIllustrative      bool
+	CreditAuthor        *string
+	CreditLicense       *string
+	CreditSourceURL     *string
+	PurgedAt            *time.Time
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	PublishedAt         *time.Time
+}
+
+type SellerProfile struct {
+	UserID              uuid.UUID
+	SellerType          string
+	LegalName           *string
+	BusinessName        *string
+	NationalIDEncrypted []byte
+	NationalIDHmac      []byte
+	NationalIDLast4     *string
+	AddressLine         *string
+	City                *string
+	IDDocumentAssetID   *uuid.UUID
+	Status              string
+	SubmittedAt         *time.Time
+	DecidedAt           *time.Time
+	DecidedBy           *uuid.UUID
+	DecisionReason      *string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
+type ServiceRecord struct {
+	ID              uuid.UUID
+	ListingID       uuid.UUID
+	ServicedOn      *time.Time
+	OdometerKm      *int32
+	Provider        *string
+	Summary         string
+	Source          string
+	EvidenceAssetID *uuid.UUID
+	CreatedAt       time.Time
+}

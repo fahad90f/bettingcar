@@ -659,6 +659,8 @@ paths:
         - `409 decision_not_applicable`: the destination is not `pending_approval`.
         - `409 approval_already_pending`: a request for this destination is already
           waiting for its second seat.
+        - `403 forbidden`: the destination is the caller's own. Nobody takes a seat in
+          the approval of their own bank account.
 
         Permission: `payout_destinations.request_change`.
       security:

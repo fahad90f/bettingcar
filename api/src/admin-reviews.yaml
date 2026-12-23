@@ -249,6 +249,9 @@ paths:
         `422 identity_document_missing`: verification needs an identity document on file
         that has passed the malware scan.
 
+        `403 forbidden`: the profile is the caller's own, or the caller is on the
+        seller's team.
+
         Permission: `sellers.review`.
       security:
         - sessionCookie: []
@@ -385,10 +388,26 @@ paths:
         rejection, so write them for the seller.
 
         - `409 decision_not_applicable`: the listing is not `submitted`.
+        - `403 forbidden`: the listing is the caller's own, or the caller is on its
+          seller's team. Nobody reviews a listing they have a stake in.
         - `422 listing_not_approvable`: approval is blocked. `blockers` lists every
-          reason: the seller profile is not verified (`seller_not_verified`), a media
-          asset has not finished processing (`media_not_ready`), or a required
-          photograph has no usable image (`required_photo_missing`).
+          reason at once:
+
+          | `code` | Meaning |
+          |---|---|
+          | `seller_not_verified` | The seller profile is not `verified`. |
+          | `media_not_ready` | A file has not finished processing. |
+          | `media_redaction_unreviewed` | A photograph has not been reviewed for redaction. |
+          | `media_redaction_pending` | A photograph is marked as needing redaction and has not been redacted. |
+          | `required_photo_missing` | A required photo slot has no usable photograph. |
+          | `contact_details` | A text the lot page publishes contains a telephone number, an email address or a web address. |
+          | `duplicate_vehicle` | Another active listing has the same chassis or registration number. |
+          | `verification_evidence_missing` | A verification label no longer has the evidence it rests on. |
+
+          A blocker about one file names it in `asset_id`.
+
+        An approval lets the listing's photographs be published, which is why every
+        one of them must be processed and reviewed for redaction first.
 
         Permission: `listings.review`.
       security:
@@ -446,15 +465,18 @@ paths:
         | `ownership_document_seen` | An `ownership_document` asset on the listing that passed the malware scan. |
         | `chassis_number_matched` | The `ownership_document_seen` label in the same request. |
         | `independent_inspection` | An inspection with source `independent`. |
+        | `registration_checked` | A `note` saying what was looked up, and where. |
 
         A label whose evidence is missing is refused with
         `422 verification_evidence_missing`, and `errors` names each one.
-        `registration_checked` records a look-up made outside the platform, so nothing can
-        be checked for it: say in its note what was looked up, and where.
+        `registration_checked` records a look-up made outside the platform, so its note
+        is the only record of it and is required.
 
         Labels can change while the listing is `submitted`, `changes_requested` or
         `approved`. Before the first submission, and once the auction is published and
         the labels are frozen with the listing, the answer is `409 listing_not_editable`.
+        A member of staff cannot label a listing of their own or of a seller whose team
+        they are on (`403 forbidden`).
 
         Permission: `listings.review`.
       security:
@@ -503,7 +525,8 @@ paths:
 
         Inspections can be added while the listing is `submitted`, `changes_requested`
         or `approved`: `409 listing_not_editable` before the first submission and once
-        the auction is published.
+        the auction is published. A member of staff cannot record one for a listing of
+        their own or of a seller whose team they are on (`403 forbidden`).
 
         Permission: `listings.review`.
       security:
@@ -552,7 +575,8 @@ paths:
 
         Findings can change while the listing is `submitted`, `changes_requested` or
         `approved`: `409 listing_not_editable` before the first submission and once the
-        auction is published.
+        auction is published. A member of staff cannot enter findings for a listing of
+        their own or of a seller whose team they are on (`403 forbidden`).
 
         Permission: `listings.review`.
       security:
@@ -2228,6 +2252,8 @@ components:
       description: |
         Why a listing cannot be approved or an auction cannot be published.
         `reviewAdminListing` and `publishAdminAuction` say which codes they use.
+        `contact_details`, `duplicate_vehicle` and `verification_evidence_missing`
+        are used by `reviewAdminListing` alone.
       enum:
         - listing_not_approved
         - seller_not_verified
@@ -2235,6 +2261,9 @@ components:
         - media_redaction_unreviewed
         - media_redaction_pending
         - required_photo_missing
+        - contact_details
+        - duplicate_vehicle
+        - verification_evidence_missing
         - reserve_mismatch
         - start_time_passed
         - fee_schedule_unavailable
