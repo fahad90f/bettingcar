@@ -48,8 +48,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body className="flex min-h-dvh flex-col">
         <Providers>
           <SkipLink />
-          {/* Pinned to the top edge of the viewport; empty unless there is something to say. */}
-          <div className="sticky top-0 z-header">
+          {/* Pinned to the top edge of the viewport; empty unless there is something to say.
+              Pages that pin something of their own below it measure [data-sticky-chrome]. */}
+          <div data-sticky-chrome className="sticky top-0 z-header">
             {demo && <DemoBanner />}
             <NavigationProgress surface={demo ? 'inverse' : 'page'} />
           </div>

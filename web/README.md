@@ -111,6 +111,25 @@ Shell pieces live in `src/components/layout`: `page-header` (PageHeader, Section
 `brand/monogram`. Beside text in a baseline-aligned row, give the wordmark
 `alignBaseline` so that its lettering, not the tip of the leaf's stem, sits on the line.
 
+### Vehicle page (`src/components/lot`)
+
+The parts of the lot page that show the car, each driven by the contract's `LotDetail`.
+`/dev/lot` composes them from fixture data (`src/test/fixtures`) in every state that
+matters: no photographs, a finding without evidence, missing facts, no independent
+inspection, long text.
+
+| Part     | Components                                                                                                                                                                                                            |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Layout   | `lot-page-layout` LotPageLayout (eight columns of content, four for the pinned bidding panel, a bottom bar on small screens) · `lot-section-nav` LotSectionNav · `lot-section` LotSection                             |
+| Evidence | `lot-gallery` LotGallery (with `gallery-thumbnails`, `gallery-zoom`) · `condition-index` ConditionIndex · `inspection-summary` InspectionSummary                                                                      |
+| Facts    | `specification-table` SpecificationTable · `ownership-history` OwnershipHistory · `service-records` ServiceRecords · `disclosures` Disclosures · `seller-statement` SellerStatement                                   |
+| Trust    | `source-label` SourceLabel: the one label that says whether the seller, an independent inspector, a document or staff stands behind a fact · `verification-labels` VerificationLabels                                 |
+| Requests | `collection-and-viewing` CollectionAndViewing · `questions` Questions. Each takes its submit handler as a prop (`submissions.ts`) and the viewer's state from `lotViewer(session)`; neither calls the API on its own. |
+
+Anything a page pins below the site's own pinned bar reads its height from
+`--sticky-chrome`, which `LotSectionNav` measures from `[data-sticky-chrome]` in the root
+layout.
+
 ## How to
 
 ### Add a page

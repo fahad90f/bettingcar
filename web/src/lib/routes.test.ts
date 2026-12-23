@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { legalDocuments } from '@/config/market';
 import {
+  devLotMediaPath,
   legalKindFromSlug,
   legalPath,
   legalSlug,
@@ -90,5 +91,21 @@ describe('legal document paths', () => {
 describe('lotPath', () => {
   it('points at the lot page', () => {
     expect(lotPath('024-2022-honda-civic-rs')).toBe('/lots/024-2022-honda-civic-rs');
+  });
+});
+
+describe('devLotMediaPath', () => {
+  it('addresses a demo plate under the local lot preview', () => {
+    expect(devLotMediaPath('lot-024/01-cover.jpg')).toBe('/dev/lot/media/lot-024/01-cover.jpg');
+  });
+
+  it('asks for a narrower rendition', () => {
+    expect(devLotMediaPath('lot-024/01-cover.jpg', 480)).toBe(
+      '/dev/lot/media/lot-024/01-cover.jpg?w=480',
+    );
+  });
+
+  it('encodes each part of the path and keeps the separators', () => {
+    expect(devLotMediaPath('lot 024/a?b#c.jpg')).toBe('/dev/lot/media/lot%20024/a%3Fb%23c.jpg');
   });
 });

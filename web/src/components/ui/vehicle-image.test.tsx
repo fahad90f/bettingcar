@@ -127,4 +127,58 @@ describe('VehicleImage', () => {
     );
     expect(container.firstElementChild?.getAttribute('style') ?? '').not.toContain('url');
   });
+
+  it('states the intrinsic size of the largest rendition, so the browser reserves the space', () => {
+    render(<VehicleImage image={image} />);
+    const img = screen.getByRole('img');
+    expect(img).toHaveAttribute('width', '1920');
+    expect(img).toHaveAttribute('height', '1280');
+    // The frame decides how large it is drawn.
+    expect(img).toHaveClass('absolute', 'inset-0', 'size-full');
+  });
+
+  it('crops to the frame by default and shows the whole picture when asked', () => {
+    const { rerender, container } = render(<VehicleImage image={image} />);
+    expect(screen.getByRole('img')).toHaveClass('object-cover');
+    expect(container.firstElementChild).toHaveStyle({ backgroundColor: '#5B6064' });
+
+    rerender(<VehicleImage image={image} fit="contain" />);
+    expect(screen.getByRole('img')).toHaveClass('object-contain');
+    // Part of the frame may stay bare around a whole picture, so it keeps the neutral tone.
+    expect(container.firstElementChild?.getAttribute('style') ?? '').not.toContain('background');
+  });
+
+  it('fills a container that has a size of its own', () => {
+    const { container } = render(<VehicleImage image={image} ratio="container" />);
+    expect(container.firstElementChild).toHaveClass('size-full');
+    expect(container.firstElementChild?.className).not.toMatch(/aspect-/);
+  });
+
+  it('keeps the fallback in a container-sized frame', () => {
+    const { container } = render(<VehicleImage image={null} ratio="container" fit="contain" />);
+    expect(container.firstElementChild).toHaveClass('size-full');
+    expect(screen.getByRole('img', { name: 'Photograph not available' })).toBeInTheDocument();
+  });
+
+  describe('the demo label', () => {
+    const demo = { ...image, is_illustrative: true };
+    const label = () => screen.getByText('Illustrative').parentElement;
+
+    it('sits over the lower left corner unless told otherwise', () => {
+      render(<VehicleImage image={demo} />);
+      expect(label()).toHaveClass('bottom-2', 'left-2');
+    });
+
+    it('moves to the top for a picture whose lower edge carries a caption', () => {
+      render(<VehicleImage image={demo} illustrativeLabel="top" />);
+      expect(label()).toHaveClass('top-2', 'left-2');
+      expect(label()).not.toHaveClass('bottom-2');
+    });
+
+    it('is left off the picture only when the caller prints it beside the frame', () => {
+      render(<VehicleImage image={demo} illustrativeLabel="beside" />);
+      expect(screen.queryByText('Illustrative')).toBeNull();
+      expect(screen.getByRole('img')).toHaveAttribute('alt', image.alt);
+    });
+  });
 });
