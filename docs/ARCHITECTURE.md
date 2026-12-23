@@ -321,3 +321,92 @@ only by `alder seed` with `APP_ENV=local`. Times are relative to the moment of s
 The fixed acceptance lot: **Lot 024, 2022 Honda Civic RS, Lahore, 38,400 km**, live, current
 bid PKR 8,450,000, increment PKR 25,000, buyer fee 1%. The inventory list is in
 `seed/demo/inventory.json`.
+
+## 10. Decisions after the foundation (binding; overrides earlier sections where they differ)
+
+**Names that changed.** `pg.Now` is `pg.ClockNow`. `authn.RequireVerified` is
+`authn.RequireVerifiedEmail` / `authn.RequireVerifiedContact`. Every domain `Module`
+satisfies `platform.Module`; the optional seams are `platform.LiveFeeder`,
+`platform.ApprovalExecutors` and `platform.CaseResolvers`. Tests that use the kit live in
+the external package `<domain>_test` (the kit imports `internal/app`, which imports every
+domain); use `export_test.go` for internals. Demo facilities are registered when
+`config.DemoEnabled()` is true: `APP_ENV` local or test with `DEMO_MODE=true`, never
+staging or production.
+
+**The contract decides ownership.** Every operation in `api/openapi.yaml` is implemented
+by the domain named in its tag (`api/README.md`, "Operation index"). Problem codes, status
+codes and field names in the contract are authoritative. A domain may correct the
+description or schema of its own operations in `api/src/*.yaml`; it never edits another
+domain's operations.
+
+**Public projection.** `internal/lotview` is the only code that builds public lot data
+(`AuctionState`, `LotRef`, `LotCard`, `LotDetail`, `PublicBid`, `MediaImage`). Every
+domain that returns one of these shapes calls it. It reads the views `public_auctions`,
+`public_listings`, `public_bids` and published media only. Bidder aliases are
+`"Bidder <alias_no>"`.
+
+**Accounts.** A suspended or closed account cannot sign in (`403 account_suspended` once
+the credentials are accepted) and its sessions are revoked. The softer tools are the
+bidder profile and seller profile statuses: a person whose bidder approval is suspended
+can sign in and complete an open settlement but cannot bid.
+
+**CSRF.** Signed-in requests: `X-CSRF-Token` derived from the session's `csrf_secret`.
+Requests without a session: a double-submit pair. `GET /v1/session` sets the cookie
+`alder_csrf` (random, HttpOnly, SameSite=Lax, Secure with `COOKIE_SECURE`) for a visitor
+and returns `csrf_token` = base64url(HMAC-SHA256(key derived from `URL_SIGNING_KEY`,
+`"anon-csrf:" + cookie`)). `authn.VerifyCSRF` requires the matching header on every unsafe
+request without a session, except `/v1/webhooks/`. `http.CrossOriginProtection` stays in
+front of both.
+
+**Session.** `Session.permissions` lists `authz.Permissions(roles)` so the staff interface
+can hide what the server would refuse. The server still checks every action.
+
+**Fresh verification.** A passkey assertion is sufficient on its own. A password is
+sufficient only for an account without a confirmed TOTP factor; with one, the code is
+required as well. Staff always have a second factor.
+
+**Money never moves on a case decision.** A dispute or default outcome that owes a refund
+cancels the settlement and records the refund as due. Only `refunds.issue` with fresh
+verification issues it (`refundAdminSettlement`), through the payment provider interface.
+A payout "release" records a transfer finance has made; it needs the seller's active
+destination, which itself needs a two-person approval. The runner-up is never charged.
+
+**Deposits.** Disabled. `market.Load` refuses `deposit.enabled = true` until a hold
+implementation exists; the bid blocker `deposit_required` stays reserved.
+
+**Listing lifecycle columns.** `listings.status`, `frozen_at` and `closed_reason` are also
+written by `bidding`: publication freezes the listing and sets `in_auction`; closing sets
+`completed`; cancellation sets `cancelled`. Everything else on `listings` is `vehicles`'.
+
+**Contact details in public text.** `vehicles` refuses submission while a public free-text
+field (`seller_description`, `known_faults_summary`, `ownership_notes`,
+`service_history_summary`, `viewing_notes`, question and answer text in `auctions`)
+contains a phone number, email address or URL, and reviewers see the same check as a
+blocker.
+
+**Media renditions.** `media_assets.derivatives` is
+`[{"w":1600,"h":1200,"key":"listings/<listing>/<asset>/1600.jpg","bytes":123456,"format":"jpeg"}]`,
+widest first; keys are in the public bucket and are served through `Blob.PublicURL(key)`.
+Originals stay in the private bucket. An image is published only when it is scanned,
+re-encoded without metadata and its redaction is reviewed (`not_required` or `redacted`).
+Automatic number-plate detection is not implemented: redaction boxes are drawn by the
+uploader or a reviewer and burned into every public rendition.
+
+**Live channels.** PostgreSQL `NOTIFY auction_events` carries
+`{"auction_id":"…","version":n}`; `bidding` bridges it to the hub topic
+`auction:<auction_id>`. `NOTIFY user_events` carries
+`{"user_id":"…","event":"bid_standing"|"notification","data":{…}}` with `data` shaped as the
+contract's `UserStreamBidStanding` / `UserStreamNotification`; `bidding` and
+`notifications` publish it inside their transactions and `notifications` bridges it to the
+hub topic `user:<user_id>`. Both bridges resynchronise by polling after a reconnect.
+
+**Job kinds shared between domains.** `notification.dispatch` (payload `notify.Notice`,
+handled by `notifications`); `media.publish_listing` (payload `{"listing_id":"…"}`,
+enqueued by `vehicles` on approval, handled by `media`); `auction.published` (payload
+`{"auction_id":"…"}`, enqueued by `bidding`, handled by `auctions` for saved-search
+alerts).
+
+**New migrations.** One file per domain when a schema change is unavoidable, numbered
+identity 00010, media 00011, vehicles 00012, auctions 00013, bidding 00014, settlement
+00015, notifications 00016, admin 00017; each with a tested `Down` and ending with
+`SELECT alder_apply_app_grants();`. Existing migration files are not edited.

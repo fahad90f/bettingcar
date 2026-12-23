@@ -49,7 +49,27 @@ func main() {
 		fmt.Println("api contract is up to date")
 		return
 	}
-	if err := os.WriteFile(*outPath, out, 0o644); err != nil {
+	// Write to a sibling file and rename it into place, so that a test run that reads
+	// the contract while it is being regenerated never sees half a document.
+	tmp, err := os.CreateTemp(filepath.Dir(*outPath), ".openapi-*.yaml")
+	if err != nil {
+		fatal(err)
+	}
+	if _, err := tmp.Write(out); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		fatal(err)
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		fatal(err)
+	}
+	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+		os.Remove(tmp.Name())
+		fatal(err)
+	}
+	if err := os.Rename(tmp.Name(), *outPath); err != nil {
+		os.Remove(tmp.Name())
 		fatal(err)
 	}
 	fmt.Printf("wrote %s (%d bytes)\n", *outPath, len(out))
