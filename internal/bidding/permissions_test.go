@@ -3,6 +3,7 @@ package bidding_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -525,7 +526,10 @@ func TestNothingLeaksTheReserveOrABidder(t *testing.T) {
 		}
 	}
 	for _, payload := range jobsOf(t, h, "notification.dispatch") {
-		document, _ := jsonOf(payload)
+		document, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
 		checkRecipient("notice", document)
 	}
 	standing := userEvents()
