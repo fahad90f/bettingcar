@@ -1,0 +1,1973 @@
+# The public catalogue: home, search, lot pages, live auction state and its event stream,
+# the sitemap and the photo credits.
+#
+# Nothing here needs a session. `GET /v1/home` and `GET /v1/auctions` are session-aware:
+# with a session cookie every card says whether the caller is watching the lot.
+#
+# A path is defined in exactly one fragment, so two public reads sit beside the write
+# that shares their path: `GET /v1/auctions/{auction_id}/bids` is in bidding.yaml and
+# `GET /v1/auctions/{auction_id}/questions` is in buyer-tools.yaml.
+#
+# Shared schemas defined here: the vehicle, media, condition and auction enumerations,
+# VehicleSpecs, VehicleHistory, MediaImage, ConditionFinding, Inspection, Disclosure,
+# ServiceRecord, VerificationLabel, AuctionState, PublicBid, DisplayPrice, LotRef, LotCard,
+# LotCardList, LotDetail, CatalogueFilters, CatalogueFiltersInput.
+tags:
+  - name: auctions
+    description: |
+      The public catalogue and its read models, the watchlist, saved searches, questions,
+      viewing requests and reports, plus market metadata, legal terms and fee schedules.
+
+      A question a buyer asks, and the seller's answer to it, are public only once staff
+      have published them (`/v1/admin/questions`). The rules for every `/v1/admin`
+      operation are in the description of the `admin` tag.
+paths:
+  /v1/home:
+    get:
+      operationId: getHome
+      tags: [auctions]
+      summary: Get the home page selection
+      description: |
+        The featured lot and three short lists. The featured lot is the best-ranked
+        featured auction that is live; when none is live, the next one to start; otherwise
+        it is null and `featured_reason` is `none`.
+
+        With a session cookie every card reports `watching`; without one it is null.
+      security: []
+      responses:
+        '200':
+          description: The home page selection.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Home' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auctions:
+    get:
+      operationId: listAuctions
+      tags: [auctions]
+      summary: Search the catalogue
+      description: |
+        One of three views: `live` (bidding is open, or the deadline has passed and the
+        result is being confirmed), `upcoming` (published, not yet started) and `results`
+        (closed and cancelled lots).
+
+        Filters combine with AND; the values of a multi-value filter combine with OR and
+        are sent comma separated (`make=Honda,Toyota`). Text values match case-insensitively
+        and cannot contain a comma. A price filter applies to the price shown on the card
+        (`display_price.amount`), so a lot with no price to show never matches one.
+
+        The response echoes the filters as the server normalised them and lists the sorts
+        the view supports, default first. A `sort` the view does not support falls back to
+        that default rather than failing. With a session cookie every card reports
+        `watching`; without one it is null.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CatalogueView'
+        - name: q
+          in: query
+          description: Free-text search across make, model and trim. Partial words match. Blank is ignored.
+          schema: { type: string, maxLength: 80 }
+          example: civic rs
+        - name: make
+          in: query
+          description: One or more makes.
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 20
+            items: { type: string, minLength: 1, maxLength: 40 }
+          example: [Honda, Toyota]
+        - name: model
+          in: query
+          description: One or more models. A model matches under any selected make.
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 20
+            items: { type: string, minLength: 1, maxLength: 60 }
+          example: [Civic]
+        - name: year_min
+          in: query
+          description: Earliest model year, inclusive.
+          schema: { type: integer, minimum: 1900, maximum: 2100 }
+        - name: year_max
+          in: query
+          description: Latest model year, inclusive. Must not be below `year_min`.
+          schema: { type: integer, minimum: 1900, maximum: 2100 }
+        - name: price_min
+          in: query
+          description: Lowest displayed price, inclusive.
+          schema: { $ref: '#/components/schemas/MoneyInput' }
+        - name: price_max
+          in: query
+          description: Highest displayed price, inclusive. Must not be below `price_min`.
+          schema: { $ref: '#/components/schemas/MoneyInput' }
+        - name: city
+          in: query
+          description: One or more pickup cities.
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 20
+            items: { type: string, minLength: 1, maxLength: 60 }
+          example: [Lahore]
+        - name: mileage_max
+          in: query
+          description: Highest odometer reading in kilometres, inclusive.
+          schema: { type: integer, minimum: 0, maximum: 2000000 }
+        - name: transmission
+          in: query
+          description: Manual, or any two-pedal transmission.
+          schema: { $ref: '#/components/schemas/TransmissionFilter' }
+        - name: fuel_type
+          in: query
+          description: One or more fuel types.
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 8
+            items: { $ref: '#/components/schemas/FuelType' }
+        - name: body_type
+          in: query
+          description: One or more body types.
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 10
+            items: { $ref: '#/components/schemas/BodyType' }
+        - name: reserve
+          in: query
+          description: Keep only lots whose reserve status is this one.
+          schema: { $ref: '#/components/schemas/ReserveStatus' }
+        - name: outcome
+          in: query
+          description: Results view only. Ignored, and echoed as null, in the other views.
+          schema: { $ref: '#/components/schemas/CatalogueOutcome' }
+        - name: sort
+          in: query
+          description: Defaults to the first of `available_sorts` for the view.
+          schema: { $ref: '#/components/schemas/CatalogueSort' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of matching lots.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogueResults' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auctions/facets:
+    get:
+      operationId: getAuctionFacets
+      tags: [auctions]
+      summary: Get the filter options of a catalogue view, with counts
+      description: |
+        The values each filter can take in one view and how many lots carry each of them,
+        counted over the whole view regardless of any filter in use. Values with no lots are
+        left out. Makes, models and cities are in alphabetical order; the other lists start
+        with the most common value.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CatalogueView'
+      responses:
+        '200':
+          description: Filter options for the view.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogueFacets' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/lots/{lot_number}:
+    parameters:
+      - $ref: '#/components/parameters/LotNumber'
+    get:
+      operationId: getLot
+      tags: [auctions]
+      summary: Get everything the vehicle page shows for a lot
+      description: |
+        One response with the vehicle, its history, the seller's statements, the gallery,
+        the Condition index, the verification labels, the auction state, and the fee
+        schedule and buyer terms the auction was published with.
+
+        The lot is addressed by its number alone. The web route also carries a slug
+        (`/lots/024-2022-honda-civic-rs`); a client that arrives with another slug redirects
+        to `canonical_path`. Unpublished lots answer `404`. Cancelled lots stay readable.
+
+        The reserve price, the identities of the seller and the bidders, the full chassis
+        and registration numbers and the pickup address are never part of this response.
+      security: []
+      responses:
+        '200':
+          description: The lot.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LotDetail' }
+              example:
+                auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+                lot_number: 24
+                slug: 024-2022-honda-civic-rs
+                title: 2022 Honda Civic RS
+                is_demo: true
+                vehicle:
+                  make: Honda
+                  model: Civic
+                  trim: RS
+                  year: 2022
+                  body_type: sedan
+                  fuel_type: petrol
+                  transmission: cvt
+                  drivetrain: fwd
+                  engine_cc: 1498
+                  exterior_color: Meteoroid Grey
+                  interior_color: Black with red stitching
+                  seats: 5
+                  assembly: local
+                  mileage_km: 38400
+                  registration_region: Punjab
+                  registration_year: 2022
+                  registration_status: registered
+                  chassis_number_masked: "******204531"
+                  pickup_city: Lahore
+                history:
+                  authority_to_sell: registered_owner
+                  owners_count: 1
+                  ownership_notes: Bought new by the seller in 2022.
+                  accident_history: declared
+                  lien_status: none_declared
+                  service_history_summary: Serviced by the authorised dealer every 10,000 km. Last service at 36,900 km.
+                seller:
+                  seller_type: individual
+                  statement: Used for the daily commute and garaged at night. Selling because I am moving abroad.
+                  known_faults_summary: Stone chips on the front bumper, kerb rash on one wheel and an incomplete tool kit.
+                media:
+                  cover:
+                    id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+                    alt: 2022 Honda Civic RS in Meteoroid Grey, front three-quarter view
+                    caption: null
+                    category: exterior
+                    slot: front_three_quarter
+                    width: 1920
+                    height: 1280
+                    placeholder_color: "#5B6064"
+                    is_illustrative: true
+                    credit: { author: Example Photographer, license: CC BY-SA 4.0, source_url: "https://commons.wikimedia.org/wiki/File:Example.jpg" }
+                    sources:
+                      - { url: "https://media.alder.example/lots/024/front-three-quarter-640.webp", width: 640, height: 427 }
+                      - { url: "https://media.alder.example/lots/024/front-three-quarter-1920.webp", width: 1920, height: 1280 }
+                  groups:
+                    - category: exterior
+                      label: Exterior
+                      images:
+                        - id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+                          alt: 2022 Honda Civic RS in Meteoroid Grey, front three-quarter view
+                          caption: null
+                          category: exterior
+                          slot: front_three_quarter
+                          width: 1920
+                          height: 1280
+                          placeholder_color: "#5B6064"
+                          is_illustrative: true
+                          credit: { author: Example Photographer, license: CC BY-SA 4.0, source_url: "https://commons.wikimedia.org/wiki/File:Example.jpg" }
+                          sources:
+                            - { url: "https://media.alder.example/lots/024/front-three-quarter-640.webp", width: 640, height: 427 }
+                            - { url: "https://media.alder.example/lots/024/front-three-quarter-1920.webp", width: 1920, height: 1280 }
+                        - id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c02
+                          alt: Left side of the car, full length
+                          caption: null
+                          category: exterior
+                          slot: left_side
+                          width: 1920
+                          height: 1280
+                          placeholder_color: "#5E6367"
+                          is_illustrative: true
+                          credit: null
+                          sources:
+                            - { url: "https://media.alder.example/lots/024/left-side-640.webp", width: 640, height: 427 }
+                            - { url: "https://media.alder.example/lots/024/left-side-1920.webp", width: 1920, height: 1280 }
+                    - category: faults
+                      label: Faults
+                      images:
+                        - id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c03
+                          alt: Close-up of a paint scratch on the left rear door
+                          caption: About 12 cm, through the clear coat, not to metal.
+                          category: faults
+                          slot: null
+                          width: 1600
+                          height: 1200
+                          placeholder_color: "#62676B"
+                          is_illustrative: true
+                          credit: null
+                          sources:
+                            - { url: "https://media.alder.example/lots/024/finding-1-640.webp", width: 640, height: 480 }
+                            - { url: "https://media.alder.example/lots/024/finding-1-1600.webp", width: 1600, height: 1200 }
+                  total: 3
+                condition:
+                  findings:
+                    - seq: 1
+                      area: Left rear door
+                      finding: Paint scratch
+                      severity: minor
+                      description: About 12 cm, through the clear coat, not to metal.
+                      source: independent_inspection
+                      evidence_status: photographed
+                      closeup:
+                        id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c03
+                        alt: Close-up of a paint scratch on the left rear door
+                        caption: About 12 cm, through the clear coat, not to metal.
+                        category: faults
+                        slot: null
+                        width: 1600
+                        height: 1200
+                        placeholder_color: "#62676B"
+                        is_illustrative: true
+                        credit: null
+                        sources:
+                          - { url: "https://media.alder.example/lots/024/finding-1-640.webp", width: 640, height: 480 }
+                          - { url: "https://media.alder.example/lots/024/finding-1-1600.webp", width: 1600, height: 1200 }
+                      context:
+                        id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c02
+                        alt: Left side of the car, full length
+                        caption: null
+                        category: exterior
+                        slot: left_side
+                        width: 1920
+                        height: 1280
+                        placeholder_color: "#5E6367"
+                        is_illustrative: true
+                        credit: null
+                        sources:
+                          - { url: "https://media.alder.example/lots/024/left-side-640.webp", width: 640, height: 427 }
+                          - { url: "https://media.alder.example/lots/024/left-side-1920.webp", width: 1920, height: 1280 }
+                      marker: { x: 0.62, y: 0.55 }
+                    - seq: 2
+                      area: Boot
+                      finding: Tool kit incomplete
+                      severity: info
+                      description: null
+                      source: seller_statement
+                      evidence_status: not_provided
+                      closeup: null
+                      context: null
+                      marker: null
+                  inspection:
+                    source: independent
+                    inspector_org: Lahore Vehicle Inspection Services (demo)
+                    inspected_on: "2026-12-10"
+                    summary: Sound mechanically. Cosmetic marks consistent with the mileage and one refinished panel.
+                    overall_grade: 8.4 / 10
+                    checklist:
+                      - { section: Body, item: "Paint depth, rear bumper", result: advisory, note: Reading consistent with a refinished panel. }
+                      - { section: Engine, item: Oil leaks, result: pass, note: null }
+                  disclosures:
+                    - kind: repaint
+                      occurred_on: null
+                      description: Rear bumper, right corner, refinished after a parking scrape in 2024.
+                      source: seller_statement
+                  service_records:
+                    - serviced_on: "2026-09-14"
+                      odometer_km: 36900
+                      provider: Authorised Honda dealer, Lahore
+                      summary: Scheduled service with engine oil, oil filter and cabin filter.
+                      source: document_seen
+                verification_labels:
+                  - code: seller_identity_checked
+                    label: Seller identity checked
+                    covers: A member of staff compared the seller's identity document with the name on the seller account.
+                    does_not_cover: It does not confirm that the seller owns the vehicle.
+                    verified_at: "2026-12-12T07:15:00Z"
+                  - code: independent_inspection
+                    label: Independent inspection
+                    covers: A third-party inspector examined the vehicle on the date shown and their findings appear in the Condition index.
+                    does_not_cover: Only the items listed in the report were examined. It is not a warranty.
+                    verified_at: "2026-12-11T10:40:00Z"
+                viewing:
+                  available: true
+                  notes: Weekday evenings in Lahore, by appointment.
+                state:
+                  auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+                  lot_number: 24
+                  version: 17
+                  status: live
+                  phase: live
+                  currency: PKR
+                  opening_bid: { amount: "7900000.00", currency: PKR }
+                  current_bid: { amount: "8450000.00", currency: PKR }
+                  bid_count: 14
+                  min_next_bid: { amount: "8475000.00", currency: PKR }
+                  increment: { amount: "25000.00", currency: PKR }
+                  bid_unit: { amount: "1.00", currency: PKR }
+                  reserve_status: reserve_met
+                  starts_at: "2026-12-17T13:00:00Z"
+                  ends_at: "2026-12-24T13:00:00Z"
+                  scheduled_ends_at: "2026-12-24T13:00:00Z"
+                  extended: false
+                  extension_count: 0
+                  extension_window_seconds: 120
+                  extension_seconds: 120
+                  leader_alias: Bidder 3
+                  last_bid:
+                    seq: 14
+                    alias: Bidder 3
+                    amount: { amount: "8450000.00", currency: PKR }
+                    accepted_at: "2026-12-23T09:42:17Z"
+                    extended: false
+                  result: null
+                  final_amount: null
+                  closed_at: null
+                  server_time: "2026-12-23T11:00:00Z"
+                terms:
+                  fee_schedule:
+                    code: PK-SAMPLE
+                    version: 1
+                    label: Sample fee schedule (demo)
+                    is_sample: true
+                    currency: PKR
+                    buyer_fee_rate_bps: 100
+                    buyer_fee_description: 1% of the winning bid
+                    taxes: []
+                    rounding: { mode: half_up, unit: { amount: "1.00", currency: PKR } }
+                    payment_window_hours: 72
+                    excluded_costs:
+                      - Transfer fee, token tax and any registration charges payable to the provincial excise authority
+                      - Transport or delivery from the pickup city
+                      - Insurance
+                      - Any tax the buyer or seller owes directly to a tax authority
+                    deposit: { enabled: false, amount: null, rules_markdown: null }
+                buyer_terms: { kind: buyer_terms, version: 0.1-draft, title: Buyer Terms, needs_legal_review: true }
+                questions_count: 2
+                canonical_path: /lots/024-2022-honda-civic-rs
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auctions/{auction_id}/state:
+    parameters:
+      - $ref: '#/components/parameters/AuctionId'
+    get:
+      operationId: getAuctionState
+      tags: [bidding]
+      summary: Get the current public state of an auction
+      description: |
+        The authoritative snapshot of the price, the bid count, the deadline and the
+        outcome, read from the database at `server_time`. It is what a client polls when the
+        event stream is unavailable, and it is never cached.
+      security: []
+      responses:
+        '200':
+          description: The current state.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuctionState' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auctions/{auction_id}/events:
+    parameters:
+      - $ref: '#/components/parameters/AuctionId'
+    get:
+      operationId: streamAuctionEvents
+      tags: [bidding]
+      summary: Follow an auction through server-sent events
+      description: |
+        A `text/event-stream` of the auction's committed public changes. Every event is
+        framed as an optional `id:` line, an `event:` line with its name and one `data:` line
+        of JSON:
+
+        | Event | `data` | `id` |
+        |---|---|---|
+        | `snapshot` | `AuctionStreamSnapshot` | the state's version |
+        | `update` | `AuctionStreamUpdate` | the state's version |
+        | `resync` | `AuctionStreamResync` | the state's version |
+        | `heartbeat` | `StreamHeartbeat` | none |
+
+        - A new connection starts with one `snapshot` of the current state, followed by an
+          `update` for every later version, in order.
+        - A reconnection carries `Last-Event-ID` (`EventSource` sends it by itself) and
+          receives the versions it missed as `update` events instead of a snapshot. When
+          they cannot be replayed, or events were dropped for a slow connection, the
+          server sends one `resync` with the current state in their place.
+        - Handle `snapshot`, `update` and `resync` alike. Ignore the event if its
+          `state.version` is not greater than the version already held. Otherwise replace
+          the state and bring the bid list in step with `state.bid_count`: when the list is
+          one bid behind, `state.last_bid` is the missing bid; when it is further behind,
+          reload it from `GET /v1/auctions/{auction_id}/bids`.
+        - A `heartbeat` arrives every 15 seconds. When heartbeats stop arriving the
+          connection is stale: say so and poll `GET /v1/auctions/{auction_id}/state`.
+        - Take the clock offset from `snapshot`, `resync` and `heartbeat` only. A replayed
+          `update` carries the state, and the `server_time`, of the moment it was committed.
+        - `closed` and `cancelled` updates are final and the server ends the stream after
+          sending one. Close the connection instead of letting it reconnect.
+
+        No event names a bidder or reveals a reserve value: the payloads are the same
+        public schemas the REST endpoints return.
+      security: []
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          description: |
+            Version of the last event received. A value the server cannot replay from is
+            answered with `resync`, never with an error.
+          schema: { type: string }
+          example: "17"
+      responses:
+        '200':
+          description: The event stream. It stays open until the auction ends or the client disconnects.
+          content:
+            text/event-stream:
+              x-sse-events:
+                snapshot: { $ref: '#/components/schemas/AuctionStreamSnapshot' }
+                update: { $ref: '#/components/schemas/AuctionStreamUpdate' }
+                resync: { $ref: '#/components/schemas/AuctionStreamResync' }
+                heartbeat: { $ref: '#/components/schemas/StreamHeartbeat' }
+              example: |
+                event: heartbeat
+                data: {"server_time":"2026-12-23T11:00:15.000Z"}
+        '204':
+          description: |
+            The auction has already closed or been cancelled, so there is nothing to stream.
+            Read `GET /v1/auctions/{auction_id}/state` instead. `EventSource` does not
+            reconnect after this status.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/sitemap/lots:
+    get:
+      operationId: listSitemapLots
+      tags: [auctions]
+      summary: List the public lot pages for the sitemap
+      description: |
+        Every published lot that is upcoming, live or closed, in lot-number order. Cancelled
+        lots stay reachable but are not listed.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - name: page_size
+          in: query
+          description: Sitemap pages are larger than catalogue pages.
+          schema: { type: integer, minimum: 1, maximum: 5000, default: 1000 }
+      responses:
+        '200':
+          description: One page of lot pages.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SitemapLotList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/photo-credits:
+    get:
+      operationId: listPhotoCredits
+      tags: [auctions]
+      summary: List who made the published images of each lot, and under which licence
+      description: |
+        The credits of the images on public lot pages: one entry for each lot and each
+        credit its published images carry, newest lot first. An image without a credit,
+        which is what a seller's own photograph is, is not listed, so a lot whose images
+        are all the seller's does not appear.
+
+        `is_illustrative` marks drawings that stand in for photographs. Every image of the
+        demonstration data is one: it is not evidence of the condition of any real vehicle.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of credits.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PhotoCreditList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  parameters:
+    CatalogueView:
+      name: view
+      in: query
+      schema:
+        default: live
+        allOf:
+          - $ref: '#/components/schemas/CatalogueView'
+  schemas:
+    # Vehicle
+    BodyType:
+      type: string
+      enum: [sedan, hatchback, suv, crossover, pickup, coupe, convertible, wagon, van, other]
+    FuelType:
+      type: string
+      enum: [petrol, diesel, hybrid, plug_in_hybrid, electric, cng, lpg, other]
+    Transmission:
+      type: string
+      enum: [manual, automatic, cvt, automated_manual, dual_clutch]
+    Drivetrain:
+      type: string
+      enum: [fwd, rwd, awd, '4wd']
+    VehicleAssembly:
+      type: string
+      description: Whether the vehicle was assembled in the market or imported built-up.
+      enum: [local, imported]
+    RegistrationStatus:
+      type: string
+      enum: [registered, unregistered, applied_for]
+    AuthorityToSell:
+      type: string
+      description: The capacity in which the seller offers the vehicle, as the seller stated it.
+      enum: [registered_owner, authorised_agent, dealer_stock]
+    DeclarationStatus:
+      type: string
+      description: |
+        What the seller declared. `none_declared` is the seller's statement, not a finding
+        that nothing happened; `unknown` means the seller could not say.
+      enum: [none_declared, declared, unknown]
+    SellerType:
+      type: string
+      enum: [individual, dealer]
+    VehicleSpecs:
+      type: object
+      description: |
+        The published specification. A fact the seller could not establish is null and is
+        shown as "Unknown", never left blank or guessed.
+      required:
+        - make
+        - model
+        - trim
+        - year
+        - body_type
+        - fuel_type
+        - transmission
+        - drivetrain
+        - engine_cc
+        - exterior_color
+        - interior_color
+        - seats
+        - assembly
+        - mileage_km
+        - registration_region
+        - registration_year
+        - registration_status
+        - chassis_number_masked
+        - pickup_city
+      additionalProperties: false
+      properties:
+        make: { type: string }
+        model: { type: string }
+        trim: { type: string, nullable: true }
+        year: { type: integer, minimum: 1900, maximum: 2100, description: Model year. }
+        body_type: { $ref: '#/components/schemas/BodyType' }
+        fuel_type: { $ref: '#/components/schemas/FuelType' }
+        transmission: { $ref: '#/components/schemas/Transmission' }
+        drivetrain:
+          oneOf:
+            - $ref: '#/components/schemas/Drivetrain'
+            - $ref: '#/components/schemas/NullValue'
+        engine_cc: { type: integer, nullable: true, minimum: 0, maximum: 20000 }
+        exterior_color: { type: string }
+        interior_color: { type: string, nullable: true }
+        seats: { type: integer, nullable: true, minimum: 1, maximum: 20 }
+        assembly:
+          oneOf:
+            - $ref: '#/components/schemas/VehicleAssembly'
+            - $ref: '#/components/schemas/NullValue'
+        mileage_km: { type: integer, minimum: 0, description: Odometer reading in kilometres. }
+        registration_region:
+          type: string
+          nullable: true
+          description: Where the vehicle is registered. The registration number itself is never published.
+        registration_year: { type: integer, nullable: true, minimum: 1900, maximum: 2100 }
+        registration_status: { $ref: '#/components/schemas/RegistrationStatus' }
+        chassis_number_masked:
+          type: string
+          nullable: true
+          pattern: '^\*{6}[A-Z0-9-]{1,6}$'
+          description: A fixed mask followed by at most the last six characters of the chassis number.
+        pickup_city:
+          type: string
+          description: City the vehicle is collected from. The address is shared only inside a settlement.
+      example:
+        make: Honda
+        model: Civic
+        trim: RS
+        year: 2022
+        body_type: sedan
+        fuel_type: petrol
+        transmission: cvt
+        drivetrain: fwd
+        engine_cc: 1498
+        exterior_color: Meteoroid Grey
+        interior_color: Black with red stitching
+        seats: 5
+        assembly: local
+        mileage_km: 38400
+        registration_region: Punjab
+        registration_year: 2022
+        registration_status: registered
+        chassis_number_masked: "******204531"
+        pickup_city: Lahore
+    VehicleHistory:
+      type: object
+      description: |
+        Ownership and history as the seller stated them. Anything checked independently
+        appears as a verification label or in the Condition index, not here.
+      required:
+        - authority_to_sell
+        - owners_count
+        - ownership_notes
+        - accident_history
+        - lien_status
+        - service_history_summary
+      additionalProperties: false
+      properties:
+        authority_to_sell: { $ref: '#/components/schemas/AuthorityToSell' }
+        owners_count:
+          type: integer
+          nullable: true
+          minimum: 1
+          description: Number of owners including the current one. Null means "Unknown".
+        ownership_notes: { type: string, nullable: true }
+        accident_history: { $ref: '#/components/schemas/DeclarationStatus' }
+        lien_status: { $ref: '#/components/schemas/DeclarationStatus' }
+        service_history_summary: { type: string, nullable: true }
+      example:
+        authority_to_sell: registered_owner
+        owners_count: 1
+        ownership_notes: Bought new by the seller in 2022.
+        accident_history: declared
+        lien_status: none_declared
+        service_history_summary: Serviced by the authorised dealer every 10,000 km. Last service at 36,900 km.
+
+    # Media
+    MediaCategory:
+      type: string
+      enum: [exterior, interior, mechanical, documents, faults]
+    MediaCredit:
+      type: object
+      required: [author, license, source_url]
+      additionalProperties: false
+      properties:
+        author: { type: string }
+        license: { type: string }
+        source_url: { type: string, format: uri, nullable: true }
+    MediaSource:
+      type: object
+      required: [url, width, height]
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          minLength: 1
+          description: Absolute URL, or a path on the web origin, of one rendition.
+        width: { type: integer, minimum: 1 }
+        height: { type: integer, minimum: 1 }
+    MediaImage:
+      type: object
+      description: |
+        A published image. Only reviewed renditions are exposed: never the original file,
+        its metadata or an unredacted number plate.
+      required:
+        - id
+        - alt
+        - caption
+        - category
+        - slot
+        - width
+        - height
+        - placeholder_color
+        - is_illustrative
+        - credit
+        - sources
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        alt: { type: string, minLength: 1, description: Text alternative. Always present. }
+        caption: { type: string, nullable: true }
+        category: { $ref: '#/components/schemas/MediaCategory' }
+        slot:
+          type: string
+          nullable: true
+          pattern: '^[a-z][a-z0-9_]*$'
+          description: The guided photo slot the image fills (a `PhotoSlot.code`). Null for an extra image.
+        width: { type: integer, minimum: 1, description: Width in pixels of the largest rendition. }
+        height: { type: integer, minimum: 1, description: Height in pixels of the largest rendition. }
+        placeholder_color:
+          type: string
+          nullable: true
+          pattern: '^#[0-9A-Fa-f]{6}$'
+          description: Dominant colour to paint while the image loads.
+        is_illustrative:
+          type: boolean
+          description: True for demo imagery. It shows a similar vehicle and is not evidence of this one.
+        credit:
+          description: Attribution the image's licence requires. Null for the seller's own photographs.
+          oneOf:
+            - $ref: '#/components/schemas/MediaCredit'
+            - $ref: '#/components/schemas/NullValue'
+        sources:
+          type: array
+          minItems: 1
+          description: Renditions of the same picture in one format, ascending by width.
+          items: { $ref: '#/components/schemas/MediaSource' }
+      example:
+        id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+        alt: 2022 Honda Civic RS in Meteoroid Grey, front three-quarter view
+        caption: null
+        category: exterior
+        slot: front_three_quarter
+        width: 1920
+        height: 1280
+        placeholder_color: "#5B6064"
+        is_illustrative: true
+        credit: { author: Example Photographer, license: CC BY-SA 4.0, source_url: "https://commons.wikimedia.org/wiki/File:Example.jpg" }
+        sources:
+          - { url: "https://media.alder.example/lots/024/front-three-quarter-640.webp", width: 640, height: 427 }
+          - { url: "https://media.alder.example/lots/024/front-three-quarter-1920.webp", width: 1920, height: 1280 }
+
+    # Condition
+    FindingSeverity:
+      type: string
+      enum: [info, minor, moderate, major]
+    FindingSource:
+      type: string
+      description: Who made the observation.
+      enum: [seller_statement, independent_inspection]
+    EvidenceStatus:
+      type: string
+      description: '`not_provided` is shown as "No photograph provided".'
+      enum: [photographed, not_provided]
+    FindingMarker:
+      type: object
+      description: |
+        A point on an image, as fractions of its width and height from the top left corner:
+        where a finding sits on its context photograph.
+      required: [x, y]
+      additionalProperties: false
+      properties:
+        x: { type: number, minimum: 0, maximum: 1 }
+        y: { type: number, minimum: 0, maximum: 1 }
+    ConditionFinding:
+      type: object
+      description: One numbered entry of the Condition index.
+      required:
+        - seq
+        - area
+        - finding
+        - severity
+        - description
+        - source
+        - evidence_status
+        - closeup
+        - context
+        - marker
+      additionalProperties: false
+      properties:
+        seq:
+          type: integer
+          minimum: 1
+          description: Position in the index, unique within the lot.
+        area: { type: string }
+        finding: { type: string }
+        severity: { $ref: '#/components/schemas/FindingSeverity' }
+        description: { type: string, nullable: true }
+        source: { $ref: '#/components/schemas/FindingSource' }
+        evidence_status: { $ref: '#/components/schemas/EvidenceStatus' }
+        closeup:
+          description: The close-up of the finding. Null exactly when `evidence_status` is `not_provided`.
+          oneOf:
+            - $ref: '#/components/schemas/MediaImage'
+            - $ref: '#/components/schemas/NullValue'
+        context:
+          description: A wider view that shows where the finding is.
+          oneOf:
+            - $ref: '#/components/schemas/MediaImage'
+            - $ref: '#/components/schemas/NullValue'
+        marker:
+          description: Where the finding sits on `context`. Null when no place was marked.
+          oneOf:
+            - $ref: '#/components/schemas/FindingMarker'
+            - $ref: '#/components/schemas/NullValue'
+      example:
+        seq: 2
+        area: Boot
+        finding: Tool kit incomplete
+        severity: info
+        description: null
+        source: seller_statement
+        evidence_status: not_provided
+        closeup: null
+        context: null
+        marker: null
+    InspectionSource:
+      type: string
+      description: |
+        `independent` was commissioned from a third party; `seller_provided` is a report the
+        seller supplied.
+      enum: [independent, seller_provided]
+    ChecklistResult:
+      type: string
+      enum: [pass, advisory, fail, not_inspected]
+    ChecklistItem:
+      type: object
+      description: One line of an inspection checklist.
+      required: [section, item, result, note]
+      additionalProperties: false
+      properties:
+        section: { type: string, minLength: 1, maxLength: 80 }
+        item: { type: string, minLength: 1, maxLength: 160 }
+        result: { $ref: '#/components/schemas/ChecklistResult' }
+        note: { type: string, nullable: true, maxLength: 500 }
+    Inspection:
+      type: object
+      description: |
+        An inspection report as published. Only the listed items were examined, and the
+        report is not a warranty.
+      required: [source, inspector_org, inspected_on, summary, overall_grade, checklist]
+      additionalProperties: false
+      properties:
+        source: { $ref: '#/components/schemas/InspectionSource' }
+        inspector_org: { type: string, nullable: true }
+        inspected_on: { type: string, format: date }
+        summary: { type: string, nullable: true }
+        overall_grade:
+          type: string
+          nullable: true
+          description: The inspector's own grade, on the inspector's own scale.
+        checklist:
+          type: array
+          items: { $ref: '#/components/schemas/ChecklistItem' }
+      example:
+        source: independent
+        inspector_org: Lahore Vehicle Inspection Services (demo)
+        inspected_on: "2026-12-10"
+        summary: Sound mechanically. Cosmetic marks consistent with the mileage and one refinished panel.
+        overall_grade: 8.4 / 10
+        checklist:
+          - { section: Body, item: "Paint depth, rear bumper", result: advisory, note: Reading consistent with a refinished panel. }
+          - { section: Engine, item: Oil leaks, result: pass, note: null }
+    DisclosureKind:
+      type: string
+      enum: [accident, repair, repaint, flood, modification, lien, import_history, other]
+    DisclosureSource:
+      type: string
+      enum: [seller_statement, independent_inspection, document_seen]
+    Disclosure:
+      type: object
+      description: Something in the vehicle's past that a buyer should know about.
+      required: [kind, occurred_on, description, source]
+      additionalProperties: false
+      properties:
+        kind: { $ref: '#/components/schemas/DisclosureKind' }
+        occurred_on: { type: string, format: date, nullable: true }
+        description: { type: string }
+        source: { $ref: '#/components/schemas/DisclosureSource' }
+      example:
+        kind: repaint
+        occurred_on: null
+        description: Rear bumper, right corner, refinished after a parking scrape in 2024.
+        source: seller_statement
+    ServiceRecordSource:
+      type: string
+      description: '`document_seen` means staff viewed an invoice or service-book entry for the record.'
+      enum: [seller_statement, document_seen]
+    ServiceRecord:
+      type: object
+      required: [serviced_on, odometer_km, provider, summary, source]
+      additionalProperties: false
+      properties:
+        serviced_on: { type: string, format: date, nullable: true }
+        odometer_km: { type: integer, nullable: true, minimum: 0 }
+        provider: { type: string, nullable: true }
+        summary: { type: string }
+        source: { $ref: '#/components/schemas/ServiceRecordSource' }
+      example:
+        serviced_on: "2026-09-14"
+        odometer_km: 36900
+        provider: Authorised Honda dealer, Lahore
+        summary: Scheduled service with engine oil, oil filter and cabin filter.
+        source: document_seen
+    VerificationLabel:
+      type: object
+      description: |
+        A check staff completed for this lot, with its published definition. A label means
+        only what `covers` says.
+      required: [code, label, covers, does_not_cover, verified_at]
+      additionalProperties: false
+      properties:
+        code: { $ref: '#/components/schemas/VerificationCode' }
+        label: { type: string }
+        covers: { type: string }
+        does_not_cover: { type: string }
+        verified_at: { type: string, format: date-time }
+      example:
+        code: independent_inspection
+        label: Independent inspection
+        covers: A third-party inspector examined the vehicle on the date shown and their findings appear in the Condition index.
+        does_not_cover: Only the items listed in the report were examined. It is not a warranty.
+        verified_at: "2026-12-11T10:40:00Z"
+
+    # Auction state
+    AuctionStatus:
+      type: string
+      description: |
+        The stored status of an auction. A `draft` is not public and is seen by staff only.
+        `scheduled` and `live` are published and open for bidding between their start and
+        their deadline. `closed` and `cancelled` are final.
+      enum: [draft, scheduled, live, closed, cancelled]
+    PublicAuctionStatus:
+      type: string
+      description: |
+        `AuctionStatus` as the public sees it: a published auction is never a `draft`.
+        Present `phase` rather than this: the stored status trails the phase by the moment
+        a worker needs to commit a start or a close.
+      enum: [scheduled, live, closed, cancelled]
+    AuctionPhase:
+      type: string
+      description: |
+        What the public sees: `upcoming` before `starts_at`; `live` while bids are accepted;
+        `confirming` once the deadline has passed and the close is not yet committed;
+        `closed` and `cancelled` are final.
+      enum: [upcoming, live, confirming, closed, cancelled]
+    ReserveStatus:
+      type: string
+      description: Whether the confidential reserve has been reached. The reserve value is never published.
+      enum: [no_reserve, reserve_not_met, reserve_met]
+    AuctionResult:
+      type: string
+      enum: [sold, unsold_no_bids, unsold_reserve_not_met, cancelled]
+    PublicBid:
+      type: object
+      description: An accepted bid as the public sees it. The bidder appears only under a per-auction alias.
+      required: [seq, alias, amount, accepted_at, extended]
+      additionalProperties: false
+      properties:
+        seq:
+          type: integer
+          minimum: 1
+          description: Position in the bid history, starting at 1 and without gaps.
+        alias:
+          type: string
+          pattern: '^Bidder [1-9][0-9]*$'
+          description: Stable for one bidder within one auction, and unrelated to their alias in any other.
+        amount: { $ref: '#/components/schemas/Money' }
+        accepted_at:
+          type: string
+          format: date-time
+          description: The database time at which the bid was accepted.
+        extended: { type: boolean, description: True when this bid moved the deadline. }
+      example:
+        seq: 14
+        alias: Bidder 3
+        amount: { amount: "8450000.00", currency: PKR }
+        accepted_at: "2026-12-23T09:42:17Z"
+        extended: false
+    AuctionState:
+      type: object
+      description: |
+        The public state of an auction at one `version`. Every committed change (publication,
+        start, accepted bid, close, cancellation) increases the version by one.
+
+        `phase` is evaluated at `server_time`. No event marks the moment a deadline passes,
+        so between events a client advances `upcoming` to `live` and `live` to `confirming`
+        from `starts_at` and `ends_at`, using the server clock rather than its own. Only the
+        server reports `closed`, a later `ends_at`, or a result.
+      required:
+        - auction_id
+        - lot_number
+        - version
+        - status
+        - phase
+        - currency
+        - opening_bid
+        - current_bid
+        - bid_count
+        - min_next_bid
+        - increment
+        - bid_unit
+        - reserve_status
+        - starts_at
+        - ends_at
+        - scheduled_ends_at
+        - extended
+        - extension_count
+        - extension_window_seconds
+        - extension_seconds
+        - leader_alias
+        - last_bid
+        - result
+        - final_amount
+        - closed_at
+        - server_time
+      additionalProperties: false
+      properties:
+        auction_id: { type: string, format: uuid }
+        lot_number: { type: integer, minimum: 1 }
+        version: { type: integer, format: int64, minimum: 1 }
+        status: { $ref: '#/components/schemas/PublicAuctionStatus' }
+        phase: { $ref: '#/components/schemas/AuctionPhase' }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        opening_bid:
+          description: The lowest first bid.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        current_bid:
+          description: The highest accepted bid. Null until the first bid.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        bid_count: { type: integer, minimum: 0 }
+        min_next_bid:
+          description: |
+            The lowest bid that would be accepted next: `opening_bid` before the first bid,
+            otherwise `current_bid + increment`. It has no meaning once bidding has ended.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        increment: { $ref: '#/components/schemas/Money' }
+        bid_unit:
+          description: Every bid is a whole multiple of this amount.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        reserve_status: { $ref: '#/components/schemas/ReserveStatus' }
+        starts_at: { type: string, format: date-time }
+        ends_at:
+          type: string
+          format: date-time
+          description: The current deadline. It only ever moves later, and only with an accepted bid.
+        scheduled_ends_at:
+          type: string
+          format: date-time
+          description: The deadline as published, before any extension.
+        extended: { type: boolean, description: True when `ends_at` is later than `scheduled_ends_at`. }
+        extension_count: { type: integer, minimum: 0 }
+        extension_window_seconds:
+          type: integer
+          minimum: 1
+          description: A bid accepted this close to `ends_at` extends the auction.
+        extension_seconds:
+          type: integer
+          minimum: 1
+          description: Such a bid moves `ends_at` to at least this long after the bid.
+        leader_alias:
+          type: string
+          nullable: true
+          pattern: '^Bidder [1-9][0-9]*$'
+          description: Alias of the highest bidder. Null until the first bid.
+        last_bid:
+          description: The highest, and therefore most recent, accepted bid. Null until the first bid.
+          oneOf:
+            - $ref: '#/components/schemas/PublicBid'
+            - $ref: '#/components/schemas/NullValue'
+        result:
+          description: Null until the auction is closed or cancelled.
+          oneOf:
+            - $ref: '#/components/schemas/AuctionResult'
+            - $ref: '#/components/schemas/NullValue'
+        final_amount:
+          description: |
+            Set with `result`. For `sold` it is the sale price. For any other result it is
+            the highest offer the auction received (null when there was none): a final
+            offer, never a sale price, and it must not be presented as one.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        closed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            When the auction ended for good: the moment the close was committed or, for a
+            cancelled auction, the moment it was cancelled. Null before that.
+        server_time:
+          type: string
+          format: date-time
+          description: The server clock when this state was read. Countdowns are corrected with it.
+      example:
+        auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        lot_number: 24
+        version: 17
+        status: live
+        phase: live
+        currency: PKR
+        opening_bid: { amount: "7900000.00", currency: PKR }
+        current_bid: { amount: "8450000.00", currency: PKR }
+        bid_count: 14
+        min_next_bid: { amount: "8475000.00", currency: PKR }
+        increment: { amount: "25000.00", currency: PKR }
+        bid_unit: { amount: "1.00", currency: PKR }
+        reserve_status: reserve_met
+        starts_at: "2026-12-17T13:00:00Z"
+        ends_at: "2026-12-24T13:00:00Z"
+        scheduled_ends_at: "2026-12-24T13:00:00Z"
+        extended: false
+        extension_count: 0
+        extension_window_seconds: 120
+        extension_seconds: 120
+        leader_alias: Bidder 3
+        last_bid:
+          seq: 14
+          alias: Bidder 3
+          amount: { amount: "8450000.00", currency: PKR }
+          accepted_at: "2026-12-23T09:42:17Z"
+          extended: false
+        result: null
+        final_amount: null
+        closed_at: null
+        server_time: "2026-12-23T11:00:00Z"
+
+    # Event stream payloads
+    AuctionEventType:
+      type: string
+      enum: [published, started, bid_accepted, closed, cancelled]
+    AuctionStreamSnapshot:
+      type: object
+      description: '`data` of a `snapshot` event: the state when the connection was opened.'
+      required: [state]
+      additionalProperties: false
+      properties:
+        state: { $ref: '#/components/schemas/AuctionState' }
+    AuctionStreamUpdate:
+      type: object
+      description: |
+        `data` of an `update` event: one committed change and the state it produced. For
+        `bid_accepted`, `state.last_bid` is the bid that was accepted.
+      required: [type, state]
+      additionalProperties: false
+      properties:
+        type: { $ref: '#/components/schemas/AuctionEventType' }
+        state: { $ref: '#/components/schemas/AuctionState' }
+      example:
+        type: closed
+        state:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          version: 19
+          status: closed
+          phase: closed
+          currency: PKR
+          opening_bid: { amount: "7900000.00", currency: PKR }
+          current_bid: { amount: "8475000.00", currency: PKR }
+          bid_count: 15
+          min_next_bid: { amount: "8500000.00", currency: PKR }
+          increment: { amount: "25000.00", currency: PKR }
+          bid_unit: { amount: "1.00", currency: PKR }
+          reserve_status: reserve_met
+          starts_at: "2026-12-17T13:00:00Z"
+          ends_at: "2026-12-24T13:00:00Z"
+          scheduled_ends_at: "2026-12-24T13:00:00Z"
+          extended: false
+          extension_count: 0
+          extension_window_seconds: 120
+          extension_seconds: 120
+          leader_alias: Bidder 6
+          last_bid:
+            seq: 15
+            alias: Bidder 6
+            amount: { amount: "8475000.00", currency: PKR }
+            accepted_at: "2026-12-23T11:02:36Z"
+            extended: false
+          result: sold
+          final_amount: { amount: "8475000.00", currency: PKR }
+          closed_at: "2026-12-24T13:00:01Z"
+          server_time: "2026-12-24T13:00:01Z"
+    AuctionStreamResync:
+      type: object
+      description: |
+        `data` of a `resync` event: changes happened that this connection will not deliver
+        one by one. `state` is the current state.
+      required: [reason, state]
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          enum: [replay_unavailable, events_dropped]
+          description: |
+            `replay_unavailable`: the versions after `Last-Event-ID` could not be replayed.
+            `events_dropped`: the connection was too slow and events were discarded.
+        state: { $ref: '#/components/schemas/AuctionState' }
+    StreamHeartbeat:
+      type: object
+      description: '`data` of a `heartbeat` event.'
+      required: [server_time]
+      additionalProperties: false
+      properties:
+        server_time: { type: string, format: date-time }
+      example:
+        server_time: "2026-12-23T11:00:15.000Z"
+
+    # Lots
+    DisplayPrice:
+      type: object
+      description: |
+        The one price a card shows, and what it is. `current_bid` and `opening_bid` are used
+        until bidding ends: the highest bid, or the opening bid while there is none. After
+        that the kind is `sold_for` for a sale; `final_offer` when bids were received but
+        the lot did not sell (reserve not met, or cancelled); `no_bids` otherwise.
+      required: [kind, amount]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [current_bid, opening_bid, sold_for, final_offer, no_bids]
+        amount:
+          description: Null exactly when `kind` is `no_bids`. A `final_offer` is not a sale price.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+      example:
+        kind: final_offer
+        amount: { amount: "7950000.00", currency: PKR }
+    LotRef:
+      type: object
+      description: The minimum needed to name a lot and link to its page.
+      required: [auction_id, lot_number, slug, title]
+      additionalProperties: false
+      properties:
+        auction_id: { type: string, format: uuid }
+        lot_number: { type: integer, minimum: 1 }
+        slug: { type: string, pattern: '^[0-9]{3,}(-[a-z0-9]+)+$' }
+        title: { type: string }
+      example:
+        auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        lot_number: 24
+        slug: 024-2022-honda-civic-rs
+        title: 2022 Honda Civic RS
+    LotCard:
+      type: object
+      description: A lot as it appears in the catalogue, on the home page and in the watchlist.
+      required:
+        - auction_id
+        - lot_number
+        - slug
+        - title
+        - year
+        - make
+        - model
+        - trim
+        - city
+        - mileage_km
+        - transmission
+        - fuel_type
+        - body_type
+        - cover
+        - phase
+        - display_price
+        - bid_count
+        - reserve_status
+        - starts_at
+        - ends_at
+        - extended
+        - result
+        - closed_at
+        - watching
+        - is_demo
+      additionalProperties: false
+      properties:
+        auction_id: { type: string, format: uuid }
+        lot_number: { type: integer, minimum: 1 }
+        slug: { type: string, pattern: '^[0-9]{3,}(-[a-z0-9]+)+$' }
+        title: { type: string, description: 'The vehicle name: year, make, model and trim.' }
+        year: { type: integer, minimum: 1900, maximum: 2100 }
+        make: { type: string }
+        model: { type: string }
+        trim: { type: string, nullable: true }
+        city: { type: string, description: Pickup city. }
+        mileage_km: { type: integer, minimum: 0 }
+        transmission: { $ref: '#/components/schemas/Transmission' }
+        fuel_type: { $ref: '#/components/schemas/FuelType' }
+        body_type: { $ref: '#/components/schemas/BodyType' }
+        cover:
+          description: The lead image. Null when the lot has no published image.
+          oneOf:
+            - $ref: '#/components/schemas/MediaImage'
+            - $ref: '#/components/schemas/NullValue'
+        phase: { $ref: '#/components/schemas/AuctionPhase' }
+        display_price: { $ref: '#/components/schemas/DisplayPrice' }
+        bid_count: { type: integer, minimum: 0 }
+        reserve_status: { $ref: '#/components/schemas/ReserveStatus' }
+        starts_at: { type: string, format: date-time }
+        ends_at:
+          type: string
+          format: date-time
+          description: The current deadline, including any extension.
+        extended: { type: boolean }
+        result:
+          oneOf:
+            - $ref: '#/components/schemas/AuctionResult'
+            - $ref: '#/components/schemas/NullValue'
+        closed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the auction closed or was cancelled. Null before that.
+        watching:
+          type: boolean
+          nullable: true
+          description: Whether the caller watches this lot. Null when the request carries no session.
+        is_demo: { type: boolean, description: True for seeded demonstration lots. }
+      example:
+        auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        lot_number: 24
+        slug: 024-2022-honda-civic-rs
+        title: 2022 Honda Civic RS
+        year: 2022
+        make: Honda
+        model: Civic
+        trim: RS
+        city: Lahore
+        mileage_km: 38400
+        transmission: cvt
+        fuel_type: petrol
+        body_type: sedan
+        cover:
+          id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+          alt: 2022 Honda Civic RS in Meteoroid Grey, front three-quarter view
+          caption: null
+          category: exterior
+          slot: front_three_quarter
+          width: 1920
+          height: 1280
+          placeholder_color: "#5B6064"
+          is_illustrative: true
+          credit: { author: Example Photographer, license: CC BY-SA 4.0, source_url: "https://commons.wikimedia.org/wiki/File:Example.jpg" }
+          sources:
+            - { url: "https://media.alder.example/lots/024/front-three-quarter-640.webp", width: 640, height: 427 }
+            - { url: "https://media.alder.example/lots/024/front-three-quarter-1920.webp", width: 1920, height: 1280 }
+        phase: live
+        display_price: { kind: current_bid, amount: { amount: "8450000.00", currency: PKR } }
+        bid_count: 14
+        reserve_status: reserve_met
+        starts_at: "2026-12-17T13:00:00Z"
+        ends_at: "2026-12-24T13:00:00Z"
+        extended: false
+        result: null
+        closed_at: null
+        watching: null
+        is_demo: true
+    LotCardList:
+      type: object
+      required: [items, page, server_time]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/LotCard' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+        server_time: { type: string, format: date-time }
+    LotSeller:
+      type: object
+      description: What the seller says about the vehicle. The seller's identity is never published.
+      required: [seller_type, statement, known_faults_summary]
+      additionalProperties: false
+      properties:
+        seller_type: { $ref: '#/components/schemas/SellerType' }
+        statement: { type: string, nullable: true, description: The seller's own description of the vehicle. }
+        known_faults_summary: { type: string, nullable: true }
+    MediaGroup:
+      type: object
+      required: [category, label, images]
+      additionalProperties: false
+      properties:
+        category: { $ref: '#/components/schemas/MediaCategory' }
+        label: { type: string }
+        images:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/MediaImage' }
+    LotMedia:
+      type: object
+      required: [cover, groups, total]
+      additionalProperties: false
+      properties:
+        cover:
+          description: The lead image. It also appears in its group.
+          oneOf:
+            - $ref: '#/components/schemas/MediaImage'
+            - $ref: '#/components/schemas/NullValue'
+        groups:
+          type: array
+          description: The gallery by category, in display order. Empty categories are left out.
+          items: { $ref: '#/components/schemas/MediaGroup' }
+        total: { type: integer, minimum: 0, description: Number of images across all groups. }
+    LotCondition:
+      type: object
+      required: [findings, inspection, disclosures, service_records]
+      additionalProperties: false
+      properties:
+        findings:
+          type: array
+          description: The Condition index, ordered by `seq`.
+          items: { $ref: '#/components/schemas/ConditionFinding' }
+        inspection:
+          description: The most recent inspection on record. Null when the vehicle was not inspected.
+          oneOf:
+            - $ref: '#/components/schemas/Inspection'
+            - $ref: '#/components/schemas/NullValue'
+        disclosures:
+          type: array
+          items: { $ref: '#/components/schemas/Disclosure' }
+        service_records:
+          type: array
+          description: Newest first.
+          items: { $ref: '#/components/schemas/ServiceRecord' }
+    LotViewing:
+      type: object
+      required: [available, notes]
+      additionalProperties: false
+      properties:
+        available: { type: boolean, description: Whether the seller offers viewings before the auction ends. }
+        notes:
+          type: string
+          nullable: true
+          description: |
+            When viewings are possible, in the seller's words (`viewing_notes` of the
+            listing, which is public once the auction is published). Never an address: the
+            place is agreed in the seller's reply to a viewing request.
+    LotTerms:
+      type: object
+      description: The commercial terms frozen when the auction was published.
+      required: [fee_schedule]
+      additionalProperties: false
+      properties:
+        fee_schedule: { $ref: '#/components/schemas/FeeScheduleSummary' }
+    LotDetail:
+      type: object
+      description: Everything the vehicle page shows, in one response.
+      required:
+        - auction_id
+        - lot_number
+        - slug
+        - title
+        - is_demo
+        - vehicle
+        - history
+        - seller
+        - media
+        - condition
+        - verification_labels
+        - viewing
+        - state
+        - terms
+        - buyer_terms
+        - questions_count
+        - canonical_path
+      additionalProperties: false
+      properties:
+        auction_id: { type: string, format: uuid }
+        lot_number: { type: integer, minimum: 1 }
+        slug: { type: string, pattern: '^[0-9]{3,}(-[a-z0-9]+)+$' }
+        title: { type: string }
+        is_demo: { type: boolean }
+        vehicle: { $ref: '#/components/schemas/VehicleSpecs' }
+        history: { $ref: '#/components/schemas/VehicleHistory' }
+        seller: { $ref: '#/components/schemas/LotSeller' }
+        media: { $ref: '#/components/schemas/LotMedia' }
+        condition: { $ref: '#/components/schemas/LotCondition' }
+        verification_labels:
+          type: array
+          description: Only the checks completed for this lot. An absent label means the check was not done.
+          items: { $ref: '#/components/schemas/VerificationLabel' }
+        viewing: { $ref: '#/components/schemas/LotViewing' }
+        state: { $ref: '#/components/schemas/AuctionState' }
+        terms: { $ref: '#/components/schemas/LotTerms' }
+        buyer_terms:
+          description: The buyer terms version every bid on this auction is bound to.
+          allOf:
+            - $ref: '#/components/schemas/TermsDocumentRef'
+        questions_count: { type: integer, minimum: 0, description: Number of published questions. }
+        canonical_path: { type: string, pattern: '^/lots/[0-9]{3,}(-[a-z0-9]+)+$' }
+
+    # Catalogue
+    CatalogueView:
+      type: string
+      enum: [live, upcoming, results]
+    CatalogueSort:
+      type: string
+      description: |
+        Each view has its own default: `ending_soon` for `live`, `starting_soon` for
+        `upcoming` and `recently_closed` for `results`. `newest` (most recently published)
+        is offered for `live` and `upcoming`; `price_asc`, `price_desc`, `mileage_asc` and
+        `year_desc` for every view. The price sorts use the displayed price.
+      enum: [ending_soon, starting_soon, recently_closed, newest, price_asc, price_desc, mileage_asc, year_desc]
+    CatalogueOutcome:
+      type: string
+      description: '`unsold` covers lots that closed without bids or below their reserve.'
+      enum: [sold, unsold]
+    TransmissionFilter:
+      type: string
+      description: |
+        `automatic` covers every two-pedal transmission: `automatic`, `cvt`, `automated_manual`
+        and `dual_clutch`.
+      enum: [manual, automatic]
+    CatalogueFilters:
+      type: object
+      description: |
+        Catalogue filters as the server applied or stored them. A filter that is not in use
+        is null, or an empty list for a multi-value filter.
+      required:
+        - view
+        - q
+        - make
+        - model
+        - year_min
+        - year_max
+        - price_min
+        - price_max
+        - city
+        - mileage_max
+        - transmission
+        - fuel_type
+        - body_type
+        - reserve
+        - outcome
+      additionalProperties: false
+      properties:
+        view: { $ref: '#/components/schemas/CatalogueView' }
+        q: { type: string, nullable: true }
+        make:
+          type: array
+          items: { type: string }
+        model:
+          type: array
+          items: { type: string }
+        year_min: { type: integer, nullable: true }
+        year_max: { type: integer, nullable: true }
+        price_min:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        price_max:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        city:
+          type: array
+          items: { type: string }
+        mileage_max: { type: integer, nullable: true }
+        transmission:
+          oneOf:
+            - $ref: '#/components/schemas/TransmissionFilter'
+            - $ref: '#/components/schemas/NullValue'
+        fuel_type:
+          type: array
+          items: { $ref: '#/components/schemas/FuelType' }
+        body_type:
+          type: array
+          items: { $ref: '#/components/schemas/BodyType' }
+        reserve:
+          oneOf:
+            - $ref: '#/components/schemas/ReserveStatus'
+            - $ref: '#/components/schemas/NullValue'
+        outcome:
+          oneOf:
+            - $ref: '#/components/schemas/CatalogueOutcome'
+            - $ref: '#/components/schemas/NullValue'
+      example:
+        view: live
+        q: null
+        make: [Honda]
+        model: [Civic]
+        year_min: 2020
+        year_max: null
+        price_min: null
+        price_max: { amount: "9000000.00", currency: PKR }
+        city: [Lahore]
+        mileage_max: null
+        transmission: automatic
+        fuel_type: []
+        body_type: []
+        reserve: null
+        outcome: null
+    CatalogueFiltersInput:
+      type: object
+      description: |
+        Catalogue filters as a client sends them in a request body: the query parameters of
+        `GET /v1/auctions` without sorting and paging. Leave a filter out to not apply it.
+      additionalProperties: false
+      properties:
+        view: { $ref: '#/components/schemas/CatalogueView' }
+        q: { type: string, minLength: 1, maxLength: 80 }
+        make:
+          type: array
+          maxItems: 20
+          items: { type: string, minLength: 1, maxLength: 40 }
+        model:
+          type: array
+          maxItems: 20
+          items: { type: string, minLength: 1, maxLength: 60 }
+        year_min: { type: integer, minimum: 1900, maximum: 2100 }
+        year_max: { type: integer, minimum: 1900, maximum: 2100 }
+        price_min: { $ref: '#/components/schemas/MoneyInput' }
+        price_max: { $ref: '#/components/schemas/MoneyInput' }
+        city:
+          type: array
+          maxItems: 20
+          items: { type: string, minLength: 1, maxLength: 60 }
+        mileage_max: { type: integer, minimum: 0, maximum: 2000000 }
+        transmission: { $ref: '#/components/schemas/TransmissionFilter' }
+        fuel_type:
+          type: array
+          maxItems: 8
+          items: { $ref: '#/components/schemas/FuelType' }
+        body_type:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/BodyType' }
+        reserve: { $ref: '#/components/schemas/ReserveStatus' }
+        outcome: { $ref: '#/components/schemas/CatalogueOutcome' }
+      example:
+        view: live
+        make: [Honda]
+        model: [Civic]
+        year_min: 2020
+        price_max: "9000000"
+        city: [Lahore]
+        transmission: automatic
+    CatalogueResults:
+      type: object
+      required: [items, page, applied_filters, sort, available_sorts, server_time]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/LotCard' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+        applied_filters: { $ref: '#/components/schemas/CatalogueFilters' }
+        sort:
+          description: The sort that was applied.
+          allOf:
+            - $ref: '#/components/schemas/CatalogueSort'
+        available_sorts:
+          type: array
+          minItems: 1
+          description: Sorts the view supports. The first is its default.
+          items: { $ref: '#/components/schemas/CatalogueSort' }
+          example: [ending_soon, newest, price_asc, price_desc, mileage_asc, year_desc]
+        server_time: { type: string, format: date-time, example: "2026-12-23T11:00:00Z" }
+    IntegerRange:
+      type: object
+      required: [min, max]
+      additionalProperties: false
+      properties:
+        min: { type: integer }
+        max: { type: integer }
+    MoneyRange:
+      type: object
+      required: [min, max]
+      additionalProperties: false
+      properties:
+        min: { $ref: '#/components/schemas/Money' }
+        max: { $ref: '#/components/schemas/Money' }
+    FacetCount:
+      type: object
+      required: [value, count]
+      additionalProperties: false
+      properties:
+        value: { type: string }
+        count: { type: integer, minimum: 1 }
+    CatalogueFacets:
+      type: object
+      description: The filter options of one view. A range is null when the view has no lots.
+      required: [view, total, makes, cities, body_types, fuel_types, transmissions, year, price, mileage]
+      additionalProperties: false
+      properties:
+        view: { $ref: '#/components/schemas/CatalogueView' }
+        total: { type: integer, minimum: 0, description: Number of lots in the view. }
+        makes:
+          type: array
+          items:
+            type: object
+            required: [value, count, models]
+            additionalProperties: false
+            properties:
+              value: { type: string }
+              count: { type: integer, minimum: 1 }
+              models:
+                type: array
+                items: { $ref: '#/components/schemas/FacetCount' }
+        cities:
+          type: array
+          items: { $ref: '#/components/schemas/FacetCount' }
+        body_types:
+          type: array
+          items:
+            type: object
+            required: [value, count]
+            additionalProperties: false
+            properties:
+              value: { $ref: '#/components/schemas/BodyType' }
+              count: { type: integer, minimum: 1 }
+        fuel_types:
+          type: array
+          items:
+            type: object
+            required: [value, count]
+            additionalProperties: false
+            properties:
+              value: { $ref: '#/components/schemas/FuelType' }
+              count: { type: integer, minimum: 1 }
+        transmissions:
+          type: array
+          items:
+            type: object
+            required: [value, count]
+            additionalProperties: false
+            properties:
+              value: { $ref: '#/components/schemas/TransmissionFilter' }
+              count: { type: integer, minimum: 1 }
+        year:
+          description: Earliest and latest model year.
+          oneOf:
+            - $ref: '#/components/schemas/IntegerRange'
+            - $ref: '#/components/schemas/NullValue'
+        price:
+          description: Lowest and highest displayed price.
+          oneOf:
+            - $ref: '#/components/schemas/MoneyRange'
+            - $ref: '#/components/schemas/NullValue'
+        mileage:
+          description: Lowest and highest odometer reading in kilometres.
+          oneOf:
+            - $ref: '#/components/schemas/IntegerRange'
+            - $ref: '#/components/schemas/NullValue'
+      example:
+        view: live
+        total: 8
+        makes:
+          - { value: Haval, count: 1, models: [{ value: H6, count: 1 }] }
+          - { value: Honda, count: 1, models: [{ value: Civic, count: 1 }] }
+          - { value: KIA, count: 1, models: [{ value: Sportage, count: 1 }] }
+          - { value: Mazda, count: 1, models: [{ value: MX-5, count: 1 }] }
+          - { value: Suzuki, count: 1, models: [{ value: Alto, count: 1 }] }
+          - value: Toyota
+            count: 3
+            models:
+              - { value: Aqua, count: 1 }
+              - { value: Corolla, count: 1 }
+              - { value: Fortuner, count: 1 }
+        cities:
+          - { value: Islamabad, count: 1 }
+          - { value: Karachi, count: 2 }
+          - { value: Lahore, count: 3 }
+          - { value: Peshawar, count: 1 }
+          - { value: Rawalpindi, count: 1 }
+        body_types:
+          - { value: suv, count: 3 }
+          - { value: hatchback, count: 2 }
+          - { value: sedan, count: 2 }
+          - { value: convertible, count: 1 }
+        fuel_types:
+          - { value: petrol, count: 5 }
+          - { value: hybrid, count: 2 }
+          - { value: diesel, count: 1 }
+        transmissions:
+          - { value: automatic, count: 7 }
+          - { value: manual, count: 1 }
+        year: { min: 2006, max: 2023 }
+        price:
+          min: { amount: "2240000.00", currency: PKR }
+          max: { amount: "9750000.00", currency: PKR }
+        mileage: { min: 21700, max: 132400 }
+    Home:
+      type: object
+      required: [featured, featured_reason, ending_soon, upcoming, recent_results, counts, server_time]
+      additionalProperties: false
+      properties:
+        featured:
+          oneOf:
+            - $ref: '#/components/schemas/LotCard'
+            - $ref: '#/components/schemas/NullValue'
+        featured_reason:
+          type: string
+          enum: [live, upcoming, none]
+          description: Why `featured` was chosen. `none` when nothing is live or upcoming and `featured` is null.
+        ending_soon:
+          type: array
+          maxItems: 12
+          description: Live lots, soonest deadline first.
+          items: { $ref: '#/components/schemas/LotCard' }
+        upcoming:
+          type: array
+          maxItems: 12
+          description: Lots that have not started, soonest start first.
+          items: { $ref: '#/components/schemas/LotCard' }
+        recent_results:
+          type: array
+          maxItems: 12
+          description: Lots that closed as sold or unsold, most recently closed first.
+          items: { $ref: '#/components/schemas/LotCard' }
+        counts:
+          type: object
+          required: [live, upcoming]
+          additionalProperties: false
+          properties:
+            live: { type: integer, minimum: 0 }
+            upcoming: { type: integer, minimum: 0 }
+        server_time: { type: string, format: date-time }
+    SitemapLot:
+      type: object
+      required: [lot_number, path, phase, last_modified]
+      additionalProperties: false
+      properties:
+        lot_number: { type: integer, minimum: 1 }
+        path: { type: string, pattern: '^/lots/[0-9]{3,}(-[a-z0-9]+)+$' }
+        phase: { $ref: '#/components/schemas/AuctionPhase' }
+        last_modified: { type: string, format: date-time }
+      example:
+        lot_number: 24
+        path: /lots/024-2022-honda-civic-rs
+        phase: live
+        last_modified: "2026-12-23T09:42:17Z"
+    SitemapLotList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SitemapLot' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    PhotoCredit:
+      type: object
+      description: The credit shared by some of the published images of one lot.
+      required: [lot, credit, image_count, is_illustrative]
+      additionalProperties: false
+      properties:
+        lot: { $ref: '#/components/schemas/LotRef' }
+        credit: { $ref: '#/components/schemas/MediaCredit' }
+        image_count:
+          type: integer
+          minimum: 1
+          description: How many published images of the lot carry this credit.
+        is_illustrative:
+          type: boolean
+          description: True when those images are illustrations and not photographs of the vehicle.
+      example:
+        lot:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+        credit:
+          author: Alder demo illustration
+          license: Original illustration created for this repository
+          source_url: null
+        image_count: 19
+        is_illustrative: true
+    PhotoCreditList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PhotoCredit' }
+        page: { $ref: '#/components/schemas/PageInfo' }

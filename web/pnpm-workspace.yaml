@@ -1,0 +1,18 @@
+# pnpm settings for the web application (a single package, not a workspace).
+
+# Peer ranges that lag behind what the tools actually support. Each was verified by
+# running the tool; see "Versions" in README.md before removing or widening an entry.
+peerDependencyRules:
+  allowedVersions:
+    # eslint-config-next >= 16.4 supports ESLint 10 (Next.js ESLint docs), but these
+    # bundled plugins have not widened their declared peer range yet.
+    'eslint-plugin-import>eslint': '10'
+    'eslint-plugin-jsx-a11y>eslint': '10'
+    'eslint-plugin-react>eslint': '10'
+    # openapi-typescript 7 declares TypeScript ^5; its output is byte-identical under 6.0.
+    'openapi-typescript>typescript': '6'
+
+# Native packages allowed to run their install scripts.
+onlyBuiltDependencies:
+  - sharp
+  - unrs-resolver

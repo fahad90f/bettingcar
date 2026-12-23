@@ -1,0 +1,118 @@
+/* Element defaults. Everything here is low-specificity so utilities always win. */
+@layer base {
+  html {
+    background-color: var(--color-page);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 100%;
+    line-height: 1.5;
+    font-optical-sizing: auto;
+    font-synthesis-weight: none;
+    text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+    /* Anchored headings and the skip link target clear the sticky header. */
+    scroll-padding-top: calc(var(--spacing-header) + 1rem);
+  }
+
+  body {
+    min-height: 100dvh;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: var(--color-green);
+    color: var(--color-on-inverse);
+  }
+
+  /*
+   * One focus treatment for every focusable element: a 2px ring with a 2px gap.
+   * Controls never remove it. The only elements without one hold focus on behalf of
+   * something else: an open dialog, menu or list panel, and the bare input inside an
+   * adorned field, whose frame draws the ring. Dark surfaces switch --ring-color (see
+   * tokens.css).
+   */
+  :focus-visible {
+    outline: var(--ring-width) solid var(--ring-color);
+    outline-offset: var(--ring-offset);
+  }
+
+  /*
+   * The main landmark and page titles take focus from the skip link and after
+   * navigation; a ring around the whole page would say nothing. Widgets that manage
+   * focus with tabindex="-1" (list options, menu items) keep theirs.
+   */
+  :where(main, h1)[tabindex='-1']:focus-visible {
+    outline: none;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
+  }
+
+  a {
+    color: inherit;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+
+  /* The type system has no italic faces. Sans text may be obliqued by the browser;
+     serif titles stay upright rather than showing a synthesised italic. */
+  .font-serif {
+    font-synthesis-style: none;
+  }
+
+  /* Numbers that people compare or watch change keep a fixed width. */
+  time,
+  [data-numeric] {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  button,
+  [role='button'],
+  summary {
+    cursor: pointer;
+  }
+  :disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
+  /* Native search and number controls: no browser chrome fighting the design. */
+  input[type='search']::-webkit-search-cancel-button,
+  input[type='search']::-webkit-search-decoration {
+    appearance: none;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-subtle);
+    opacity: 1;
+  }
+
+  hr {
+    border-color: var(--color-mineral);
+  }
+
+  /* Transitions and animations collapse to an instant change on request. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

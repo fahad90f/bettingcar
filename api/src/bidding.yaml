@@ -1,0 +1,863 @@
+# Bidding: the public bid history, the caller's standing in an auction, bid quotes, bid
+# placement and the stored outcome of a submitted bid.
+#
+# `GET /v1/auctions/{auction_id}/bids` is public. It is defined here because a path lives
+# in exactly one fragment and it shares its path with `placeBid`. The other public reads
+# of the bidding domain, the state and the event stream, are in catalogue.yaml.
+#
+# Shared schemas defined here: PublicBidList, BidBlockerCode, BidBlocker, MyAuctionStatus,
+# BidQuote, PlaceBidResult, BidRejectionCode, BidRejection, BidCommandStatus.
+tags:
+  - name: bidding
+    description: |
+      Live auction state, bid quotes and bid placement, and the staff operations that
+      draft, publish and cancel auctions. Bids are direct and ascending: the amount
+      submitted is the amount offered, and there is no proxy bidding. PostgreSQL decides
+      every bid inside one transaction, against its own clock.
+
+      **What staff cannot do.** No endpoint, here or anywhere else in the API, edits,
+      deletes or inserts a bid, moves a deadline or chooses a winner.
+
+      - The bid ledger is append-only. A bid enters it only through `placeBid`, by an
+        approved bidder who is not staff, not the seller and not on the seller's team.
+      - A deadline moves only when a bid is accepted inside the extension window, and
+        only later. Nothing pauses an auction or reopens a closed one.
+      - The outcome is derived from the ledger when the deadline has passed: the winner
+        is the highest accepted bid and the price is that bid.
+      - The terms of a published auction (opening bid, increment, reserve, times, fee
+        schedule and buyer terms) are frozen.
+
+      The database enforces each of these for every role, so they hold even against a
+      mistake in this API. What staff can do is cancel a lot: on their own before
+      bidding opens, and only with a second person's approval once it has. They also
+      read the flags raised by the suspicious-bidding checks. The rules for every
+      `/v1/admin` operation are in the description of the `admin` tag.
+paths:
+  /v1/auctions/{auction_id}/bids:
+    parameters:
+      - $ref: '#/components/parameters/AuctionId'
+    get:
+      operationId: listAuctionBids
+      tags: [bidding]
+      summary: List the accepted bids of an auction, newest first
+      description: |
+        The public bid history. Bidders appear only under their per-auction alias; a signed-in
+        bidder recognises their own bids by `my_alias` from
+        `GET /v1/auctions/{auction_id}/me`. `seq` runs from 1 without gaps, so the first
+        item of the first page always has `seq` equal to the auction's `bid_count`.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of bids.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicBidList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      operationId: placeBid
+      tags: [bidding]
+      summary: Place the bid a buyer has reviewed and confirmed
+      description: |
+        Submits the amount of a bid quote. The decision is made in one database transaction
+        under the auction's row lock and against the database clock, and the response
+        reports a decision that is already committed. A bid accepted within the extension
+        window moves the deadline: for a deadline of 18:00:00, a bid accepted at 17:59:45
+        returns `extended: true`, `previous_ends_at` 18:00:00 and a `state.ends_at` of
+        18:01:45.
+
+        **Idempotency.** `Idempotency-Key` identifies one confirmation by the buyer. Generate
+        it when the buyer confirms (a UUID is ideal) and reuse it for every retry of that
+        confirmation.
+
+        - The first request with a key is decided, and the outcome is stored whether the
+          bid was accepted or rejected.
+        - A repeat with the same key and the same request returns the stored status code and
+          body unchanged, whatever has happened to the auction since. A replayed `state` can
+          therefore be old: apply it only when its `version` is newer than the one held.
+        - The same key with a different request (another auction, quote or amount) is
+          refused with `idempotency_key_reused`.
+        - A stored rejection is final for its key. Once the buyer has reviewed a new quote,
+          confirm it with a new key.
+        - A request refused before a decision (`400`, `401`, `404`, `429`, and a `403` that
+          is not a bid rejection) stores nothing and may be repeated with the same key.
+
+        When the response is lost, ask `GET /v1/me/bid-commands/{idempotency_key}` before
+        offering the buyer another submission.
+
+        **Rejections.** A refused bid is a `BidRejection` problem:
+
+        | `code` | Status | Meaning |
+        |---|---|---|
+        | `auction_not_started` | 409 | Bidding has not opened. |
+        | `auction_closed` | 409 | The deadline has passed. A bid at exactly the deadline is late. |
+        | `auction_cancelled` | 409 | The auction was cancelled. |
+        | `already_leading` | 409 | The caller holds the highest bid and cannot outbid themselves. |
+        | `quote_expired` | 409 | The quote is past its `expires_at`. |
+        | `quote_stale` | 409 | The auction changed after the quote was issued. |
+        | `bid_too_low` | 409 | The amount is below `min_next_bid`. |
+        | `not_eligible` | 403 | The account may not bid on this lot. `blockers` says why. |
+        | `deposit_required` | 403 | The fee schedule requires a deposit that is not held. |
+        | `bid_limit_exceeded` | 403 | The amount is above the caller's personal bid limit. |
+        | `quote_mismatch` | 422 | The quote is unknown, was issued to another user or for another auction or amount, was already used, or no longer matches the fee schedule. |
+        | `invalid_amount` | 422 | The amount is not a whole multiple of the auction's `bid_unit`. |
+        | `idempotency_key_reused` | 422 | The key was already used with a different request. |
+
+        A rejection never extends the auction.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlaceBidInput' }
+            example:
+              quote_id: c2a4e8f0-1b3d-4f6a-8c9e-0d1f2a3b4c5d
+              amount: "8475000"
+      responses:
+        '201':
+          description: |
+            The bid was accepted and is now the highest. A replay of an accepted bid returns
+            the same body.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlaceBidResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: |
+            A bid rejection (`not_eligible`, `deposit_required`, `bid_limit_exceeded`), or a
+            refusal that concerns the session rather than the bid, such as `csrf_invalid`.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/BidRejection'
+                  - $ref: '#/components/schemas/Problem'
+              examples:
+                not_eligible:
+                  summary: The account has not finished bidder approval
+                  value:
+                    type: https://alder.example/problems/forbidden
+                    title: Not allowed
+                    status: 403
+                    code: not_eligible
+                    detail: Verify your mobile number and complete bidder approval before you bid.
+                    request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+                    blockers:
+                      - code: phone_unverified
+                        message: Verify your mobile number.
+                        action_path: /verify/contact
+                      - code: bidder_approval_required
+                        message: Complete bidder approval.
+                        action_path: /account/bidder-approval
+                    state:
+                      auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+                      lot_number: 24
+                      version: 17
+                      status: live
+                      phase: live
+                      currency: PKR
+                      opening_bid: { amount: "7900000.00", currency: PKR }
+                      current_bid: { amount: "8450000.00", currency: PKR }
+                      bid_count: 14
+                      min_next_bid: { amount: "8475000.00", currency: PKR }
+                      increment: { amount: "25000.00", currency: PKR }
+                      bid_unit: { amount: "1.00", currency: PKR }
+                      reserve_status: reserve_met
+                      starts_at: "2026-12-17T13:00:00Z"
+                      ends_at: "2026-12-24T13:00:00Z"
+                      scheduled_ends_at: "2026-12-24T13:00:00Z"
+                      extended: false
+                      extension_count: 0
+                      extension_window_seconds: 120
+                      extension_seconds: 120
+                      leader_alias: Bidder 3
+                      last_bid:
+                        seq: 14
+                        alias: Bidder 3
+                        amount: { amount: "8450000.00", currency: PKR }
+                        accepted_at: "2026-12-23T09:42:17Z"
+                        extended: false
+                      result: null
+                      final_amount: null
+                      closed_at: null
+                      server_time: "2026-12-23T11:02:36Z"
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            A bid rejection caused by the auction or the quote: `auction_not_started`,
+            `auction_closed`, `auction_cancelled`, `already_leading`, `quote_expired`,
+            `quote_stale` or `bid_too_low`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/BidRejection' }
+              examples:
+                quote_stale:
+                  summary: Another bid was accepted while the buyer was reviewing
+                  value:
+                    type: https://alder.example/problems/conflict
+                    title: Conflict with the current state
+                    status: 409
+                    code: quote_stale
+                    detail: Another bid was accepted after your quote was issued. The minimum bid is now PKR 8,500,000.
+                    request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+                    min_next_bid: { amount: "8500000.00", currency: PKR }
+                    state:
+                      auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+                      lot_number: 24
+                      version: 18
+                      status: live
+                      phase: live
+                      currency: PKR
+                      opening_bid: { amount: "7900000.00", currency: PKR }
+                      current_bid: { amount: "8475000.00", currency: PKR }
+                      bid_count: 15
+                      min_next_bid: { amount: "8500000.00", currency: PKR }
+                      increment: { amount: "25000.00", currency: PKR }
+                      bid_unit: { amount: "1.00", currency: PKR }
+                      reserve_status: reserve_met
+                      starts_at: "2026-12-17T13:00:00Z"
+                      ends_at: "2026-12-24T13:00:00Z"
+                      scheduled_ends_at: "2026-12-24T13:00:00Z"
+                      extended: false
+                      extension_count: 0
+                      extension_window_seconds: 120
+                      extension_seconds: 120
+                      leader_alias: Bidder 2
+                      last_bid:
+                        seq: 15
+                        alias: Bidder 2
+                        amount: { amount: "8475000.00", currency: PKR }
+                        accepted_at: "2026-12-23T11:02:30Z"
+                        extended: false
+                      result: null
+                      final_amount: null
+                      closed_at: null
+                      server_time: "2026-12-23T11:02:36Z"
+        '422':
+          description: |
+            A bid rejection caused by the request itself: `quote_mismatch`, `invalid_amount`
+            or `idempotency_key_reused`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/BidRejection' }
+              examples:
+                idempotency_key_reused:
+                  summary: The key was first used for a different quote or amount
+                  value:
+                    type: https://alder.example/problems/unprocessable
+                    title: The request could not be carried out
+                    status: 422
+                    code: idempotency_key_reused
+                    detail: The idempotency key was first used with a different quote or amount.
+                    request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auctions/{auction_id}/me:
+    parameters:
+      - $ref: '#/components/parameters/AuctionId'
+    get:
+      operationId: getMyAuctionStatus
+      tags: [bidding]
+      summary: Get the caller's standing in an auction
+      description: |
+        Whether the caller may bid and, if not, exactly what stands in the way; their alias
+        and bids in this auction; whether they watch the lot; and whether they have accepted
+        the buyer terms the auction was published with.
+
+        Any signed-in account may ask, including one that is not allowed to bid: the answer
+        is how the client explains why. With `my_alias` a client follows its own standing
+        from the public event stream (`state.leader_alias`) without asking again.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The caller's standing.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyAuctionStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auctions/{auction_id}/bid-quotes:
+    parameters:
+      - $ref: '#/components/parameters/AuctionId'
+    post:
+      operationId: createBidQuote
+      tags: [bidding]
+      summary: Price a bid for the buyer to review before confirming
+      description: |
+        Stores and returns the quote the buyer confirms: the bid, the buyer fee, any taxes
+        and the total, calculated with the auction's frozen fee schedule by the calculator
+        that also produces the settlement statement. The quote is bound to the caller, the
+        auction, the amount, the buyer terms version and the auction's `version`. It is good
+        for one bid, until `expires_at`.
+
+        A caller who has not yet accepted the auction's buyer terms version must send it in
+        `accept_terms_version`; the acceptance is recorded with the quote.
+
+        A quote is refused for every reason that would already make the bid fail, so a buyer
+        never reviews a quote they cannot use. The codes shared with `placeBid` carry the
+        `BidRejection` extensions; the two about terms are plain problems.
+
+        | `code` | Status | Meaning |
+        |---|---|---|
+        | `auction_not_started` | 409 | Bidding has not opened. |
+        | `auction_closed` | 409 | The deadline has passed. |
+        | `auction_cancelled` | 409 | The auction was cancelled. |
+        | `already_leading` | 409 | The caller holds the highest bid. |
+        | `bid_too_low` | 409 | The amount is below `min_next_bid`. |
+        | `not_eligible` | 403 | The account may not bid on this lot. `blockers` says why. |
+        | `deposit_required` | 403 | The fee schedule requires a deposit that is not held. |
+        | `bid_limit_exceeded` | 403 | The amount is above the caller's personal bid limit. |
+        | `invalid_amount` | 422 | The amount is not a whole multiple of the auction's `bid_unit`. |
+        | `terms_acceptance_required` | 422 | The caller has not accepted the auction's buyer terms and sent no `accept_terms_version`. |
+        | `terms_version_mismatch` | 422 | `accept_terms_version` is not the version the auction was published with. |
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BidQuoteInput' }
+            example:
+              amount: "8475000"
+              accept_terms_version: 0.1-draft
+      responses:
+        '201':
+          description: The quote was stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BidQuote' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: |
+            A bid rejection (`not_eligible`, `deposit_required`, `bid_limit_exceeded`), or a
+            refusal that concerns the session rather than the bid, such as `csrf_invalid`.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/BidRejection'
+                  - $ref: '#/components/schemas/Problem'
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            A bid rejection caused by the auction: `auction_not_started`, `auction_closed`,
+            `auction_cancelled`, `already_leading` or `bid_too_low`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/BidRejection' }
+        '422':
+          description: |
+            `invalid_amount` as a bid rejection, or `terms_acceptance_required` or
+            `terms_version_mismatch` as a plain problem.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/BidRejection'
+                  - $ref: '#/components/schemas/Problem'
+              examples:
+                terms_acceptance_required:
+                  summary: The buyer has not accepted the auction's buyer terms
+                  value:
+                    type: https://alder.example/problems/unprocessable
+                    title: The request could not be carried out
+                    status: 422
+                    code: terms_acceptance_required
+                    detail: Bids on this lot are bound by Buyer Terms version 0.1-draft, which you have not accepted yet.
+                    request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/bid-commands/{idempotency_key}:
+    parameters:
+      - name: idempotency_key
+        in: path
+        required: true
+        description: |
+          The `Idempotency-Key` the bid was submitted with, percent-encoded if it contains
+          anything other than letters, digits, `-`, `.`, `_` and `~`.
+        schema: { type: string, minLength: 16, maxLength: 128 }
+    get:
+      operationId: getBidCommand
+      tags: [bidding]
+      summary: Get the stored outcome of a submitted bid
+      description: |
+        For a client that sent a bid and lost the response. The stored outcome is exactly
+        what `placeBid` returned, or would have returned, for this key.
+
+        `404` means no decision is stored under the key for this account: the request never
+        arrived, or it was refused before a decision. Repeating the original request with
+        the same key is then always safe.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The stored outcome.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BidCommandStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  schemas:
+    # Bid history
+    PublicBidList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PublicBid' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # The caller's standing
+    BidBlockerCode:
+      type: string
+      description: |
+        Why an account may not bid on a lot. The four `bidder_approval_*` codes say where
+        bidder approval stands: not requested, awaiting a decision, refused, or suspended
+        by staff. `auction_not_open` means the auction is not live. `deposit_required` is
+        reserved for a fee schedule that asks for a refundable deposit: this version of the
+        API has no operation for paying one, so no deployment may publish such a schedule.
+      enum:
+        - email_unverified
+        - phone_unverified
+        - bidder_approval_required
+        - bidder_approval_pending
+        - bidder_approval_rejected
+        - bidder_approval_suspended
+        - own_lot
+        - seller_team
+        - staff_account
+        - auction_not_open
+        - deposit_required
+    BidBlocker:
+      type: object
+      required: [code, message, action_path]
+      additionalProperties: false
+      properties:
+        code: { $ref: '#/components/schemas/BidBlockerCode' }
+        message:
+          type: string
+          description: The reason in words, ready to show.
+        action_path:
+          type: string
+          nullable: true
+          pattern: '^/'
+          description: Path in the web application where the caller can resolve the blocker. Null when they cannot.
+      example:
+        code: phone_unverified
+        message: Verify your mobile number.
+        action_path: /verify/contact
+    MyAuctionStatus:
+      type: object
+      description: The signed-in caller's standing in one auction. Never shown to anyone else.
+      required:
+        - auction_id
+        - can_bid
+        - blockers
+        - my_alias
+        - is_leading
+        - is_outbid
+        - my_highest_bid
+        - my_bid_count
+        - watching
+        - terms
+        - bid_limit
+      additionalProperties: false
+      properties:
+        auction_id: { type: string, format: uuid }
+        can_bid:
+          type: boolean
+          description: |
+            True exactly when `blockers` is empty. Holding the highest bid is not a blocker:
+            while `is_leading` is true a further bid is refused with `already_leading`.
+        blockers:
+          type: array
+          items: { $ref: '#/components/schemas/BidBlocker' }
+        my_alias:
+          type: string
+          nullable: true
+          pattern: '^Bidder [1-9][0-9]*$'
+          description: The caller's alias in this auction. Null until their first accepted bid.
+        is_leading: { type: boolean, description: True when the caller holds the highest bid. }
+        is_outbid: { type: boolean, description: True when the caller has bid and no longer holds the highest bid. }
+        my_highest_bid:
+          description: The caller's highest accepted bid on this lot. Null when they have not bid.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        my_bid_count: { type: integer, minimum: 0 }
+        watching: { type: boolean }
+        terms:
+          type: object
+          description: The buyer terms version the auction was published with, and whether the caller accepted it.
+          required: [kind, version, accepted, accepted_at]
+          additionalProperties: false
+          properties:
+            kind: { $ref: '#/components/schemas/TermsKind' }
+            version: { $ref: '#/components/schemas/TermsVersion' }
+            accepted: { type: boolean }
+            accepted_at: { type: string, format: date-time, nullable: true }
+        bid_limit:
+          description: The highest amount the caller may bid on any lot. Null when no limit applies.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+      example:
+        auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        can_bid: true
+        blockers: []
+        my_alias: null
+        is_leading: false
+        is_outbid: false
+        my_highest_bid: null
+        my_bid_count: 0
+        watching: true
+        terms: { kind: buyer_terms, version: 0.1-draft, accepted: false, accepted_at: null }
+        bid_limit: null
+
+    # Quotes
+    BidQuoteInput:
+      type: object
+      required: [amount]
+      additionalProperties: false
+      properties:
+        amount:
+          description: The bid to price, at least the auction's `min_next_bid`.
+          allOf:
+            - $ref: '#/components/schemas/MoneyInput'
+        accept_terms_version:
+          description: |
+            The buyer terms version the buyer has just accepted. Required until the caller
+            has accepted the version this auction was published with.
+          allOf:
+            - $ref: '#/components/schemas/TermsVersion'
+    BidQuote:
+      type: object
+      description: |
+        Exactly what the buyer is asked to confirm. `total` always equals
+        `amount + buyer_fee + taxes`, and the lines add up to it.
+      required:
+        - quote_id
+        - lot
+        - amount
+        - buyer_fee
+        - taxes
+        - total
+        - lines
+        - excluded_costs
+        - fee_schedule
+        - terms
+        - auction_version
+        - min_required
+        - issued_at
+        - expires_at
+      additionalProperties: false
+      properties:
+        quote_id: { type: string, format: uuid }
+        lot: { $ref: '#/components/schemas/LotRef' }
+        amount: { $ref: '#/components/schemas/Money' }
+        buyer_fee: { $ref: '#/components/schemas/Money' }
+        taxes:
+          description: Sum of every tax line. Zero when the schedule has no buyer taxes.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        total: { $ref: '#/components/schemas/Money' }
+        lines:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/CostLine' }
+        excluded_costs:
+          type: array
+          description: Costs outside `total` that the buyer should expect, in the schedule's own words.
+          items: { type: string }
+        fee_schedule: { $ref: '#/components/schemas/FeeScheduleRef' }
+        terms:
+          description: The buyer terms version the bid will be bound to.
+          allOf:
+            - $ref: '#/components/schemas/TermsDocumentRef'
+        auction_version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The auction's `version` when the quote was issued. Any later change makes the quote stale.
+        min_required:
+          description: The auction's `min_next_bid` when the quote was issued.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        issued_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+      example:
+        quote_id: c2a4e8f0-1b3d-4f6a-8c9e-0d1f2a3b4c5d
+        lot:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+        amount: { amount: "8475000.00", currency: PKR }
+        buyer_fee: { amount: "84750.00", currency: PKR }
+        taxes: { amount: "0.00", currency: PKR }
+        total: { amount: "8559750.00", currency: PKR }
+        lines:
+          - { code: hammer, label: Winning bid, direction: add, amount: { amount: "8475000.00", currency: PKR }, detail: null }
+          - { code: buyer_fee, label: Buyer fee, direction: add, amount: { amount: "84750.00", currency: PKR }, detail: 1% of the winning bid }
+        excluded_costs:
+          - Transfer fee, token tax and any registration charges payable to the provincial excise authority
+          - Transport or delivery from the pickup city
+          - Insurance
+          - Any tax the buyer or seller owes directly to a tax authority
+        fee_schedule: { code: PK-SAMPLE, version: 1, label: Sample fee schedule (demo), is_sample: true }
+        terms: { kind: buyer_terms, version: 0.1-draft, title: Buyer Terms, needs_legal_review: true }
+        auction_version: 17
+        min_required: { amount: "8475000.00", currency: PKR }
+        issued_at: "2026-12-23T11:01:10Z"
+        expires_at: "2026-12-23T11:03:10Z"
+
+    # Bids
+    PlaceBidInput:
+      type: object
+      required: [quote_id, amount]
+      additionalProperties: false
+      properties:
+        quote_id:
+          type: string
+          format: uuid
+          description: The quote the buyer reviewed.
+        amount:
+          description: The amount of that quote, repeated so that a wrong pairing is refused.
+          allOf:
+            - $ref: '#/components/schemas/MoneyInput'
+    PlaceBidResult:
+      type: object
+      required: [status, bid, state, extended, previous_ends_at]
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [accepted] }
+        bid:
+          description: The caller's bid as it appears in the public history, under their alias.
+          allOf:
+            - $ref: '#/components/schemas/PublicBid'
+        state:
+          description: The auction immediately after the bid.
+          allOf:
+            - $ref: '#/components/schemas/AuctionState'
+        extended: { type: boolean, description: True when this bid moved the deadline. }
+        previous_ends_at:
+          type: string
+          format: date-time
+          description: The deadline before this bid. It differs from `state.ends_at` exactly when `extended` is true.
+      example:
+        status: accepted
+        bid:
+          seq: 15
+          alias: Bidder 6
+          amount: { amount: "8475000.00", currency: PKR }
+          accepted_at: "2026-12-23T11:02:36Z"
+          extended: false
+        state:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          version: 18
+          status: live
+          phase: live
+          currency: PKR
+          opening_bid: { amount: "7900000.00", currency: PKR }
+          current_bid: { amount: "8475000.00", currency: PKR }
+          bid_count: 15
+          min_next_bid: { amount: "8500000.00", currency: PKR }
+          increment: { amount: "25000.00", currency: PKR }
+          bid_unit: { amount: "1.00", currency: PKR }
+          reserve_status: reserve_met
+          starts_at: "2026-12-17T13:00:00Z"
+          ends_at: "2026-12-24T13:00:00Z"
+          scheduled_ends_at: "2026-12-24T13:00:00Z"
+          extended: false
+          extension_count: 0
+          extension_window_seconds: 120
+          extension_seconds: 120
+          leader_alias: Bidder 6
+          last_bid:
+            seq: 15
+            alias: Bidder 6
+            amount: { amount: "8475000.00", currency: PKR }
+            accepted_at: "2026-12-23T11:02:36Z"
+            extended: false
+          result: null
+          final_amount: null
+          closed_at: null
+          server_time: "2026-12-23T11:02:36Z"
+        extended: false
+        previous_ends_at: "2026-12-24T13:00:00Z"
+
+    # Rejections and stored outcomes
+    BidRejectionCode:
+      type: string
+      description: Why a bid, or the quote for one, was refused. `placeBid` documents each code.
+      enum:
+        - auction_not_started
+        - auction_closed
+        - auction_cancelled
+        - not_eligible
+        - already_leading
+        - quote_expired
+        - quote_stale
+        - quote_mismatch
+        - bid_too_low
+        - invalid_amount
+        - bid_limit_exceeded
+        - deposit_required
+        - idempotency_key_reused
+    BidRejection:
+      description: |
+        A problem document for a refused bid or bid quote. Its extensions let the client
+        explain what happened without a second request.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [code]
+          properties:
+            code: { $ref: '#/components/schemas/BidRejectionCode' }
+            state:
+              description: |
+                The auction's public state when the decision was made. Present with every
+                code except `idempotency_key_reused`.
+              allOf:
+                - $ref: '#/components/schemas/AuctionState'
+            min_next_bid:
+              description: |
+                The lowest bid that would be accepted now. Present with `bid_too_low`,
+                `quote_stale` and `quote_expired`.
+              allOf:
+                - $ref: '#/components/schemas/Money'
+            blockers:
+              type: array
+              minItems: 1
+              description: What prevents the caller from bidding. Present with `not_eligible` and `deposit_required`.
+              items: { $ref: '#/components/schemas/BidBlocker' }
+    BidCommandStatus:
+      type: object
+      description: The stored outcome of one `placeBid` request.
+      required:
+        - idempotency_key
+        - auction_id
+        - status
+        - http_status
+        - rejection_code
+        - amount
+        - quote_id
+        - decided_at
+        - auction_version
+        - result
+        - rejection
+      additionalProperties: false
+      properties:
+        idempotency_key: { type: string, minLength: 16, maxLength: 128 }
+        auction_id: { type: string, format: uuid }
+        status: { type: string, enum: [accepted, rejected] }
+        http_status:
+          type: integer
+          enum: [201, 403, 409, 422]
+          description: The status code `placeBid` returned.
+        rejection_code:
+          description: Null when the bid was accepted.
+          oneOf:
+            - $ref: '#/components/schemas/BidRejectionCode'
+            - $ref: '#/components/schemas/NullValue'
+        amount:
+          description: The amount that was submitted.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        quote_id: { type: string, format: uuid, nullable: true }
+        decided_at:
+          type: string
+          format: date-time
+          description: The database time of the decision.
+        auction_version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The auction's `version` after the decision.
+        result:
+          description: The body `placeBid` returned for an accepted bid. Null when it was rejected.
+          oneOf:
+            - $ref: '#/components/schemas/PlaceBidResult'
+            - $ref: '#/components/schemas/NullValue'
+        rejection:
+          description: The body `placeBid` returned for a rejected bid. Null when it was accepted.
+          oneOf:
+            - $ref: '#/components/schemas/BidRejection'
+            - $ref: '#/components/schemas/NullValue'
+      example:
+        idempotency_key: 6f1c2f0a-9b7e-4d1a-8f3c-2a5b7c9d0e1f
+        auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        status: accepted
+        http_status: 201
+        rejection_code: null
+        amount: { amount: "8475000.00", currency: PKR }
+        quote_id: c2a4e8f0-1b3d-4f6a-8c9e-0d1f2a3b4c5d
+        decided_at: "2026-12-23T11:02:36Z"
+        auction_version: 18
+        result:
+          status: accepted
+          bid:
+            seq: 15
+            alias: Bidder 6
+            amount: { amount: "8475000.00", currency: PKR }
+            accepted_at: "2026-12-23T11:02:36Z"
+            extended: false
+          state:
+            auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+            lot_number: 24
+            version: 18
+            status: live
+            phase: live
+            currency: PKR
+            opening_bid: { amount: "7900000.00", currency: PKR }
+            current_bid: { amount: "8475000.00", currency: PKR }
+            bid_count: 15
+            min_next_bid: { amount: "8500000.00", currency: PKR }
+            increment: { amount: "25000.00", currency: PKR }
+            bid_unit: { amount: "1.00", currency: PKR }
+            reserve_status: reserve_met
+            starts_at: "2026-12-17T13:00:00Z"
+            ends_at: "2026-12-24T13:00:00Z"
+            scheduled_ends_at: "2026-12-24T13:00:00Z"
+            extended: false
+            extension_count: 0
+            extension_window_seconds: 120
+            extension_seconds: 120
+            leader_alias: Bidder 6
+            last_bid:
+              seq: 15
+              alias: Bidder 6
+              amount: { amount: "8475000.00", currency: PKR }
+              accepted_at: "2026-12-23T11:02:36Z"
+              extended: false
+            result: null
+            final_amount: null
+            closed_at: null
+            server_time: "2026-12-23T11:02:36Z"
+          extended: false
+          previous_ends_at: "2026-12-24T13:00:00Z"
+        rejection: null

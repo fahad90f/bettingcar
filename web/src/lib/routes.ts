@@ -1,0 +1,120 @@
+/*
+ * Every internal URL is built here, so a route can be renamed in one place and
+ * links stay consistent across the application.
+ */
+import type { LegalDocumentKind } from '@/config/market';
+
+export const routes = {
+  home: '/',
+  auctions: '/auctions',
+  upcoming: '/auctions/upcoming',
+  results: '/results',
+  sell: '/sell',
+  howItWorks: '/how-it-works',
+  photoCredits: '/photo-credits',
+
+  help: '/help',
+  helpBuying: '/help/buying',
+  helpSelling: '/help/selling',
+  helpFees: '/help/fees',
+  helpReserves: '/help/reserves-and-extensions',
+  helpInspections: '/help/inspections',
+  helpVerificationLabels: '/help/verification-labels',
+  helpDisputes: '/help/disputes',
+  helpContact: '/help/contact',
+
+  signIn: '/sign-in',
+  signUp: '/sign-up',
+  recover: '/recover',
+
+  watchlist: '/watchlist',
+  account: '/account',
+  accountBids: '/account/bids',
+  accountWins: '/account/wins',
+  accountSavedSearches: '/account/saved-searches',
+  accountNotifications: '/account/notifications',
+  accountSettings: '/account/settings',
+  accountSecurity: '/account/security',
+  accountBidderApproval: '/account/bidder-approval',
+
+  selling: '/selling',
+  sellingProfile: '/selling/profile',
+  sellingPayout: '/selling/payout',
+  sellingNewListing: '/selling/listings/new',
+
+  admin: '/admin',
+
+  dev: '/dev',
+  devStyleguide: '/dev/styleguide',
+  devMailbox: '/dev/mailbox',
+  devAccounts: '/dev/accounts',
+} as const;
+
+/** Path prefixes that require a session. The proxy marks them private and noindex. */
+export const PRIVATE_PREFIXES = ['/account', '/selling', '/admin', '/watchlist', '/dev'] as const;
+
+/** `/lots/024-2022-honda-civic-rs` */
+export function lotPath(slug: string): string {
+  return `/lots/${encodeURIComponent(slug)}`;
+}
+
+/** URL segment of a legal document: `buyer_terms` is served at `/legal/buyer-terms`. */
+export function legalSlug(kind: LegalDocumentKind): string {
+  return kind.replaceAll('_', '-');
+}
+
+/** Inverse of `legalSlug`; undefined when the segment names no known document. */
+export function legalKindFromSlug(slug: string): LegalDocumentKind | undefined {
+  const kind = slug.replaceAll('-', '_');
+  return LEGAL_KINDS.find((known) => known === kind);
+}
+
+const LEGAL_KINDS: readonly LegalDocumentKind[] = [
+  'buyer_terms',
+  'seller_terms',
+  'auction_rules',
+  'privacy_notice',
+];
+
+/** `/legal/buyer-terms`, or `/legal/buyer-terms/0.1-draft` for a specific version. */
+export function legalPath(kind: LegalDocumentKind, version?: string): string {
+  const base = `/legal/${legalSlug(kind)}`;
+  return version ? `${base}/${encodeURIComponent(version)}` : base;
+}
+
+/** The sign-in page, returning to `next` afterwards. `next` must be a path on this site. */
+export function signInPath(next?: string): string {
+  const target = next ? safeNextPath(next, '') : '';
+  return target ? `${routes.signIn}?next=${encodeURIComponent(target)}` : routes.signIn;
+}
+
+const MAX_PATH_LENGTH = 2048;
+const INTERNAL_BASE = 'http://internal.invalid';
+
+/**
+ * Validates a post-sign-in destination that arrived in a query string. Only a
+ * same-site relative path survives: one leading slash, no scheme, no host, no
+ * backslash or control characters, and nothing that points back at the API or the
+ * sign-in pages. Anything else becomes `fallback`.
+ */
+export function safeNextPath(candidate: string | null | undefined, fallback = '/'): string {
+  if (!candidate || candidate.length > MAX_PATH_LENGTH) return fallback;
+  if (!candidate.startsWith('/') || candidate.startsWith('//')) return fallback;
+  // Browsers treat a backslash as a slash and strip tabs and newlines from URLs.
+  if (/[\\\u0000-\u001f\u007f]/.test(candidate)) return fallback;
+
+  let url: URL;
+  try {
+    url = new URL(candidate, INTERNAL_BASE);
+  } catch {
+    return fallback;
+  }
+  if (url.origin !== INTERNAL_BASE) return fallback;
+
+  const path = url.pathname;
+  const blocked = ['/api', '/_next', routes.signIn, routes.signUp, routes.recover];
+  if (blocked.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) {
+    return fallback;
+  }
+  return `${path}${url.search}${url.hash}`;
+}

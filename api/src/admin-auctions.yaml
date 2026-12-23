@@ -1,0 +1,1280 @@
+# Staff work on auctions: drafting, publishing and cancelling them, the featured
+# selection, moderation of questions and answers, and suspicious-bidding flags.
+#
+# Operations carry the tag of the domain that implements them: `bidding` (declared in
+# bidding.yaml) serves /v1/admin/auctions and /v1/admin/bidding-flags, `auctions`
+# (declared in catalogue.yaml) serves /v1/admin/questions.
+#
+# The rules common to every /v1/admin operation (staff session with MFA, permissions,
+# reasons, private data, withheld fields) are in the description of the `admin` tag in
+# admin-operations.yaml, which also defines AdminForbidden, AdminId and AdminReason.
+#
+# Shared with the other staff fragments: AdminAuctionRef and AdminBiddingFlag.
+paths:
+  /v1/admin/auctions:
+    get:
+      operationId: listAdminAuctions
+      tags: [bidding]
+      summary: List auctions in every status
+      description: |
+        Drafts that have not been published, scheduled and live lots, and closed and
+        cancelled ones, newest lot first. `status=draft` is the queue of auctions
+        awaiting approval, which is given by publishing them.
+
+        The confidential reserve is returned only to a session with `auctions.manage`.
+        For any other session it is null and `reserve` is named in `withheld`.
+        `reserve_status` says in every case whether there is a reserve and whether it
+        has been met.
+
+        Permission: `auctions.manage`, `bidding.review_suspicious` or `records.view`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/AuctionStatus' }
+          example: draft
+        - name: q
+          in: query
+          description: Matches the lot number (`24`, `024` or `Lot 24`), the make, the model and the trim. Blank is ignored.
+          schema: { type: string, maxLength: 80 }
+          example: civic
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of auctions.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAuctionList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      operationId: createAdminAuction
+      tags: [bidding]
+      summary: Draft an auction for an approved listing
+      description: |
+        Creates a draft for a listing that is `approved` and has no auction, and gives
+        it the next lot number. A draft is not public and binds nobody. It becomes an
+        auction when it is published.
+
+        - `opening_bid` is the lowest first bid, and `increment` the least by which a bid
+          must exceed the current one. Both are whole multiples of the market's bid
+          unit (`GET /v1/meta`).
+        - `reserve` is the seller's confidential reserve, or null for a lot without
+          one. The reserve is the seller's decision, so it must repeat what the seller
+          recorded on the listing (`reserve.reserve` of `getAdminListing`). It is sent
+          rather than copied so that the manager confirms the figure they are
+          scheduling under. A seller who wants another reserve changes the listing.
+        - `starts_at` is when bidding opens and `ends_at` the scheduled end. Once
+          published, the end only ever moves later, and only with an accepted bid.
+
+        Problems:
+
+        - `400 validation_failed`: for example `ends_at` is not after `starts_at`,
+          `reserve` is below `opening_bid`, or an amount is not a multiple of the bid unit.
+          `errors` names each field.
+        - `409 auction_exists`: the listing already has an auction.
+        - `422 listing_not_approved`: the listing does not exist or is not `approved`.
+        - `422 reserve_mismatch`: `reserve` is not the reserve recorded on the listing.
+
+        Permission: `auctions.manage`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminAuctionDraftInput' }
+      responses:
+        '201':
+          description: The draft auction.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAuction' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/auctions/{auction_id}:
+    parameters:
+      - $ref: '#/components/parameters/AuctionId'
+    get:
+      operationId: getAdminAuction
+      tags: [bidding]
+      summary: Get an auction with its terms, bid ledger, events and outcome
+      description: |
+        Everything staff can know about a lot: its terms, its live state, the whole bid
+        ledger, the bidders, every committed event, the outcome, any cancellation, the
+        suspicious-bidding flags and, for a draft, what still blocks publication.
+
+        Three parts are confidential and go only to the roles that need them:
+
+        | Part | Returned to | Otherwise |
+        |---|---|---|
+        | `terms.reserve` | `auctions.manage` | null, with `reserve` in `withheld` |
+        | `bidders[].user`, the account behind each alias | `bidding.review_suspicious` | null, with `bidder_accounts` in `withheld` |
+        | `flags`, which name the accounts under review | `bidding.review_suspicious` | empty, with `flags` in `withheld` |
+
+        The ledger itself names bidders by their alias, exactly as the public history
+        does. Only `bidders` connects an alias to an account, and it exists for abuse
+        review. A response that includes the reserve or the bidder accounts is recorded
+        in the audit log (`record.viewed`).
+
+        Permission: `auctions.manage`, `bidding.review_suspicious` or `records.view`.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The auction.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAuction' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    patch:
+      operationId: updateAdminAuction
+      tags: [bidding]
+      summary: Change the terms of a draft auction
+      description: |
+        Only the properties sent are changed, and the result must satisfy the rules of
+        `createAdminAuction`. A `reserve` of null means no reserve. Leaving `reserve`
+        out keeps the one the draft has.
+
+        Only a draft can change. Publication freezes the terms, and the database
+        refuses any later change to them: `409 auction_not_draft`.
+
+        - `400 validation_failed`: the resulting terms are not valid. `errors` names
+          each field.
+        - `422 reserve_mismatch`: the resulting reserve is not the reserve recorded on
+          the listing.
+
+        Permission: `auctions.manage`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminAuctionDraftPatch' }
+            example:
+              starts_at: "2026-12-29T13:00:00Z"
+              ends_at: "2027-01-05T13:00:00Z"
+              reason: The seller asked for the auction to start a day later.
+      responses:
+        '200':
+          description: The draft after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAuction' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/auctions/{auction_id}/publish:
+    parameters:
+      - $ref: '#/components/parameters/AuctionId'
+    post:
+      operationId: publishAdminAuction
+      tags: [bidding]
+      summary: Publish a draft auction
+      description: |
+        Makes the lot public. Bidding opens by itself at `starts_at`. Publication is one
+        transaction, and all of it happens or none of it:
+
+        - The listing and its evidence are frozen and the listing becomes `in_auction`.
+          From here on a material error is corrected by cancelling and relisting.
+        - The listing's reviewed photographs are published.
+        - The auction is bound to the fee schedule and the buyer terms that are current
+          at this moment. Every bid, quote and statement of this lot uses them, whatever
+          is published later.
+        - The auction's own terms are frozen and it becomes `scheduled`.
+
+        The response is the published auction.
+
+        Publication is refused with `422 publication_blocked` while anything stands in
+        its way. `blockers` lists every reason at once:
+
+        | `code` | Meaning |
+        |---|---|
+        | `listing_not_approved` | The listing is no longer `approved`, for example because the seller withdrew it. |
+        | `seller_not_verified` | The seller profile is not `verified`. |
+        | `media_not_ready` | A photograph has not finished processing. |
+        | `media_redaction_unreviewed` | A photograph has not been reviewed for redaction. |
+        | `media_redaction_pending` | A photograph is marked as needing redaction and has not been redacted. |
+        | `required_photo_missing` | A required photo slot has no usable photograph. |
+        | `reserve_mismatch` | The draft's reserve is not the reserve recorded on the listing. |
+        | `start_time_passed` | `starts_at` is not in the future. |
+        | `fee_schedule_unavailable` | No fee schedule is published for the auction's currency. |
+        | `buyer_terms_unavailable` | No buyer terms are published. |
+
+        A blocker about one photograph names it in `asset_id`. The same list is in
+        `publish_blockers` of a draft, so a console can show it before anyone tries.
+
+        `409 auction_not_draft`: the auction was already published or cancelled.
+
+        Permission: `auctions.manage`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReasonInput' }
+            example:
+              reason: Listing approved on 12 December and the seller confirmed the one-week schedule.
+      responses:
+        '200':
+          description: The published auction, now `scheduled`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAuction' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422':
+          description: Publication is blocked (`publication_blocked`). `blockers` lists every reason.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/AdminBlockedProblem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/auctions/{auction_id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/AuctionId'
+    post:
+      operationId: cancelAdminAuction
+      tags: [bidding]
+      summary: Cancel an auction, or ask for a live one to be cancelled
+      description: |
+        What happens depends on whether bidding has opened:
+
+        | The auction | Result | Permission |
+        |---|---|---|
+        | is a `draft`, or is `scheduled` and its start time has not come | It is cancelled at once: `200` with the auction. | `auctions.manage` |
+        | has opened: its start time has passed, whether or not anyone has bid | Nothing is cancelled. A `cancel_live_auction` approval request is created: `202` with the request. | `auctions.request_live_cancellation` |
+
+        A lot that has opened is cancelled only when a different member of staff
+        approves the request with `approveAdminApproval`, and the database refuses the
+        cancellation without that approval. Until then the auction runs on. If nobody
+        approves before the request expires, or before the lot closes, it is not
+        cancelled.
+
+        A cancelled auction has no winner. No bidder is bound and no sale results. The
+        bids already accepted stay in the ledger, and the lot page says the auction was
+        cancelled. The listing ends with its auction and becomes `cancelled`: the
+        vehicle can be offered again only through a new listing. To change the terms of
+        a draft, use `updateAdminAuction` instead.
+
+        The reason is sent to the seller and, for a published lot, to its bidders and
+        watchers, so write it for them. For a lot that has opened it is also the reason
+        of the approval request.
+
+        - `409 auction_not_cancellable`: the auction is closed or already cancelled, or
+          its deadline has passed and the result is being confirmed. A problem found
+          after the close is dealt with in the settlement.
+        - `409 approval_already_pending`: a cancellation request for this lot is
+          already waiting for its second seat.
+
+        Permission: as in the table.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReasonInput' }
+            example:
+              reason: The seller has told us the car was damaged in a collision this morning and can no longer be sold as described.
+      responses:
+        '200':
+          description: The auction, now `cancelled`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAuction' }
+        '202':
+          description: |
+            Bidding has opened, so nothing was cancelled. This is the approval request a
+            second member of staff has to approve.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminApproval' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/auctions/{auction_id}/featured:
+    parameters:
+      - $ref: '#/components/parameters/AuctionId'
+    put:
+      operationId: setAdminAuctionFeatured
+      tags: [bidding]
+      summary: Set or clear the featured rank of a lot
+      description: |
+        The home page features the best-ranked featured lot that is live or, when none
+        is live, the next one to start. Rank 1 is the best. A null rank takes the lot
+        out of the selection.
+
+        The rank is presentation only. It is the one property of a published auction
+        that staff can change, and it has no effect on bidding.
+
+        Permission: `auctions.manage`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminAuctionFeaturedInput' }
+            example:
+              rank: 1
+              reason: Lead lot of the week on the home page.
+      responses:
+        '200':
+          description: The auction after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAuctionSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/questions:
+    get:
+      operationId: listAdminQuestions
+      tags: [auctions]
+      summary: List questions and answers for moderation
+      description: |
+        A question a buyer asks about a lot, and the answer to it, are public only once
+        staff have published them. `status=pending` is the moderation queue: every
+        question whose own text or whose answer awaits a decision, oldest first.
+        `published` and `rejected` select by the status of the question itself, newest
+        first, as does a request without `status`.
+
+        The response names who asked and who answered. The public sees neither.
+
+        Permission: `questions.moderate`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/QuestionStatus' }
+          example: pending
+        - name: auction_id
+          in: query
+          description: Only questions about this lot.
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of questions.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminQuestionList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/questions/{id}/moderate:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: moderateAdminQuestion
+      tags: [auctions]
+      summary: Publish or reject a question or its answer
+      description: |
+        | `target` | `decision` | Result |
+        |---|---|---|
+        | `question` | `publish` | The question appears on the lot page and the seller is asked to answer it. |
+        | `question` | `reject` | The question stays hidden for good. |
+        | `answer` | `publish` | The answer appears under its question and the person who asked is told. |
+        | `answer` | `reject` | The answer stays hidden. |
+
+        `409 decision_not_applicable`: the target is not `pending`. It was already
+        decided, the question has no answer yet, or the answer belongs to a question
+        that is not `published`.
+
+        Permission: `questions.moderate`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminQuestionModerationInput' }
+            example:
+              target: question
+              decision: publish
+              reason: A fair question about the vehicle, with nothing personal in it.
+      responses:
+        '200':
+          description: The question after the decision.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminQuestion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/bidding-flags:
+    get:
+      operationId: listAdminBiddingFlags
+      tags: [bidding]
+      summary: List suspicious-bidding flags
+      description: |
+        A flag is raised by an automatic check when a pattern of bidding on a lot looks
+        coordinated. It is a prompt for a person to look, never a finding: nothing
+        happens to an account, a bid or an auction because a flag exists.
+
+        Every flag belongs to a `suspicious_bidding` case, where the review is recorded
+        and decided (`resolveAdminCase`). Resolving the case marks its flags
+        `reviewed`. Flags are listed newest first.
+
+        Permission: `bidding.review_suspicious`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/AdminBiddingFlagStatus' }
+          example: open
+        - name: auction_id
+          in: query
+          description: Only flags raised on this lot.
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of flags.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminBiddingFlagList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/bidding-flags/{id}:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    get:
+      operationId: getAdminBiddingFlag
+      tags: [bidding]
+      summary: Get a suspicious-bidding flag
+      description: |
+        The flag, the accounts it concerns and what the check based it on. Read the
+        bids themselves, with the accounts behind them, through `getAdminAuction`.
+
+        Permission: `bidding.review_suspicious`.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The flag.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminBiddingFlag' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  schemas:
+    # Auctions
+    AdminAuctionRef:
+      type: object
+      description: The minimum needed to name an auction in a staff view and link to it. Unlike a public lot reference it can name a draft.
+      required: [auction_id, lot_number, slug, title, status]
+      additionalProperties: false
+      properties:
+        auction_id: { type: string, format: uuid }
+        lot_number: { type: integer, minimum: 1 }
+        slug: { type: string, pattern: '^[0-9]{3,}(-[a-z0-9]+)+$' }
+        title: { type: string }
+        status: { $ref: '#/components/schemas/AuctionStatus' }
+      example:
+        auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        lot_number: 24
+        slug: 024-2022-honda-civic-rs
+        title: 2022 Honda Civic RS
+        status: live
+    AdminAuctionSummary:
+      type: object
+      description: An auction as it appears in the staff list.
+      required:
+        - auction_id
+        - lot_number
+        - slug
+        - title
+        - listing_id
+        - seller
+        - status
+        - phase
+        - opening_bid
+        - increment
+        - reserve
+        - reserve_status
+        - current_bid
+        - bid_count
+        - starts_at
+        - ends_at
+        - scheduled_ends_at
+        - extension_count
+        - result
+        - featured_rank
+        - open_flags
+        - pending_cancellation
+        - is_demo
+        - withheld
+        - published_at
+        - closed_at
+        - cancelled_at
+        - created_at
+      additionalProperties: false
+      properties:
+        auction_id: { type: string, format: uuid }
+        lot_number: { type: integer, minimum: 1 }
+        slug: { type: string, pattern: '^[0-9]{3,}(-[a-z0-9]+)+$' }
+        title: { type: string }
+        listing_id: { type: string, format: uuid }
+        seller: { $ref: '#/components/schemas/AdminUserRef' }
+        status: { $ref: '#/components/schemas/AuctionStatus' }
+        phase:
+          description: What the public sees. Null for a draft, and for an auction cancelled before it was published.
+          oneOf:
+            - $ref: '#/components/schemas/AuctionPhase'
+            - $ref: '#/components/schemas/NullValue'
+        opening_bid: { $ref: '#/components/schemas/Money' }
+        increment: { $ref: '#/components/schemas/Money' }
+        reserve:
+          description: The confidential reserve. Null when there is none, and when withheld.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        reserve_status: { $ref: '#/components/schemas/ReserveStatus' }
+        current_bid:
+          description: The highest accepted bid. Null until the first bid.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        bid_count: { type: integer, minimum: 0 }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time, description: 'The current deadline, including any extension.' }
+        scheduled_ends_at: { type: string, format: date-time, description: 'The end as scheduled, before any extension.' }
+        extension_count: { type: integer, minimum: 0 }
+        result:
+          description: Null until the auction is closed or cancelled.
+          oneOf:
+            - $ref: '#/components/schemas/AuctionResult'
+            - $ref: '#/components/schemas/NullValue'
+        featured_rank:
+          type: integer
+          nullable: true
+          minimum: 1
+          description: Rank in the featured selection, 1 being the best. Null when the lot is not featured.
+        open_flags: { type: integer, minimum: 0, description: Suspicious-bidding flags on this lot that have not been reviewed. }
+        pending_cancellation:
+          description: A request to cancel this live lot that waits for its second seat. Null when there is none.
+          oneOf:
+            - $ref: '#/components/schemas/AdminApprovalRef'
+            - $ref: '#/components/schemas/NullValue'
+        is_demo: { type: boolean }
+        withheld:
+          type: array
+          description: Parts left out for this session. `reserve` is null when named here.
+          items:
+            type: string
+            enum: [reserve]
+        published_at: { type: string, format: date-time, nullable: true }
+        closed_at: { type: string, format: date-time, nullable: true }
+        cancelled_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+      example:
+        auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        lot_number: 24
+        slug: 024-2022-honda-civic-rs
+        title: 2022 Honda Civic RS
+        listing_id: aa17f04c-81f9-4715-8ca0-1e94aaecf795
+        seller:
+          id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+          display_name: Sana Javed
+          email: sana.seller@demo.alder.example
+        status: live
+        phase: live
+        opening_bid: { amount: "7900000.00", currency: PKR }
+        increment: { amount: "25000.00", currency: PKR }
+        reserve: { amount: "8400000.00", currency: PKR }
+        reserve_status: reserve_met
+        current_bid: { amount: "8450000.00", currency: PKR }
+        bid_count: 14
+        starts_at: "2026-12-17T13:00:00Z"
+        ends_at: "2026-12-24T13:00:00Z"
+        scheduled_ends_at: "2026-12-24T13:00:00Z"
+        extension_count: 0
+        result: null
+        featured_rank: 1
+        open_flags: 0
+        pending_cancellation: null
+        is_demo: true
+        withheld: []
+        published_at: "2026-12-17T06:30:12Z"
+        closed_at: null
+        cancelled_at: null
+        created_at: "2026-12-16T09:15:00Z"
+    AdminAuctionList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminAuctionSummary' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    AdminAuctionTerms:
+      type: object
+      description: The terms of an auction. A draft's can still change. Publication freezes them.
+      required:
+        - currency
+        - opening_bid
+        - increment
+        - bid_unit
+        - reserve
+        - reserve_status
+        - starts_at
+        - scheduled_ends_at
+        - extension_window_seconds
+        - extension_seconds
+        - fee_schedule
+        - buyer_terms
+      additionalProperties: false
+      properties:
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        opening_bid:
+          description: The lowest first bid.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        increment:
+          description: The least by which a bid must exceed the current one.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        bid_unit:
+          description: Every bid is a whole multiple of this amount.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        reserve:
+          description: The confidential reserve. Null when there is none, and when withheld.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        reserve_status: { $ref: '#/components/schemas/ReserveStatus' }
+        starts_at: { type: string, format: date-time }
+        scheduled_ends_at: { type: string, format: date-time, description: The end as scheduled. The current deadline is `state.ends_at`. }
+        extension_window_seconds:
+          type: integer
+          minimum: 1
+          description: A bid accepted this close to the deadline extends the auction.
+        extension_seconds:
+          type: integer
+          minimum: 1
+          description: Such a bid moves the deadline to at least this long after the bid.
+        fee_schedule:
+          description: The fee schedule the auction was published with. Null for a draft.
+          oneOf:
+            - $ref: '#/components/schemas/FeeScheduleRef'
+            - $ref: '#/components/schemas/NullValue'
+        buyer_terms:
+          description: The buyer terms version every bid on the auction is bound to. Null for a draft.
+          oneOf:
+            - $ref: '#/components/schemas/TermsDocumentRef'
+            - $ref: '#/components/schemas/NullValue'
+    AdminAuctionBidder:
+      type: object
+      description: |
+        One bidder of an auction. This is the only place an alias is connected to an
+        account, and the account is included for abuse review only.
+      required: [alias, user, bid_count, highest_bid]
+      additionalProperties: false
+      properties:
+        alias: { type: string, pattern: '^Bidder [1-9][0-9]*$' }
+        user:
+          description: The account behind the alias. Null when withheld.
+          oneOf:
+            - $ref: '#/components/schemas/AdminUserRef'
+            - $ref: '#/components/schemas/NullValue'
+        bid_count: { type: integer, minimum: 1 }
+        highest_bid: { $ref: '#/components/schemas/Money' }
+    AdminBid:
+      type: object
+      description: One accepted bid as the ledger holds it. Bids are never changed or removed.
+      required: [id, seq, alias, amount, accepted_at, extended, ends_at_before, ends_at_after]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        seq: { type: integer, minimum: 1, description: 'Position in the ledger, starting at 1 and without gaps.' }
+        alias: { type: string, pattern: '^Bidder [1-9][0-9]*$' }
+        amount: { $ref: '#/components/schemas/Money' }
+        accepted_at: { type: string, format: date-time, description: The database time at which the bid was accepted. }
+        extended: { type: boolean, description: True when this bid moved the deadline. }
+        ends_at_before: { type: string, format: date-time, description: The deadline the bid was decided against. }
+        ends_at_after: { type: string, format: date-time, description: The deadline after the bid. Later than `ends_at_before` exactly when `extended` is true. }
+    AdminAuctionEvent:
+      type: object
+      description: One committed public change of an auction. Each one increased its version by one.
+      required: [version, type, occurred_at]
+      additionalProperties: false
+      properties:
+        version: { type: integer, format: int64, minimum: 2 }
+        type: { $ref: '#/components/schemas/AuctionEventType' }
+        occurred_at: { type: string, format: date-time }
+    AdminAuctionOutcome:
+      type: object
+      description: |
+        How an auction ended. It is recorded once, by the closing worker or by a
+        cancellation, and follows from the ledger: nobody chooses it.
+      required: [result, final_amount, winning_bid_id, winner_alias, decided_at, decided_by]
+      additionalProperties: false
+      properties:
+        result: { $ref: '#/components/schemas/AuctionResult' }
+        final_amount:
+          description: The sale price when sold. Otherwise the highest offer received, if any, which is not a sale price.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        winning_bid_id: { type: string, format: uuid, nullable: true, description: Set exactly when the result is `sold`. }
+        winner_alias:
+          type: string
+          nullable: true
+          pattern: '^Bidder [1-9][0-9]*$'
+          description: The winner's alias. Set exactly when the result is `sold`.
+        decided_at: { type: string, format: date-time }
+        decided_by: { type: string, description: 'What recorded the outcome, for example `closing_worker`.' }
+    AdminAuctionCancellation:
+      type: object
+      required: [cancelled_at, reason, approval_id]
+      additionalProperties: false
+      properties:
+        cancelled_at: { type: string, format: date-time }
+        reason: { type: string }
+        approval_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The two-person approval that authorised it. Null for a lot cancelled before bidding opened.
+    AdminAuction:
+      type: object
+      description: An auction as staff see it.
+      required:
+        - auction_id
+        - lot_number
+        - slug
+        - title
+        - is_demo
+        - status
+        - phase
+        - listing_id
+        - seller
+        - terms
+        - state
+        - bidders
+        - bids
+        - events
+        - outcome
+        - settlement_id
+        - cancellation
+        - pending_cancellation
+        - flags
+        - publish_blockers
+        - featured_rank
+        - withheld
+        - published_at
+        - published_by
+        - created_by
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        auction_id: { type: string, format: uuid }
+        lot_number: { type: integer, minimum: 1 }
+        slug: { type: string, pattern: '^[0-9]{3,}(-[a-z0-9]+)+$' }
+        title: { type: string }
+        is_demo: { type: boolean }
+        status: { $ref: '#/components/schemas/AuctionStatus' }
+        phase:
+          description: What the public sees. Null for a draft, and for an auction cancelled before it was published.
+          oneOf:
+            - $ref: '#/components/schemas/AuctionPhase'
+            - $ref: '#/components/schemas/NullValue'
+        listing_id: { type: string, format: uuid }
+        seller: { $ref: '#/components/schemas/AdminUserRef' }
+        terms: { $ref: '#/components/schemas/AdminAuctionTerms' }
+        state:
+          description: The public state, exactly as buyers see it. Null for an auction that was never published.
+          oneOf:
+            - $ref: '#/components/schemas/AuctionState'
+            - $ref: '#/components/schemas/NullValue'
+        bidders:
+          type: array
+          description: Everyone who has bid, in alias order.
+          items: { $ref: '#/components/schemas/AdminAuctionBidder' }
+        bids:
+          type: array
+          description: The whole ledger, in `seq` order, oldest first.
+          items: { $ref: '#/components/schemas/AdminBid' }
+        events:
+          type: array
+          description: Every committed public change, in version order.
+          items: { $ref: '#/components/schemas/AdminAuctionEvent' }
+        outcome:
+          description: Null until the auction is closed or cancelled. A cancelled draft has none.
+          oneOf:
+            - $ref: '#/components/schemas/AdminAuctionOutcome'
+            - $ref: '#/components/schemas/NullValue'
+        settlement_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The settlement opened when the lot sold.
+        cancellation:
+          description: Set for a cancelled auction.
+          oneOf:
+            - $ref: '#/components/schemas/AdminAuctionCancellation'
+            - $ref: '#/components/schemas/NullValue'
+        pending_cancellation:
+          description: A request to cancel this live lot that waits for its second seat. Null when there is none.
+          oneOf:
+            - $ref: '#/components/schemas/AdminApprovalRef'
+            - $ref: '#/components/schemas/NullValue'
+        flags:
+          type: array
+          description: Suspicious-bidding flags raised on this lot, newest first. Empty when there are none, and when withheld.
+          items: { $ref: '#/components/schemas/AdminBiddingFlag' }
+        publish_blockers:
+          type: array
+          description: What would stop a draft from being published now. Empty when nothing would, and for any auction that is not a draft.
+          items: { $ref: '#/components/schemas/AdminBlocker' }
+        featured_rank: { type: integer, nullable: true, minimum: 1 }
+        withheld:
+          type: array
+          description: Parts left out for this session, as `getAdminAuction` explains.
+          items:
+            type: string
+            enum: [reserve, bidder_accounts, flags]
+        published_at: { type: string, format: date-time, nullable: true }
+        published_by:
+          oneOf:
+            - $ref: '#/components/schemas/AdminStaffRef'
+            - $ref: '#/components/schemas/NullValue'
+        created_by:
+          oneOf:
+            - $ref: '#/components/schemas/AdminStaffRef'
+            - $ref: '#/components/schemas/NullValue'
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      example:
+        auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        lot_number: 24
+        slug: 024-2022-honda-civic-rs
+        title: 2022 Honda Civic RS
+        is_demo: true
+        status: live
+        phase: live
+        listing_id: aa17f04c-81f9-4715-8ca0-1e94aaecf795
+        seller:
+          id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+          display_name: Sana Javed
+          email: sana.seller@demo.alder.example
+        terms:
+          currency: PKR
+          opening_bid: { amount: "7900000.00", currency: PKR }
+          increment: { amount: "25000.00", currency: PKR }
+          bid_unit: { amount: "1.00", currency: PKR }
+          reserve: { amount: "8400000.00", currency: PKR }
+          reserve_status: reserve_met
+          starts_at: "2026-12-17T13:00:00Z"
+          scheduled_ends_at: "2026-12-24T13:00:00Z"
+          extension_window_seconds: 120
+          extension_seconds: 120
+          fee_schedule: { code: PK-SAMPLE, version: 1, label: Sample fee schedule (demo), is_sample: true }
+          buyer_terms: { kind: buyer_terms, version: 0.1-draft, title: Buyer Terms, needs_legal_review: true }
+        state:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          version: 17
+          status: live
+          phase: live
+          currency: PKR
+          opening_bid: { amount: "7900000.00", currency: PKR }
+          current_bid: { amount: "8450000.00", currency: PKR }
+          bid_count: 14
+          min_next_bid: { amount: "8475000.00", currency: PKR }
+          increment: { amount: "25000.00", currency: PKR }
+          bid_unit: { amount: "1.00", currency: PKR }
+          reserve_status: reserve_met
+          starts_at: "2026-12-17T13:00:00Z"
+          ends_at: "2026-12-24T13:00:00Z"
+          scheduled_ends_at: "2026-12-24T13:00:00Z"
+          extended: false
+          extension_count: 0
+          extension_window_seconds: 120
+          extension_seconds: 120
+          leader_alias: Bidder 3
+          last_bid:
+            seq: 14
+            alias: Bidder 3
+            amount: { amount: "8450000.00", currency: PKR }
+            accepted_at: "2026-12-23T09:42:17Z"
+            extended: false
+          result: null
+          final_amount: null
+          closed_at: null
+          server_time: "2026-12-23T11:00:00Z"
+        bidders:
+          - alias: Bidder 1
+            user: { id: 461ea118-a696-417b-8d92-3378f941e969, display_name: Bilal Ahmed, email: bilal.buyer@demo.alder.example }
+            bid_count: 3
+            highest_bid: { amount: "8300000.00", currency: PKR }
+          - alias: Bidder 2
+            user: { id: f8b40753-b537-4f4b-870d-a4af8361be0b, display_name: Hina Raza, email: hina.buyer@demo.alder.example }
+            bid_count: 3
+            highest_bid: { amount: "8400000.00", currency: PKR }
+          - alias: Bidder 3
+            user: { id: 2ad0b9a7-1e1c-4471-99f7-e6201a6f133c, display_name: Omar Farooq, email: omar.buyer@demo.alder.example }
+            bid_count: 3
+            highest_bid: { amount: "8450000.00", currency: PKR }
+          - alias: Bidder 4
+            user: { id: 4cbe4280-a569-49f9-8ba4-8bf0573c9d58, display_name: Zainab Malik, email: zainab.buyer@demo.alder.example }
+            bid_count: 3
+            highest_bid: { amount: "8425000.00", currency: PKR }
+          - alias: Bidder 5
+            user: { id: d87d0bb0-1378-4214-8a13-b2a28205a539, display_name: Usman Tariq, email: usman.buyer@demo.alder.example }
+            bid_count: 2
+            highest_bid: { amount: "8350000.00", currency: PKR }
+        bids:
+          - { id: b09330f2-5520-4ab0-975b-cee69ad5d21b, seq: 1, alias: Bidder 1, amount: { amount: "7900000.00", currency: PKR }, accepted_at: "2026-12-17T13:04:10Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+          - { id: 2663afc1-6011-4dcc-8463-c2927614cead, seq: 2, alias: Bidder 2, amount: { amount: "7925000.00", currency: PKR }, accepted_at: "2026-12-17T14:22:51Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+          - { id: 8c7236a2-5a7c-4b08-af22-78e1a21501b9, seq: 3, alias: Bidder 1, amount: { amount: "7975000.00", currency: PKR }, accepted_at: "2026-12-18T05:10:33Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+          - { id: b7f2e435-f720-47b1-824e-17fd28f4ee59, seq: 4, alias: Bidder 3, amount: { amount: "8000000.00", currency: PKR }, accepted_at: "2026-12-18T16:45:02Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+          - { id: fac5c296-187e-4c83-b503-0c5e236a86cb, seq: 5, alias: Bidder 2, amount: { amount: "8050000.00", currency: PKR }, accepted_at: "2026-12-19T08:31:27Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+          - { id: 6ab2fca0-6c7e-4337-b858-a9144e2e3f17, seq: 6, alias: Bidder 4, amount: { amount: "8100000.00", currency: PKR }, accepted_at: "2026-12-19T18:02:44Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+          - { id: 18f83fea-3436-4397-b758-c35622027426, seq: 7, alias: Bidder 3, amount: { amount: "8125000.00", currency: PKR }, accepted_at: "2026-12-20T07:15:09Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+          - { id: 1471d9a5-16c6-4d22-be5c-5a91498d733a, seq: 8, alias: Bidder 5, amount: { amount: "8200000.00", currency: PKR }, accepted_at: "2026-12-20T19:40:36Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+          - { id: 38c940e2-d4cb-4758-8632-577c8b4412de, seq: 9, alias: Bidder 4, amount: { amount: "8225000.00", currency: PKR }, accepted_at: "2026-12-21T10:05:58Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+          - { id: 4e87f065-6421-4b33-8d99-b0633df08f86, seq: 10, alias: Bidder 1, amount: { amount: "8300000.00", currency: PKR }, accepted_at: "2026-12-21T17:29:13Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+          - { id: 92520511-331f-4d8f-921d-d979fec16147, seq: 11, alias: Bidder 5, amount: { amount: "8350000.00", currency: PKR }, accepted_at: "2026-12-22T09:12:40Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+          - { id: 1fb9c756-a35c-4252-a385-a23eb3e0094a, seq: 12, alias: Bidder 2, amount: { amount: "8400000.00", currency: PKR }, accepted_at: "2026-12-22T15:48:21Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+          - { id: 8d43d05d-e463-4ccf-9ccf-72783fa79ee1, seq: 13, alias: Bidder 4, amount: { amount: "8425000.00", currency: PKR }, accepted_at: "2026-12-23T06:55:03Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+          - { id: 4f11d604-f382-42fe-8422-05aa35961c50, seq: 14, alias: Bidder 3, amount: { amount: "8450000.00", currency: PKR }, accepted_at: "2026-12-23T09:42:17Z", extended: false, ends_at_before: "2026-12-24T13:00:00Z", ends_at_after: "2026-12-24T13:00:00Z" }
+        events:
+          - { version: 2, type: published, occurred_at: "2026-12-17T06:30:12Z" }
+          - { version: 3, type: started, occurred_at: "2026-12-17T13:00:00Z" }
+          - { version: 4, type: bid_accepted, occurred_at: "2026-12-17T13:04:10Z" }
+          - { version: 5, type: bid_accepted, occurred_at: "2026-12-17T14:22:51Z" }
+          - { version: 6, type: bid_accepted, occurred_at: "2026-12-18T05:10:33Z" }
+          - { version: 7, type: bid_accepted, occurred_at: "2026-12-18T16:45:02Z" }
+          - { version: 8, type: bid_accepted, occurred_at: "2026-12-19T08:31:27Z" }
+          - { version: 9, type: bid_accepted, occurred_at: "2026-12-19T18:02:44Z" }
+          - { version: 10, type: bid_accepted, occurred_at: "2026-12-20T07:15:09Z" }
+          - { version: 11, type: bid_accepted, occurred_at: "2026-12-20T19:40:36Z" }
+          - { version: 12, type: bid_accepted, occurred_at: "2026-12-21T10:05:58Z" }
+          - { version: 13, type: bid_accepted, occurred_at: "2026-12-21T17:29:13Z" }
+          - { version: 14, type: bid_accepted, occurred_at: "2026-12-22T09:12:40Z" }
+          - { version: 15, type: bid_accepted, occurred_at: "2026-12-22T15:48:21Z" }
+          - { version: 16, type: bid_accepted, occurred_at: "2026-12-23T06:55:03Z" }
+          - { version: 17, type: bid_accepted, occurred_at: "2026-12-23T09:42:17Z" }
+        outcome: null
+        settlement_id: null
+        cancellation: null
+        pending_cancellation: null
+        flags: []
+        publish_blockers: []
+        featured_rank: 1
+        withheld: []
+        published_at: "2026-12-17T06:30:12Z"
+        published_by: { id: a03ab08e-137c-42cd-be05-3827df29b22d, display_name: Imran (Auctions) }
+        created_by: { id: 1ab1e75b-4143-4fe2-a075-d172bf48ea46, display_name: Farah (Admin) }
+        created_at: "2026-12-16T09:15:00Z"
+        updated_at: "2026-12-23T09:42:17Z"
+    AdminAuctionDraftInput:
+      type: object
+      required: [listing_id, opening_bid, increment, reserve, starts_at, ends_at, reason]
+      additionalProperties: false
+      properties:
+        listing_id: { type: string, format: uuid, description: An `approved` listing that has no auction. }
+        opening_bid:
+          description: The lowest first bid. Greater than zero and a multiple of the bid unit.
+          allOf:
+            - $ref: '#/components/schemas/MoneyInput'
+        increment:
+          description: The least by which a bid must exceed the current one. Greater than zero and a multiple of the bid unit.
+          allOf:
+            - $ref: '#/components/schemas/MoneyInput'
+        reserve:
+          description: |
+            The seller's confidential reserve as recorded on the listing, or null for a
+            lot without one. Not below `opening_bid`.
+          oneOf:
+            - $ref: '#/components/schemas/MoneyInput'
+            - $ref: '#/components/schemas/NullValue'
+        starts_at: { type: string, format: date-time, description: When bidding opens. }
+        ends_at:
+          type: string
+          format: date-time
+          description: The scheduled end, after `starts_at`. It is published as `scheduled_ends_at`.
+        reason: { $ref: '#/components/schemas/AdminReason' }
+      example:
+        listing_id: 21ec004c-bc1a-49c0-8c80-6b749d95ff54
+        opening_bid: "8200000"
+        increment: "25000"
+        reserve: "8900000"
+        starts_at: "2026-12-28T13:00:00Z"
+        ends_at: "2027-01-04T13:00:00Z"
+        reason: Scheduling the approved listing for the first week of January.
+    AdminAuctionDraftPatch:
+      type: object
+      required: [reason]
+      minProperties: 2
+      additionalProperties: false
+      properties:
+        opening_bid: { $ref: '#/components/schemas/MoneyInput' }
+        increment: { $ref: '#/components/schemas/MoneyInput' }
+        reserve:
+          description: Null for no reserve. Left out, the draft keeps the reserve it has.
+          oneOf:
+            - $ref: '#/components/schemas/MoneyInput'
+            - $ref: '#/components/schemas/NullValue'
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        reason: { $ref: '#/components/schemas/AdminReason' }
+    AdminAuctionFeaturedInput:
+      type: object
+      required: [rank, reason]
+      additionalProperties: false
+      properties:
+        rank:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 999
+          description: Rank in the featured selection, 1 being the best. Null to stop featuring the lot.
+        reason: { $ref: '#/components/schemas/AdminReason' }
+
+    # Questions
+    AdminQuestionAnswer:
+      type: object
+      description: The answer given to a question, with its own moderation status.
+      required: [body, status, answered_by, answered_by_role, answered_at]
+      additionalProperties: false
+      properties:
+        body: { type: string }
+        status: { $ref: '#/components/schemas/QuestionStatus' }
+        answered_by: { $ref: '#/components/schemas/AdminUserRef' }
+        answered_by_role: { $ref: '#/components/schemas/QuestionAnswerRole' }
+        answered_at: { type: string, format: date-time }
+    AdminQuestion:
+      type: object
+      description: A question about a lot as moderators see it, with the accounts behind it.
+      required:
+        - id
+        - auction
+        - body
+        - status
+        - asker
+        - answer
+        - moderated_by
+        - moderated_at
+        - moderation_reason
+        - asked_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        auction: { $ref: '#/components/schemas/AdminAuctionRef' }
+        body: { type: string }
+        status:
+          description: Moderation status of the question's own text.
+          allOf:
+            - $ref: '#/components/schemas/QuestionStatus'
+        asker: { $ref: '#/components/schemas/AdminUserRef' }
+        answer:
+          description: Null until the question has been answered.
+          oneOf:
+            - $ref: '#/components/schemas/AdminQuestionAnswer'
+            - $ref: '#/components/schemas/NullValue'
+        moderated_by:
+          description: Who decided on the question's text.
+          oneOf:
+            - $ref: '#/components/schemas/AdminStaffRef'
+            - $ref: '#/components/schemas/NullValue'
+        moderated_at: { type: string, format: date-time, nullable: true }
+        moderation_reason: { type: string, nullable: true }
+        asked_at: { type: string, format: date-time }
+      example:
+        id: 3e8b1f72-6c4d-4b9a-a1e5-7d2c9f0b6a13
+        auction:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+          status: live
+        body: Has the timing chain ever been inspected or replaced?
+        status: published
+        asker:
+          id: f8b40753-b537-4f4b-870d-a4af8361be0b
+          display_name: Hina Raza
+          email: hina.buyer@demo.alder.example
+        answer:
+          body: It was checked at the 30,000 km service and needed no work. The invoice is in the service records.
+          status: pending
+          answered_by:
+            id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+            display_name: Sana Javed
+            email: sana.seller@demo.alder.example
+          answered_by_role: seller
+          answered_at: "2026-12-19T18:22:40Z"
+        moderated_by: { id: 4b94da8a-cca1-4964-ab89-000fa5585647, display_name: Ali (Support) }
+        moderated_at: "2026-12-19T15:30:00Z"
+        moderation_reason: A fair question about the vehicle, with nothing personal in it.
+        asked_at: "2026-12-19T15:04:11Z"
+    AdminQuestionList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminQuestion' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    AdminQuestionModerationInput:
+      type: object
+      required: [target, decision, reason]
+      additionalProperties: false
+      properties:
+        target:
+          type: string
+          enum: [question, answer]
+          description: Which text the decision is about.
+        decision: { type: string, enum: [publish, reject] }
+        reason: { $ref: '#/components/schemas/AdminReason' }
+
+    # Suspicious bidding
+    AdminBiddingFlagStatus:
+      type: string
+      description: '`open` until the case the flag belongs to has been resolved.'
+      enum: [open, reviewed]
+    AdminFlagSubject:
+      type: object
+      description: An account a flag concerns.
+      required: [alias, user]
+      additionalProperties: false
+      properties:
+        alias:
+          type: string
+          nullable: true
+          pattern: '^Bidder [1-9][0-9]*$'
+          description: The account's alias in the flagged auction. Null when it has not bid there, as for a seller.
+        user: { $ref: '#/components/schemas/AdminUserRef' }
+    AdminBiddingFlag:
+      type: object
+      description: |
+        A pattern of bidding that an automatic check found worth a person's attention.
+        It proves nothing by itself and triggers nothing.
+      required: [id, auction, rule_code, subjects, evidence, status, case, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        auction: { $ref: '#/components/schemas/AdminAuctionRef' }
+        rule_code:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*$'
+          description: The check that raised the flag.
+        subjects:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/AdminFlagSubject' }
+        evidence:
+          type: object
+          description: |
+            What the check based the flag on. Its shape depends on `rule_code`. Network
+            addresses and device details are compared through keyed hashes and never
+            appear here.
+          additionalProperties: true
+        status: { $ref: '#/components/schemas/AdminBiddingFlagStatus' }
+        case:
+          description: The `suspicious_bidding` case in which the flag is reviewed.
+          oneOf:
+            - $ref: '#/components/schemas/AdminCaseRef'
+            - $ref: '#/components/schemas/NullValue'
+        created_at: { type: string, format: date-time }
+      example:
+        id: 65877264-5316-4a99-9385-0cfadc6d56d0
+        auction:
+          auction_id: 28a001bd-2c96-4b52-b2b4-97b13a1d4351
+          lot_number: 33
+          slug: 033-2020-kia-sportage-awd
+          title: 2020 KIA Sportage AWD
+          status: live
+        rule_code: shared_device
+        subjects:
+          - alias: Bidder 4
+            user:
+              id: 4cbe4280-a569-49f9-8ba4-8bf0573c9d58
+              display_name: Zainab Malik
+              email: zainab.buyer@demo.alder.example
+          - alias: Bidder 5
+            user:
+              id: d87d0bb0-1378-4214-8a13-b2a28205a539
+              display_name: Usman Tariq
+              email: usman.buyer@demo.alder.example
+        evidence:
+          bids_from_same_device: 5
+          first_seen_together_at: "2026-12-20T19:40:36Z"
+        status: open
+        case:
+          id: ac655bd2-02b7-4697-ba43-b3c78dab80ff
+          case_number: 1039
+          type: suspicious_bidding
+          status: open
+        created_at: "2026-12-22T09:12:45Z"
+    AdminBiddingFlagList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminBiddingFlag' }
+        page: { $ref: '#/components/schemas/PageInfo' }

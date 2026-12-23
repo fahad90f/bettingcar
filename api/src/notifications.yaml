@@ -1,0 +1,409 @@
+# Notifications: the caller's in-app notifications, how each type is delivered, and the
+# private event stream that tells an open page about new notifications and about changes
+# in the caller's bid standing.
+#
+# Shared schemas defined here: NotificationType, Notification.
+tags:
+  - name: notifications
+    description: |
+      In-app notifications, delivery preferences and the private event stream.
+
+      Every notification has a type from a fixed catalogue. Each type is delivered in the
+      app and by email unless the account holder switches a channel off. Types that
+      concern account security, money owed and its deadlines, where proceeds are paid, and
+      disputes are locked: they are always delivered on both channels.
+paths:
+  /v1/me/notifications:
+    get:
+      operationId: listNotifications
+      tags: [notifications]
+      summary: List the caller's notifications, newest first
+      description: |
+        `unread_count` is the number of unread notifications in the whole inbox, whatever
+        the page and the filter, so one request can fill both the list and the badge.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: unread
+          in: query
+          description: When true, keep only notifications that have not been read.
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of notifications.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/notifications/{id}/read:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Identifier of one of the caller's notifications.
+        schema: { type: string, format: uuid }
+    post:
+      operationId: markNotificationRead
+      tags: [notifications]
+      summary: Mark a notification as read
+      description: Idempotent. Marking a notification that is already read succeeds and keeps its original `read_at`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200': { $ref: '#/components/responses/OkResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/notifications/read-all:
+    post:
+      operationId: markAllNotificationsRead
+      tags: [notifications]
+      summary: Mark every notification as read
+      description: |
+        Marks the notifications that exist when the request is handled. One that arrives a
+        moment later stays unread, so read the count again afterwards.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200': { $ref: '#/components/responses/OkResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/notification-preferences:
+    get:
+      operationId: getNotificationPreferences
+      tags: [notifications]
+      summary: Get how each type of notification is delivered
+      description: |
+        One entry for every type in the catalogue, in catalogue order, with the words to
+        show for it. A type the account holder never changed is delivered on both channels.
+
+        A saved search has its own switches as well: a match is delivered on a channel
+        only when both the search and the `saved_search_match` type allow it.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The preferences for every type.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPreferences' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    put:
+      operationId: saveNotificationPreferences
+      tags: [notifications]
+      summary: Choose how types of notification are delivered
+      description: |
+        Sets the channels of the types listed. A type that is left out keeps its setting,
+        so a client that knows only some types cannot reset the others. Each type may
+        appear once.
+
+        A locked type is always delivered on both channels. Sending `false` for one of its
+        channels fails validation on that entry with the field code `locked`; nothing is
+        saved.
+
+        Switching the email channel on does not make email available: when this deployment
+        has no mail sender (`GET /v1/meta`, `features.email_available`), nothing is sent
+        whatever is stored here.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotificationPreferencesInput' }
+            example:
+              preferences:
+                - { type: closing_soon, in_app: true, email: false }
+                - { type: saved_search_match, in_app: true, email: true }
+      responses:
+        '200':
+          description: The preferences for every type after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPreferences' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/events:
+    get:
+      operationId: streamMyEvents
+      tags: [notifications]
+      summary: Follow the caller's notifications and bid standing through server-sent events
+      description: |
+        A private `text/event-stream` for the signed-in account. It carries small pings so
+        that an open page can update its badges and prompts without polling. Every event is
+        framed as an `event:` line with its name and one `data:` line of JSON:
+
+        | Event | `data` | Sent |
+        |---|---|---|
+        | `ready` | `UserStreamReady` | once, when the connection opens |
+        | `notification` | `UserStreamNotification` | when a notification is created for the caller |
+        | `bid_standing` | `UserStreamBidStanding` | when the caller's standing in an auction changes |
+        | `resync` | `UserStreamResync` | in place of events dropped for a slow connection |
+        | `heartbeat` | `StreamHeartbeat` | every 15 seconds |
+
+        - The stream is a hint, never a record. Events carry no `id` and nothing is
+          replayed: after `ready` or `resync`, and after any reconnection, read the counts
+          and lists again (`GET /v1/me/overview`, `GET /v1/me/notifications`).
+        - `bid_standing` says where the caller now stands, not at what price. Read the
+          auction's state for that. It is sent for auctions the caller has bid on: when
+          they are outbid, when they take the lead and when the auction ends.
+        - Events concern the caller alone. No event names another user, and none reveals a
+          reserve value.
+        - When heartbeats stop arriving the connection is stale: fall back to polling.
+        - The server ends the stream when the session ends. A reconnection then answers
+          `401`, after which `EventSource` stops trying.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The event stream. It stays open until the session ends or the client disconnects.
+          content:
+            text/event-stream:
+              x-sse-events:
+                ready: { $ref: '#/components/schemas/UserStreamReady' }
+                notification: { $ref: '#/components/schemas/UserStreamNotification' }
+                bid_standing: { $ref: '#/components/schemas/UserStreamBidStanding' }
+                resync: { $ref: '#/components/schemas/UserStreamResync' }
+                heartbeat: { $ref: '#/components/schemas/StreamHeartbeat' }
+              example: |
+                event: bid_standing
+                data: {"auction_id":"0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24","lot_number":24,"standing":"outbid","version":19}
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  schemas:
+    NotificationType:
+      type: string
+      description: |
+        The catalogue of notification types.
+
+        For buyers: `outbid`, `closing_soon`, `auction_won`, `auction_lost`,
+        `watchlist_starting`, `saved_search_match`, `question_answered`,
+        `viewing_request_updated`. For sellers: `auction_sold_seller`,
+        `auction_unsold_seller`, the five `listing_*` types, `question_received`,
+        `viewing_request_received`, `payout_released`, `payout_destination_decided`. For
+        both sides of a sale: `auction_cancelled`, the four `payment_*` types,
+        `handover_update`, `dispute_opened`, `dispute_resolved`. About the account:
+        `bidder_approved`, `bidder_rejected`, `seller_verified`, `seller_rejected`,
+        `account_security`.
+      enum:
+        - outbid
+        - closing_soon
+        - auction_won
+        - auction_lost
+        - auction_sold_seller
+        - auction_unsold_seller
+        - auction_cancelled
+        - payment_due
+        - payment_received
+        - payment_failed
+        - payment_overdue
+        - handover_update
+        - listing_submitted
+        - listing_changes_requested
+        - listing_approved
+        - listing_rejected
+        - listing_scheduled
+        - question_received
+        - question_answered
+        - viewing_request_received
+        - viewing_request_updated
+        - bidder_approved
+        - bidder_rejected
+        - seller_verified
+        - seller_rejected
+        - watchlist_starting
+        - saved_search_match
+        - dispute_opened
+        - dispute_resolved
+        - payout_released
+        - payout_destination_decided
+        - account_security
+    NotificationGroup:
+      type: string
+      description: How the types are grouped on the preferences page.
+      enum: [bidding, selling, sales, account]
+    Notification:
+      type: object
+      description: One in-app notification. The text is written by the server and is ready to show.
+      required: [id, type, title, body, link_path, read_at, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/NotificationType' }
+        title: { type: string }
+        body: { type: string }
+        link_path:
+          type: string
+          nullable: true
+          pattern: '^/'
+          description: Path in the web application that the notification opens. Null when it leads nowhere.
+        read_at: { type: string, format: date-time, nullable: true, description: Null while the notification is unread. }
+        created_at: { type: string, format: date-time }
+      example:
+        id: 6e2a9f4c-8d17-4b53-a6c0-1f5d3e7b9a82
+        type: auction_won
+        title: You won Lot 024
+        body: Your bid of PKR 8,475,000 won the 2022 Honda Civic RS. Pay PKR 8,559,750 by Sun 27 Dec 2026, 18:00 PKT.
+        link_path: /account/wins/8c1f4a6e-2b7d-4e90-b3a5-6d0e9f1c2b74
+        read_at: null
+        created_at: "2026-12-24T13:00:02Z"
+    NotificationList:
+      type: object
+      required: [items, page, unread_count]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Notification' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+        unread_count: { type: integer, minimum: 0, description: Unread notifications in the whole inbox. }
+    NotificationPreference:
+      type: object
+      required: [type, group, label, description, in_app, email, locked]
+      additionalProperties: false
+      properties:
+        type: { $ref: '#/components/schemas/NotificationType' }
+        group: { $ref: '#/components/schemas/NotificationGroup' }
+        label: { type: string, description: A short name for the type. }
+        description:
+          type: string
+          description: When the notification is sent, in a sentence.
+        in_app: { type: boolean }
+        email: { type: boolean }
+        locked:
+          type: boolean
+          description: True for a type that cannot be switched off. Both channels are then true.
+      example:
+        type: outbid
+        group: bidding
+        label: Outbid
+        description: When another bidder beats your leading bid.
+        in_app: true
+        email: true
+        locked: false
+    NotificationPreferences:
+      type: object
+      required: [preferences]
+      additionalProperties: false
+      properties:
+        preferences:
+          type: array
+          description: Every type of the catalogue, once.
+          items: { $ref: '#/components/schemas/NotificationPreference' }
+      example:
+        preferences:
+          - type: outbid
+            group: bidding
+            label: Outbid
+            description: When another bidder beats your leading bid.
+            in_app: true
+            email: true
+            locked: false
+          - type: closing_soon
+            group: bidding
+            label: Closing soon
+            description: Shortly before the deadline of a lot you watch or have bid on.
+            in_app: true
+            email: false
+            locked: false
+          - type: auction_won
+            group: bidding
+            label: Auction won
+            description: When a lot closes with your bid as the winner. It starts the payment window.
+            in_app: true
+            email: true
+            locked: true
+          - type: payment_due
+            group: sales
+            label: Payment due
+            description: A reminder before the payment deadline of a lot you won.
+            in_app: true
+            email: true
+            locked: true
+    NotificationPreferencesInput:
+      type: object
+      required: [preferences]
+      additionalProperties: false
+      properties:
+        preferences:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            type: object
+            required: [type, in_app, email]
+            additionalProperties: false
+            properties:
+              type: { $ref: '#/components/schemas/NotificationType' }
+              in_app: { type: boolean }
+              email: { type: boolean }
+
+    # Private event stream payloads
+    UserStreamReady:
+      type: object
+      description: '`data` of the `ready` event: the connection is open and these are the caller''s current counts.'
+      required: [unread_notifications, server_time]
+      additionalProperties: false
+      properties:
+        unread_notifications: { type: integer, minimum: 0 }
+        server_time: { type: string, format: date-time }
+      example:
+        unread_notifications: 2
+        server_time: "2026-12-23T11:00:00.000Z"
+    UserStreamNotification:
+      type: object
+      description: '`data` of a `notification` event: a notification that was just created for the caller.'
+      required: [notification, unread_notifications]
+      additionalProperties: false
+      properties:
+        notification: { $ref: '#/components/schemas/Notification' }
+        unread_notifications: { type: integer, minimum: 0, description: The unread count including this notification. }
+    UserStreamBidStanding:
+      type: object
+      description: |
+        `data` of a `bid_standing` event: the caller's standing in one auction changed. It
+        carries no price and names nobody else.
+      required: [auction_id, lot_number, standing, version]
+      additionalProperties: false
+      properties:
+        auction_id: { type: string, format: uuid }
+        lot_number: { type: integer, minimum: 1 }
+        standing: { $ref: '#/components/schemas/MyBidStanding' }
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The auction's `version` at which the standing changed. Ignore an event older than the state already held.
+      example:
+        auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        lot_number: 24
+        standing: outbid
+        version: 19
+    UserStreamResync:
+      type: object
+      description: '`data` of a `resync` event: events were discarded and the caller''s counts and lists must be read again.'
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          enum: [events_dropped]
+          description: The connection was too slow and events were discarded.

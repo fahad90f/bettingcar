@@ -1,0 +1,76 @@
+# sqlc configuration for the auctions domain.
+#
+#   sqlc generate -f internal/auctions/sqlc.yaml      (or `make sqlc` for every domain)
+#
+# The schema is the goose migrations themselves, so the generated code always matches
+# the reviewed data model. Queries live in ./queries; the generated package is ./store
+# and is committed. The eight domain files differ only in this header: keep the
+# options and overrides the same everywhere so that a column has one Go type.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: ../../db/migrations
+    queries: ./queries
+    gen:
+      go:
+        package: store
+        out: ./store
+        sql_package: pgx/v5
+        # NULL is a nil pointer, never a pgtype wrapper or a zero value.
+        emit_pointers_for_null_types: true
+        # A list query with no rows returns an empty slice, which encodes as [].
+        emit_empty_slices: true
+        # Only the tables this domain's queries touch get a model struct.
+        omit_unused_structs: true
+        initialisms: [id, ip, url, html, csrf, mfa, sms, totp, vin, iban]
+        overrides:
+          - db_type: uuid
+            go_type: { import: github.com/google/uuid, type: UUID }
+          - db_type: uuid
+            nullable: true
+            go_type: { import: github.com/google/uuid, type: UUID, pointer: true }
+          - db_type: timestamptz
+            go_type: { import: time, type: Time }
+          - db_type: timestamptz
+            nullable: true
+            go_type: { import: time, type: Time, pointer: true }
+          - db_type: date
+            go_type: { import: time, type: Time }
+          - db_type: date
+            nullable: true
+            go_type: { import: time, type: Time, pointer: true }
+          - db_type: pg_catalog.interval
+            go_type: { import: time, type: Duration }
+          - db_type: pg_catalog.interval
+            nullable: true
+            go_type: { import: time, type: Duration, pointer: true }
+          # JSON columns pass through as bytes; the code that owns their shape decodes them.
+          - db_type: jsonb
+            go_type: { type: "[]byte" }
+          - db_type: jsonb
+            nullable: true
+            go_type: { type: "[]byte" }
+          - db_type: citext
+            go_type: string
+          - db_type: citext
+            nullable: true
+            go_type: { type: string, pointer: true }
+          - db_type: inet
+            go_type: { import: net/netip, type: Addr }
+          - db_type: inet
+            nullable: true
+            go_type: { import: net/netip, type: Addr, pointer: true }
+          # sqlc cannot infer the type of this CASE expression in the view (it would
+          # generate interface{}); both of its branches are bigint.
+          - column: public_auctions.min_next_bid_minor
+            go_type: int64
+          # A generated column over two NOT NULL columns: never NULL.
+          - column: bids.extended
+            go_type: bool
+          - column: public_bids.extended
+            go_type: bool
+          # Marker positions are fractions of an image, not money.
+          - column: condition_findings.marker_x
+            go_type: { type: float64, pointer: true }
+          - column: condition_findings.marker_y
+            go_type: { type: float64, pointer: true }

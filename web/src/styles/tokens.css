@@ -1,0 +1,240 @@
+/*
+ * Design tokens. Tailwind reads the @theme block and generates utilities from it
+ * (bg-page, text-graphite, text-title-1, rounded-md, shadow-overlay ...). Tailwind's
+ * default palette, type scale, radii and shadows are cleared so that only these values
+ * exist. Colour values are mirrored in palette.ts, where a unit test measures every
+ * text/background pair and fails if the two files drift apart.
+ */
+@theme {
+  /* --- Colour ---------------------------------------------------------------- */
+  --color-*: initial;
+
+  --color-page: #f8f8f5; /* warm white page background */
+  --color-surface: #ffffff; /* cards, panels, form controls */
+  --color-sunken: #f1f3ef; /* quiet tinted panels: table heads, placeholders */
+  --color-ink: #18211f; /* primary text */
+  --color-graphite: #53615c; /* secondary text */
+  --color-subtle: #5f6d68; /* placeholder and tertiary text */
+  --color-disabled: #8a9591; /* disabled text; exempt from contrast rules */
+  --color-mineral: #dde2de; /* decorative dividers only, never a control edge */
+  --color-control: #74827c; /* control boundaries: 3:1 or better on every surface */
+
+  --color-green: #134c3f; /* primary actions, links, focus */
+  --color-green-hover: #0e3b31;
+  --color-green-active: #0a2e26;
+  --color-green-border: #3f7a6a;
+  --color-green-tint: #e7efeb;
+
+  --color-amber: #7a4b00; /* attention: text */
+  --color-amber-border: #b26f00;
+  --color-amber-tint: #faf1dd;
+
+  --color-red: #a1261c; /* errors and destructive actions: text and fills */
+  --color-red-hover: #861f17;
+  --color-red-border: #c4392d;
+  --color-red-tint: #fbece9;
+
+  --color-inverse: #18211f; /* dark surfaces */
+  --color-on-inverse: #f8f8f5;
+  --color-on-inverse-muted: #b9c4bf;
+  --color-inverse-rule: #3a4643;
+
+  --color-white: #ffffff;
+  --color-scrim: rgb(24 33 31 / 0.48); /* behind dialogs and sheets */
+
+  /* --- Type ------------------------------------------------------------------ */
+  --font-sans:
+    var(--font-ui-sans), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue',
+    Arial, sans-serif;
+  --font-serif: var(--font-title-serif), 'Iowan Old Style', Georgia, 'Times New Roman', serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+
+  --text-*: initial;
+
+  /* Fluid titles: the first value is the size at 320px, the last at 1280px and up. */
+  --text-display: clamp(2rem, 1.5rem + 2.5vw, 3.5rem); /* 32 to 56 */
+  --text-display--line-height: 1.08;
+  --text-display--letter-spacing: -0.02em;
+  --text-title-1: clamp(1.75rem, 1.5rem + 1.25vw, 2.5rem); /* 28 to 40 */
+  --text-title-1--line-height: 1.14;
+  --text-title-1--letter-spacing: -0.015em;
+  --text-title-2: clamp(1.375rem, 1.25rem + 0.625vw, 1.75rem); /* 22 to 28 */
+  --text-title-2--line-height: 1.22;
+  --text-title-2--letter-spacing: -0.01em;
+  --text-title-3: 1.25rem; /* 20 */
+  --text-title-3--line-height: 1.75rem;
+  --text-title-3--letter-spacing: -0.005em;
+  --text-lead: 1.125rem; /* 18 */
+  --text-lead--line-height: 1.75rem;
+  --text-body: 1rem; /* 16, the smallest size for running text */
+  --text-body--line-height: 1.5rem;
+  --text-small: 0.875rem; /* 14, labels and supporting detail */
+  --text-small--line-height: 1.25rem;
+  --text-micro: 0.75rem; /* 12, eyebrows and badges only */
+  --text-micro--line-height: 1rem;
+
+  --tracking-*: initial;
+  --tracking-tight: -0.015em;
+  --tracking-normal: 0em;
+  --tracking-wide: 0.08em; /* uppercase eyebrows */
+
+  /* --- Space, shape, depth ----------------------------------------------------- */
+  --spacing: 0.25rem; /* every spacing utility is a multiple of 4px */
+  /* Named distances, usable with any spacing utility: px-margin, gap-gutter, py-section.
+     Avoid names that follow an existing utility prefix: a token called "grid" would
+     turn `inline-grid` into an inline-size. */
+  --spacing-margin: clamp(1rem, 0.25rem + 3.75vw, 3.5rem); /* page margin: 16 to 56 */
+  --spacing-gutter: clamp(1rem, 0.667rem + 1.667vw, 2rem); /* gap between columns: 16 to 32 */
+  --spacing-section: clamp(2.5rem, 1.5rem + 5vw, 5.5rem); /* between page sections */
+  --spacing-header: 3.5rem; /* sticky header height; 4rem from the lg breakpoint */
+
+  --container-page: 85rem; /* 1360px: the widest content */
+  --container-content: 65rem; /* 1040px: account and staff pages */
+  --container-reading: 45rem; /* 720px: help, legal, long-form text */
+  --container-form: 30rem; /* 480px: sign-in and other single-column forms */
+
+  --radius-*: initial;
+  --radius-sm: 0.25rem; /* 4px: badges, checkboxes */
+  --radius-md: 0.375rem; /* 6px: buttons, inputs */
+  --radius-lg: 0.5rem; /* 8px: cards, dialogs, photographs */
+
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  /* The one shadow in the system: floating layers only. */
+  --shadow-overlay: 0 12px 32px -8px rgb(24 33 31 / 0.16), 0 2px 6px -2px rgb(24 33 31 / 0.08);
+
+  /* --- Motion ---------------------------------------------------------------- */
+  --ease-*: initial;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: var(--ease-out);
+
+  --animate-*: initial;
+  --animate-fade-in: fade-in var(--duration-base) var(--ease-out);
+  --animate-fade-out: fade-out var(--duration-fast) var(--ease-in);
+  --animate-pop-in: pop-in var(--duration-base) var(--ease-out);
+  --animate-pop-out: pop-out var(--duration-fast) var(--ease-in);
+  --animate-rise-in: rise-in var(--duration-slow) var(--ease-out);
+  --animate-rise-out: rise-out var(--duration-base) var(--ease-in);
+  --animate-slide-in: slide-in var(--duration-slow) var(--ease-out);
+  --animate-slide-out: slide-out var(--duration-base) var(--ease-in);
+  --animate-collapse-down: collapse-down var(--duration-slow) var(--ease-out);
+  --animate-collapse-up: collapse-up var(--duration-base) var(--ease-in);
+  --animate-spin: spin 0.9s linear infinite;
+  /* Starts after 200ms, covers a third of the way in the next half second, then slows
+     and stops short of the end. With reduced motion the line simply appears, still
+     after the delay. */
+  --animate-progress: progress 8s cubic-bezier(0.1, 0.7, 0.1, 1) 200ms forwards;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  /* Popovers, menus, tooltips, dialogs: a small lift, never a bounce. */
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes pop-out {
+    to {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  /* Bottom sheets. */
+  @keyframes rise-in {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes rise-out {
+    to {
+      transform: translateY(100%);
+    }
+  }
+  /* Side panels; --sheet-offset is 100% or -100% depending on the side. */
+  @keyframes slide-in {
+    from {
+      transform: translateX(var(--sheet-offset, 100%));
+    }
+  }
+  @keyframes slide-out {
+    to {
+      transform: translateX(var(--sheet-offset, 100%));
+    }
+  }
+  @keyframes collapse-down {
+    from {
+      height: 0;
+    }
+    to {
+      height: var(--radix-accordion-content-height);
+    }
+  }
+  @keyframes collapse-up {
+    from {
+      height: var(--radix-accordion-content-height);
+    }
+    to {
+      height: 0;
+    }
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes progress {
+    from {
+      scale: 0 1;
+    }
+    to {
+      scale: 0.9 1;
+    }
+  }
+}
+
+/* Tokens that are not Tailwind theme keys. */
+:root {
+  /* Motion durations: 120 to 200ms, nothing slower. */
+  --duration-fast: 120ms;
+  --duration-base: 160ms;
+  --duration-slow: 200ms;
+
+  /* Focus ring. Dark surfaces set data-surface="inverse" to switch to the light ring. */
+  --ring-color: var(--color-green);
+  --ring-width: 2px;
+  --ring-offset: 2px;
+
+  /* Stacking order. */
+  --z-sticky: 20;
+  --z-header: 30;
+  --z-overlay: 40;
+  --z-dialog: 50;
+  --z-popover: 60;
+  --z-toast: 70;
+  --z-tooltip: 80;
+  --z-skip-link: 90;
+}
+
+@media (min-width: 64rem) {
+  :root {
+    --spacing-header: 4rem;
+  }
+}
+
+[data-surface='inverse'] {
+  --ring-color: var(--color-on-inverse);
+}

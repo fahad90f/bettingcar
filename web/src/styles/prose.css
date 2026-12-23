@@ -1,0 +1,131 @@
+/*
+ * Long-form text: help articles, legal documents, staff guidance. Wrap rendered
+ * markdown or hand-written content in <Prose> (components/ui/prose.tsx).
+ */
+@layer components {
+  .prose {
+    max-width: 68ch;
+    color: var(--color-ink);
+    font-size: var(--text-body);
+    line-height: 1.65;
+  }
+
+  .prose > * + * {
+    margin-top: 1.25em;
+  }
+  /* Whatever comes first starts flush, including a section heading and its rule. */
+  .prose > :first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .prose :where(h1, h2, h3) {
+    font-family: var(--font-serif);
+    font-synthesis-style: none;
+    font-weight: 500;
+    color: var(--color-ink);
+  }
+  .prose h1 {
+    font-size: var(--text-title-1);
+    line-height: var(--text-title-1--line-height);
+    letter-spacing: var(--text-title-1--letter-spacing);
+  }
+  .prose h2 {
+    font-size: var(--text-title-2);
+    line-height: var(--text-title-2--line-height);
+    letter-spacing: var(--text-title-2--letter-spacing);
+    margin-top: 2.25em;
+    padding-top: 1.25em;
+    border-top: 1px solid var(--color-mineral);
+  }
+  .prose h3 {
+    font-size: var(--text-title-3);
+    line-height: var(--text-title-3--line-height);
+    font-weight: 600;
+    margin-top: 2em;
+  }
+  .prose h4 {
+    font-weight: 600;
+    margin-top: 1.75em;
+  }
+  .prose :where(h2, h3, h4) + * {
+    margin-top: 0.6em;
+  }
+
+  .prose a {
+    color: var(--color-green);
+    text-decoration-line: underline;
+    transition: color var(--duration-fast) var(--ease-out);
+  }
+  .prose a:hover {
+    color: var(--color-green-hover);
+    text-decoration-thickness: 2px;
+  }
+
+  .prose strong {
+    font-weight: 600;
+  }
+
+  .prose :where(ul, ol) {
+    padding-left: 1.5em;
+  }
+  .prose ul {
+    list-style: disc;
+  }
+  .prose ol {
+    list-style: decimal;
+  }
+  .prose li + li {
+    margin-top: 0.4em;
+  }
+  .prose li::marker {
+    color: var(--color-graphite);
+    font-variant-numeric: tabular-nums;
+  }
+  .prose :where(li) > :where(ul, ol) {
+    margin-top: 0.4em;
+  }
+
+  .prose blockquote {
+    padding-left: 1.25em;
+    border-left: 2px solid var(--color-control);
+    color: var(--color-graphite);
+  }
+
+  .prose hr {
+    margin-block: 2.5em;
+    border-top: 1px solid var(--color-mineral);
+  }
+
+  .prose table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-small);
+    line-height: var(--text-small--line-height);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+  .prose :where(th, td) {
+    padding: 0.625rem 0.75rem;
+    border-bottom: 1px solid var(--color-mineral);
+    text-align: left;
+    vertical-align: top;
+  }
+  .prose th {
+    font-weight: 600;
+    border-bottom-color: var(--color-control);
+  }
+
+  .prose :where(code, kbd) {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    padding: 0.1em 0.3em;
+    border-radius: var(--radius-sm);
+    background-color: var(--color-sunken);
+  }
+
+  .prose small {
+    font-size: var(--text-small);
+    color: var(--color-graphite);
+  }
+}

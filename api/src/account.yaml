@@ -1,0 +1,544 @@
+# The account home: the profile, bidder approval, the caller's bids and the counts shown on
+# the account page.
+#
+# Operations carry the tag of the domain that implements them. `identity` (declared in
+# identity.yaml) owns the profile and bidder approval; `bidding` (declared in bidding.yaml)
+# owns the bid ledger, so it serves the caller's bids and the account counts.
+#
+# Shared schemas defined here: Account, BidderStatus, BidderProfile, MyBid, MyBidStanding.
+paths:
+  /v1/me:
+    get:
+      operationId: getAccount
+      tags: [identity]
+      summary: Get the signed-in account
+      description: |
+        The account's contact details, how far each is verified and a summary of its
+        sign-in methods. Only the account holder ever receives this.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The account.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    patch:
+      operationId: updateAccount
+      tags: [identity]
+      summary: Change the account's name or city
+      description: |
+        Only the properties sent are changed. The email address, the mobile number and the
+        password have their own operations in the `identity` group, because each needs a
+        verification step.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountPatch' }
+            example:
+              city: Lahore
+      responses:
+        '200':
+          description: The account after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/bidder-profile:
+    get:
+      operationId: getBidderProfile
+      tags: [identity]
+      summary: Get the caller's bidder approval profile
+      description: |
+        An account that has saved nothing yet receives an empty profile with status
+        `draft`, so the form can be rendered from this response alone. The national identity
+        number is never returned: `national_id_last4` shows its last four characters once
+        one has been stored.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The profile.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BidderProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    put:
+      operationId: saveBidderProfile
+      tags: [identity]
+      summary: Save the bidder approval profile as a draft
+      description: |
+        Replaces the editable details. A draft may be incomplete: send `null` for what is
+        not known yet. `national_id_number` is the exception to replacement: leave it out to
+        keep the number already stored, or send it to store a new one. It is encrypted at
+        once and cannot be read back.
+
+        `id_document_asset_id` names an upload the caller made with the purpose
+        `identity_document` (see `createUpload`); any other asset fails validation on that
+        property.
+
+        A profile can be saved while it is `draft` or `rejected`; saving a rejected profile
+        makes it a draft again. While it is `pending`, `approved` or `suspended` the answer
+        is `409 bidder_profile_locked`. Staff accounts cannot bid and answer
+        `403 forbidden`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BidderProfileInput' }
+      responses:
+        '200':
+          description: The profile as saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BidderProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/bidder-profile/submit:
+    post:
+      operationId: submitBidderProfile
+      tags: [identity]
+      summary: Submit the bidder approval profile for review
+      description: |
+        Hands the saved draft to staff. The status becomes `pending` and the details can no
+        longer be edited. The decision arrives as a notification; approval is a review of
+        the details given, not a credit check.
+
+        - The email address and the mobile number must both be verified
+          (`403 verification_required`).
+        - Every detail must be present and the identity document must have passed its
+          checks. Otherwise the answer is `422 profile_incomplete`, with one entry in
+          `errors` for each thing to correct.
+        - A profile that is not a draft answers `409 bidder_profile_locked`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200':
+          description: The profile, now awaiting a decision.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BidderProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: |
+            `verification_required` until the email address and the mobile number are both
+            verified, `forbidden` for a staff account, or another refusal that concerns the
+            session, such as `csrf_invalid`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://alder.example/problems/forbidden
+                title: Not allowed
+                status: 403
+                code: verification_required
+                detail: Verify your mobile number before you apply to bid.
+                request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422':
+          description: '`profile_incomplete`: the draft cannot be reviewed as it stands.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://alder.example/problems/unprocessable
+                title: The request could not be carried out
+                status: 422
+                code: profile_incomplete
+                detail: Some details are missing from your application.
+                request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+                errors:
+                  - field: address_line
+                    code: required
+                    message: Enter your address.
+                  - field: id_document_asset_id
+                    code: not_ready
+                    message: Your identity document is still being checked. Try again in a moment.
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/bids:
+    get:
+      operationId: listMyBids
+      tags: [bidding]
+      summary: List the auctions the caller has bid on
+      description: |
+        One entry for each auction in which the caller has an accepted bid, with their
+        highest bid and where they stand. `filter=active` keeps auctions that have not
+        ended, soonest deadline first; `filter=past` keeps closed and cancelled ones, most
+        recently ended first. Without a filter the active auctions come first.
+
+        Standing follows the lot's `phase`. An auction whose deadline has passed but whose
+        close is not yet committed (`confirming`) still reports `leading` or `outbid`:
+        nobody has won until the server says `closed`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: filter
+          in: query
+          description: Keep only auctions that are still open, or only those that have ended.
+          schema: { $ref: '#/components/schemas/MyBidFilter' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of the caller's auctions.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyBidList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/overview:
+    get:
+      operationId: getAccountOverview
+      tags: [bidding]
+      summary: Get the counts shown on the account home
+      description: |
+        A cheap summary for the account page and the navigation badges. Each count is
+        defined by the list it links to, so the number shown always matches what that list
+        contains.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The counts at `server_time`.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountOverview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  schemas:
+    # Account
+    Account:
+      type: object
+      description: |
+        The signed-in account, for its holder only. It carries no account status: only an
+        active account has a session, so a suspended or closed account never reads this.
+      required:
+        - id
+        - email
+        - email_verified
+        - pending_email
+        - phone
+        - phone_verified
+        - display_name
+        - legal_name
+        - city
+        - security
+        - created_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        email: { $ref: '#/components/schemas/EmailAddress' }
+        email_verified: { type: boolean }
+        pending_email:
+          description: A new address that is waiting for its confirmation link to be opened. Null when no change is pending.
+          oneOf:
+            - $ref: '#/components/schemas/EmailAddress'
+            - $ref: '#/components/schemas/NullValue'
+        phone:
+          type: string
+          nullable: true
+          pattern: '^\+[1-9][0-9]{7,14}$'
+          description: The mobile number on the account in E.164 form. Null until one is given.
+        phone_verified: { type: boolean }
+        display_name: { type: string, minLength: 1, maxLength: 80 }
+        legal_name:
+          type: string
+          nullable: true
+          description: The holder's full name as on their identity document, if they have given it.
+        city: { type: string, nullable: true }
+        security:
+          type: object
+          description: The account's sign-in methods at a glance. The details are under the `identity` operations.
+          required: [has_password, password_changed_at, totp_enabled, passkey_count, recovery_codes_remaining]
+          additionalProperties: false
+          properties:
+            has_password: { type: boolean }
+            password_changed_at: { type: string, format: date-time, nullable: true }
+            totp_enabled: { type: boolean, description: True when an authenticator app is confirmed. }
+            passkey_count: { type: integer, minimum: 0 }
+            recovery_codes_remaining: { type: integer, minimum: 0 }
+        created_at: { type: string, format: date-time }
+      example:
+        id: 2f6b9d3c-5a1e-4c7f-8b20-9e4d1a6c3f58
+        email: ayesha.buyer@demo.alder.example
+        email_verified: true
+        pending_email: null
+        phone: "+923001234567"
+        phone_verified: true
+        display_name: Ayesha Khan
+        legal_name: Ayesha Khan
+        city: Lahore
+        security:
+          has_password: true
+          password_changed_at: "2026-12-01T09:30:00Z"
+          totp_enabled: false
+          passkey_count: 1
+          recovery_codes_remaining: 0
+        created_at: "2026-12-01T09:30:00Z"
+    AccountPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 80 }
+        legal_name: { type: string, nullable: true, minLength: 1, maxLength: 120 }
+        city: { type: string, nullable: true, minLength: 1, maxLength: 80 }
+
+    # Bidder approval
+    BidderStatus:
+      type: string
+      description: |
+        `draft`: not submitted. `pending`: awaiting a staff decision. `approved`: may bid.
+        `rejected`: refused for the reason given; it can be corrected and submitted again.
+        `suspended`: approval withdrawn by staff.
+      enum: [draft, pending, approved, rejected, suspended]
+    BidderProfile:
+      type: object
+      description: |
+        The caller's application to bid. Identity details are private to the applicant and
+        to authorised staff.
+      required:
+        - status
+        - legal_name
+        - national_id_last4
+        - address_line
+        - city
+        - id_document_asset_id
+        - submitted_at
+        - decided_at
+        - decision_reason
+        - bid_limit
+        - editable
+      additionalProperties: false
+      properties:
+        status: { $ref: '#/components/schemas/BidderStatus' }
+        legal_name: { type: string, nullable: true }
+        national_id_last4:
+          type: string
+          nullable: true
+          pattern: '^[A-Z0-9]{4}$'
+          description: The last four characters of the stored national identity number. Null until one is stored.
+        address_line: { type: string, nullable: true }
+        city: { type: string, nullable: true }
+        id_document_asset_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The uploaded identity document. Its state is read with `getMediaAsset`.
+        submitted_at: { type: string, format: date-time, nullable: true }
+        decided_at: { type: string, format: date-time, nullable: true }
+        decision_reason:
+          type: string
+          nullable: true
+          description: The reason staff gave for a rejection or suspension. Null otherwise.
+        bid_limit:
+          description: The highest amount the caller may bid on any lot, when staff set one. Null when no limit applies.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        editable:
+          type: boolean
+          description: True while the profile can be saved, that is while it is `draft` or `rejected`.
+      example:
+        status: approved
+        legal_name: Ayesha Khan
+        national_id_last4: "5671"
+        address_line: 14-B, Block C, Model Town
+        city: Lahore
+        id_document_asset_id: c5f1e8a2-6b3d-4d79-a4e0-2f9c7b1d5a63
+        submitted_at: "2026-12-02T10:05:00Z"
+        decided_at: "2026-12-02T14:40:00Z"
+        decision_reason: null
+        bid_limit: null
+        editable: false
+    BidderProfileInput:
+      type: object
+      required: [legal_name, address_line, city, id_document_asset_id]
+      additionalProperties: false
+      properties:
+        legal_name:
+          type: string
+          nullable: true
+          minLength: 2
+          maxLength: 120
+          description: Full name as on the identity document.
+        national_id_number:
+          type: string
+          minLength: 5
+          maxLength: 32
+          pattern: '^[A-Za-z0-9][A-Za-z0-9 -]*[A-Za-z0-9]$'
+          description: |
+            The national identity number. Write-only: leave it out to keep the stored
+            number. Spaces and dashes are ignored.
+        address_line: { type: string, nullable: true, minLength: 5, maxLength: 200 }
+        city: { type: string, nullable: true, minLength: 1, maxLength: 80 }
+        id_document_asset_id: { type: string, format: uuid, nullable: true }
+      example:
+        legal_name: Ayesha Khan
+        national_id_number: 35202-1234567-1
+        address_line: 14-B, Block C, Model Town
+        city: Lahore
+        id_document_asset_id: c5f1e8a2-6b3d-4d79-a4e0-2f9c7b1d5a63
+
+    # The caller's bids
+    MyBidFilter:
+      type: string
+      description: '`active` auctions are upcoming, live or confirming; `past` ones are closed or cancelled.'
+      enum: [active, past]
+    MyBidStanding:
+      type: string
+      description: |
+        While the auction is open: `leading` when the caller holds the highest bid,
+        `outbid` when someone else does. Once it has ended: `won` (sold to the caller),
+        `lost` (sold to another bidder), `closed_unsold` (closed without a sale, whoever
+        bid highest) or `cancelled`.
+      enum: [leading, outbid, won, lost, closed_unsold, cancelled]
+    MyBid:
+      type: object
+      description: The caller's part in one auction. Never shown to anyone else.
+      required: [lot, my_alias, my_highest_bid, my_bid_count, my_last_bid_at, standing, settlement_id]
+      additionalProperties: false
+      properties:
+        lot: { $ref: '#/components/schemas/LotCard' }
+        my_alias:
+          type: string
+          pattern: '^Bidder [1-9][0-9]*$'
+          description: The caller's alias in this auction's public bid history.
+        my_highest_bid: { $ref: '#/components/schemas/Money' }
+        my_bid_count: { type: integer, minimum: 1 }
+        my_last_bid_at: { type: string, format: date-time }
+        standing: { $ref: '#/components/schemas/MyBidStanding' }
+        settlement_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The settlement opened for the sale. Set exactly when `standing` is `won`.
+      example:
+        lot:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+          year: 2022
+          make: Honda
+          model: Civic
+          trim: RS
+          city: Lahore
+          mileage_km: 38400
+          transmission: cvt
+          fuel_type: petrol
+          body_type: sedan
+          cover:
+            id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+            alt: 2022 Honda Civic RS in Meteoroid Grey, front three-quarter view
+            caption: null
+            category: exterior
+            slot: front_three_quarter
+            width: 1920
+            height: 1280
+            placeholder_color: "#5B6064"
+            is_illustrative: true
+            credit: { author: Example Photographer, license: CC BY-SA 4.0, source_url: "https://commons.wikimedia.org/wiki/File:Example.jpg" }
+            sources:
+              - { url: "https://media.alder.example/lots/024/front-three-quarter-640.webp", width: 640, height: 427 }
+              - { url: "https://media.alder.example/lots/024/front-three-quarter-1920.webp", width: 1920, height: 1280 }
+          phase: live
+          display_price: { kind: current_bid, amount: { amount: "8475000.00", currency: PKR } }
+          bid_count: 15
+          reserve_status: reserve_met
+          starts_at: "2026-12-17T13:00:00Z"
+          ends_at: "2026-12-24T13:00:00Z"
+          extended: false
+          result: null
+          closed_at: null
+          watching: true
+          is_demo: true
+        my_alias: Bidder 6
+        my_highest_bid: { amount: "8475000.00", currency: PKR }
+        my_bid_count: 1
+        my_last_bid_at: "2026-12-23T11:02:36Z"
+        standing: leading
+        settlement_id: null
+    MyBidList:
+      type: object
+      required: [items, page, server_time]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/MyBid' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+        server_time:
+          type: string
+          format: date-time
+          description: The server clock when the list was read. Countdowns are corrected with it.
+
+    # Account home
+    AccountOverview:
+      type: object
+      required:
+        - active_bids
+        - leading
+        - outbid
+        - wins_awaiting_payment
+        - watchlist
+        - unread_notifications
+        - server_time
+      additionalProperties: false
+      properties:
+        active_bids:
+          type: integer
+          minimum: 0
+          description: Open auctions the caller has bid on, as `listMyBids` with `filter=active`. Always `leading + outbid`.
+        leading:
+          type: integer
+          minimum: 0
+          description: Of those, the auctions in which the caller holds the highest bid.
+        outbid:
+          type: integer
+          minimum: 0
+          description: Of those, the auctions in which another bidder leads.
+        wins_awaiting_payment:
+          type: integer
+          minimum: 0
+          description: |
+            Settlements in which the caller is the buyer and payment has not been
+            confirmed: status `awaiting_payment` or `payment_pending`.
+        watchlist: { type: integer, minimum: 0, description: Lots on the caller's watchlist. }
+        unread_notifications: { type: integer, minimum: 0 }
+        server_time: { type: string, format: date-time }
+      example:
+        active_bids: 1
+        leading: 1
+        outbid: 0
+        wins_awaiting_payment: 1
+        watchlist: 3
+        unread_notifications: 2
+        server_time: "2026-12-23T11:05:00Z"

@@ -1,0 +1,2880 @@
+# Staff review before anything is public: bidder and seller approval, listing review with
+# verification labels, inspections and findings, media redaction and private documents,
+# and the accounts and staff roles behind them.
+#
+# Operations carry the tag of the domain that implements them: `identity` serves
+# /v1/admin/bidder-profiles, /v1/admin/users and /v1/admin/staff; `vehicles` serves
+# /v1/admin/seller-profiles and /v1/admin/listings; `media` serves /v1/admin/media.
+# The three tags are declared in identity.yaml, seller.yaml and media.yaml.
+#
+# The rules common to every /v1/admin operation (staff session with MFA, permissions,
+# reasons, private data, withheld fields) are in the description of the `admin` tag in
+# admin-operations.yaml, which also defines AdminForbidden, AdminId and AdminReason.
+#
+# Shared with the other staff fragments: the AdminUserId and AdminAssetId parameters and
+# the schemas AdminUserRef, AdminStaffRef, AdminUserStatus, AdminDocumentRef and
+# AdminMediaAsset. Enumerations and listing sections that the domain fragments define
+# (StaffRole, BidderStatus, SellerStatus, ListingStatus, the media enumerations and so
+# on) are referenced from there and not repeated under an Admin name.
+paths:
+  /v1/admin/bidder-profiles:
+    get:
+      operationId: listAdminBidderProfiles
+      tags: [identity]
+      summary: List bidder profiles
+      description: |
+        Only an account whose bidder profile is `approved` can bid. `status=pending` is
+        the review queue, oldest submission first, which is the order to work it in. Any
+        other selection is newest first. Without `status` the list holds every profile
+        that has been submitted, which is everything except `draft`.
+
+        Permission: `bidders.review`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/BidderStatus' }
+          example: pending
+        - name: q
+          in: query
+          description: Matches the display name, the legal name and the email address. Blank is ignored.
+          schema: { type: string, maxLength: 80 }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of bidder profiles.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminBidderProfileList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/bidder-profiles/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/AdminUserId'
+    get:
+      operationId: getAdminBidderProfile
+      tags: [identity]
+      summary: Get a bidder profile for review
+      description: |
+        The identity details the applicant submitted, the decision so far, and what
+        speaks against approval: other accounts that carry the same identity number, and
+        whether the account is staff.
+
+        The national identity number appears as its last four characters. The identity
+        document is not part of the response: `identity_document` names the asset, and
+        the file is fetched through `GET /v1/admin/media/{asset_id}/access`.
+
+        `404` when the account has no bidder profile. Reading a profile is recorded in
+        the audit log (`record.viewed`).
+
+        Permission: `bidders.review`.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The bidder profile.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminBidderProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/bidder-profiles/{user_id}/decision:
+    parameters:
+      - $ref: '#/components/parameters/AdminUserId'
+    post:
+      operationId: decideAdminBidderProfile
+      tags: [identity]
+      summary: Approve, reject, suspend or reinstate a bidder
+      description: |
+        | `decision` | Applies to a profile that is | Result |
+        |---|---|---|
+        | `approve` | `pending` or `approved` | `approved`. On a profile that is already approved it only changes the bid limit. |
+        | `reject` | `pending` | `rejected`. The applicant can correct the profile and submit it again. |
+        | `suspend` | `approved` | `suspended`. The account can no longer bid. |
+        | `reinstate` | `suspended` | `approved` |
+
+        A decision that does not apply to the profile's status is refused with
+        `409 decision_not_applicable`.
+
+        `bid_limit` may accompany `approve` and `reinstate`. It is the highest amount the
+        account may bid on any lot. When it is left out the account has no limit, so
+        send it again whenever you approve an account that should keep one. It is
+        refused with the other two decisions.
+
+        Suspending a bidder stops further bids and removes none. A suspended account
+        that holds the highest bid when a lot closes still wins it, and the settlement
+        can then be reviewed.
+
+        The applicant is told the reason for a rejection or a suspension, so write it
+        for them.
+
+        - `422 staff_account`: a staff account can never be approved to bid.
+        - `422 identity_document_missing`: approval needs an identity document on file
+          that has passed the malware scan.
+
+        Permission: `bidders.review`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminBidderDecisionInput' }
+            example:
+              decision: approve
+              reason: Identity card matches the legal name and the photograph is clear.
+              bid_limit: "15000000"
+      responses:
+        '200':
+          description: The profile after the decision.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminBidderProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/seller-profiles:
+    get:
+      operationId: listAdminSellerProfiles
+      tags: [vehicles]
+      summary: List seller profiles
+      description: |
+        A seller's listings can only be approved once the seller profile is `verified`.
+        `status=pending` is the review queue, oldest submission first. Any other
+        selection is newest first. Without `status` the list holds every profile that
+        has been submitted, which is everything except `draft`.
+
+        Permission: `sellers.review`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/SellerStatus' }
+          example: pending
+        - name: q
+          in: query
+          description: Matches the display name, the legal name, the business name and the email address. Blank is ignored.
+          schema: { type: string, maxLength: 80 }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of seller profiles.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSellerProfileList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/seller-profiles/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/AdminUserId'
+    get:
+      operationId: getAdminSellerProfile
+      tags: [vehicles]
+      summary: Get a seller profile for review
+      description: |
+        The identity details the seller submitted, the decision so far, the accounts on
+        the seller's team, and other accounts that carry the same identity number. Team
+        members can never bid on this seller's lots.
+
+        The national identity number appears as its last four characters, and the
+        identity document is fetched through `GET /v1/admin/media/{asset_id}/access`.
+
+        `404` when the account has no seller profile. Reading a profile is recorded in
+        the audit log (`record.viewed`).
+
+        Permission: `sellers.review`.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The seller profile.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSellerProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/seller-profiles/{user_id}/decision:
+    parameters:
+      - $ref: '#/components/parameters/AdminUserId'
+    post:
+      operationId: decideAdminSellerProfile
+      tags: [vehicles]
+      summary: Verify, reject, suspend or reinstate a seller
+      description: |
+        | `decision` | Applies to a profile that is | Result |
+        |---|---|---|
+        | `verify` | `pending` | `verified` |
+        | `reject` | `pending` | `rejected`. The seller can correct the profile and submit it again. |
+        | `suspend` | `verified` | `suspended`. The seller's listings can no longer be approved or published. |
+        | `reinstate` | `suspended` | `verified` |
+
+        A decision that does not apply to the profile's status is refused with
+        `409 decision_not_applicable`.
+
+        Suspending a seller cancels nothing. A lot of theirs that is already published
+        keeps running unless it is cancelled through `cancelAdminAuction`, and a
+        settlement in progress continues.
+
+        The seller is told the reason for a rejection or a suspension, so write it for
+        them.
+
+        `422 identity_document_missing`: verification needs an identity document on file
+        that has passed the malware scan.
+
+        Permission: `sellers.review`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminSellerDecisionInput' }
+            example:
+              decision: verify
+              reason: Identity card matches the legal name on the seller profile.
+      responses:
+        '200':
+          description: The profile after the decision.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSellerProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/listings:
+    get:
+      operationId: listAdminListings
+      tags: [vehicles]
+      summary: List listings
+      description: |
+        A listing is one seller's submission of one vehicle. `status=submitted` is the
+        review queue, oldest submission first. `status=approved` holds the listings that
+        are waiting for an auction to be drafted. Any selection other than the review
+        queue is ordered by last change, newest first. Without `status` the list holds
+        every listing that has been submitted, which is everything except `draft`.
+
+        Permission: `listings.review`, `auctions.manage` or `records.view`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ListingStatus' }
+          example: submitted
+        - name: q
+          in: query
+          description: Matches the make, model and trim, and the seller's display name and email address. Blank is ignored.
+          schema: { type: string, maxLength: 80 }
+          example: civic
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of listings.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminListingList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/listings/{id}:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    get:
+      operationId: getAdminListing
+      tags: [vehicles]
+      summary: Get the full private view of a listing
+      description: |
+        Everything about a submission in one response: the seller, every field of the
+        listing, the evidence (Condition index, service records, disclosures and
+        inspections), every media asset with its processing and redaction state, the
+        review history, the verification labels and the warnings about other listings of
+        the same vehicle.
+
+        The sections `authority`, `identification`, `specification`, `history`,
+        `collection` and `reserve` carry the same names as in the seller's listing form,
+        which are also the names a request for changes points at.
+
+        Files are not embedded. A photograph carries the addresses of its processed
+        renditions in `preview`. A private document, such as the ownership document,
+        appears in `media` by its asset id and is fetched through
+        `GET /v1/admin/media/{asset_id}/access`.
+
+        Four fields are confidential and go only to the roles that need them. For any
+        other session the field is null and its name is listed in `withheld`:
+
+        | Field | Named in `withheld` as | Returned to |
+        |---|---|---|
+        | `identification.chassis_number` | `chassis_number` | `listings.review` |
+        | `identification.registration_number` | `registration_number` | `listings.review` |
+        | `collection.pickup_address` | `pickup_address` | `listings.review` |
+        | `reserve.reserve` | `reserve` | `auctions.manage` |
+
+        The masked chassis and registration numbers are always returned. Reading a
+        listing is recorded in the audit log (`record.viewed`).
+
+        Permission: `listings.review`, `auctions.manage` or `records.view`.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The listing.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminListing' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/listings/{id}/review:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: reviewAdminListing
+      tags: [vehicles]
+      summary: Approve a submitted listing, ask for changes or reject it
+      description: |
+        Records one review round for the revision that is `submitted`:
+
+        | `decision` | Result |
+        |---|---|
+        | `approved` | The listing becomes `approved` and can be scheduled for auction. |
+        | `changes_requested` | The listing goes back to the seller, who edits it and submits a new revision. `items` is required and says what to change, one request for each entry. |
+        | `rejected` | The listing is closed as `rejected`. The seller can start a new one. |
+
+        The seller is shown `reason` and `items` for a request for changes and for a
+        rejection, so write them for the seller.
+
+        - `409 decision_not_applicable`: the listing is not `submitted`.
+        - `422 listing_not_approvable`: approval is blocked. `blockers` lists every
+          reason: the seller profile is not verified (`seller_not_verified`), a media
+          asset has not finished processing (`media_not_ready`), or a required
+          photograph has no usable image (`required_photo_missing`).
+
+        Permission: `listings.review`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminListingReviewInput' }
+            example:
+              decision: changes_requested
+              reason: Two points need correcting before this can be approved.
+              items:
+                - section: photos
+                  message: The odometer photograph is out of focus. Please retake it with the ignition on.
+                - section: history
+                  message: Please say whether the 2023 bumper repair involved any structural work.
+      responses:
+        '200':
+          description: The listing after the review.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminListing' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422':
+          description: Approval is blocked (`listing_not_approvable`). `blockers` lists every reason.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/AdminBlockedProblem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/listings/{id}/verifications:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    put:
+      operationId: setAdminListingVerifications
+      tags: [vehicles]
+      summary: Set the verification labels of a listing
+      description: |
+        Replaces the set of labels the lot will carry. A label in the request that the
+        listing does not have yet is recorded with the caller as its verifier and the
+        current time. A label it already has keeps its verifier and time, and only its
+        note is updated. A label left out of the request is removed.
+
+        A label means exactly what its published definition says (`GET /v1/meta`), so
+        what it refers to must be on record:
+
+        | Label | Needs |
+        |---|---|
+        | `seller_identity_checked` | The seller profile is `verified`. |
+        | `ownership_document_seen` | An `ownership_document` asset on the listing that passed the malware scan. |
+        | `chassis_number_matched` | The `ownership_document_seen` label in the same request. |
+        | `independent_inspection` | An inspection with source `independent`. |
+
+        A label whose evidence is missing is refused with
+        `422 verification_evidence_missing`, and `errors` names each one.
+        `registration_checked` records a look-up made outside the platform, so nothing can
+        be checked for it: say in its note what was looked up, and where.
+
+        Labels can change while the listing is `submitted`, `changes_requested` or
+        `approved`. Before the first submission, and once the auction is published and
+        the labels are frozen with the listing, the answer is `409 listing_not_editable`.
+
+        Permission: `listings.review`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminListingVerificationsInput' }
+            example:
+              verifications:
+                - code: seller_identity_checked
+                  note: Identity card compared with the seller account on 12 December 2026.
+                - code: independent_inspection
+                  note: Report received directly from the inspector.
+              reason: Recording the checks completed during review.
+      responses:
+        '200':
+          description: The labels the listing now carries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminListingVerifications' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/listings/{id}/inspections:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: createAdminListingInspection
+      tags: [vehicles]
+      summary: Record an inspection of the vehicle
+      description: |
+        Adds an inspection report to the listing: who inspected the vehicle, when, their
+        summary and grade, and the checklist. The most recent inspection is the one the
+        lot page shows. The inspector's personal name is kept for staff and is not
+        published.
+
+        `report_asset_id`, when sent, must be an `inspection_report` asset of this
+        listing that has passed the malware scan: `422 asset_not_usable` otherwise.
+
+        Inspections can be added while the listing is `submitted`, `changes_requested`
+        or `approved`: `409 listing_not_editable` before the first submission and once
+        the auction is published.
+
+        Permission: `listings.review`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminInspectionInput' }
+      responses:
+        '201':
+          description: The inspection as recorded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminInspection' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/listings/{id}/findings:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    put:
+      operationId: setAdminListingFindings
+      tags: [vehicles]
+      summary: Set the independent-inspection findings of a listing
+      description: |
+        Replaces the entries of the Condition index whose source is
+        `independent_inspection` with the ones sent. The seller's own statements are not
+        touched. The findings sent are numbered after the seller's statements, in the
+        order of the request. An empty list removes every inspection finding.
+
+        The lot page tells buyers these findings come from an independent inspection, so
+        the server holds them to that:
+
+        - `422 inspection_required`: findings were sent but the listing has no
+          inspection with source `independent`.
+        - `422 asset_not_usable`: `closeup_asset_id` or `context_asset_id` is not a
+          photograph of this listing.
+
+        A finding without `closeup_asset_id` is published as "No photograph provided".
+
+        Findings can change while the listing is `submitted`, `changes_requested` or
+        `approved`: `409 listing_not_editable` before the first submission and once the
+        auction is published.
+
+        Permission: `listings.review`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminListingFindingsInput' }
+            example:
+              findings:
+                - area: Left rear door
+                  finding: Paint scratch
+                  severity: minor
+                  description: About 12 cm, through the clear coat, not to metal.
+                  closeup_asset_id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c03
+                  context_asset_id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c02
+                  marker: { x: 0.62, y: 0.55 }
+              reason: Entering the findings from the independent inspection report.
+      responses:
+        '200':
+          description: The whole Condition index after the change, the seller's statements included.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminListingFindings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/media/{asset_id}:
+    parameters:
+      - $ref: '#/components/parameters/AdminAssetId'
+    get:
+      operationId: getAdminMediaAsset
+      tags: [media]
+      summary: Get a media asset with its processing and redaction state
+      description: |
+        Where an upload stands: quarantine, malware scan, re-encoding, metadata removal,
+        redaction review and publication. The file itself is not part of the response.
+        A photograph carries the addresses of its processed renditions in `preview`. The
+        original of any asset, and every private document, is fetched through
+        `GET /v1/admin/media/{asset_id}/access`.
+
+        Permission: `media.review`.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The asset.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminMediaAsset' }
+              example:
+                id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+                owner:
+                  id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+                  display_name: Sana Javed
+                  email: sana.seller@demo.alder.example
+                listing_id: aa17f04c-81f9-4715-8ca0-1e94aaecf795
+                settlement_id: null
+                purpose: listing_photo
+                visibility: public_after_review
+                category: exterior
+                slot: front_three_quarter
+                status: published
+                reject_reason: null
+                removed_reason: null
+                original_filename: civic-front-three-quarter.jpg
+                declared_content_type: image/jpeg
+                content_type: image/jpeg
+                byte_size: 5812440
+                width: 6000
+                height: 4000
+                scan_status: skipped_local
+                scan_engine: signature-stub
+                scanned_at: "2026-12-08T15:52:10Z"
+                metadata_stripped: true
+                redaction_status: redacted
+                redaction_boxes:
+                  - { x: 0.41, y: 0.58, w: 0.18, h: 0.07 }
+                redaction_reviewed_by: { id: bee2ee8d-a512-47e4-bc8d-fe9d18cd8204, display_name: Rabia (Review) }
+                redaction_reviewed_at: "2026-12-11T09:05:00Z"
+                preview:
+                  id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+                  alt: 2022 Honda Civic RS in Meteoroid Grey, front three-quarter view
+                  caption: null
+                  category: exterior
+                  slot: front_three_quarter
+                  width: 1920
+                  height: 1280
+                  placeholder_color: "#5B6064"
+                  is_illustrative: true
+                  credit: { author: Example Photographer, license: CC BY-SA 4.0, source_url: "https://commons.wikimedia.org/wiki/File:Example.jpg" }
+                  sources:
+                    - { url: "https://media.alder.example/lots/024/front-three-quarter-640.webp", width: 640, height: 427 }
+                    - { url: "https://media.alder.example/lots/024/front-three-quarter-1920.webp", width: 1920, height: 1280 }
+                alt_text: 2022 Honda Civic RS in Meteoroid Grey, front three-quarter view
+                caption: null
+                sort_order: 1
+                is_illustrative: true
+                original_available: true
+                purged_at: null
+                published_at: "2026-12-17T06:30:12Z"
+                created_at: "2026-12-08T15:51:40Z"
+                updated_at: "2026-12-17T06:30:12Z"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/media/{asset_id}/redaction:
+    parameters:
+      - $ref: '#/components/parameters/AdminAssetId'
+    post:
+      operationId: reviewAdminMediaRedaction
+      tags: [media]
+      summary: Record the redaction review of a photograph
+      description: |
+        Every photograph meant for the public is reviewed for things that must not be
+        published, above all number plates. No photograph is published while its review
+        is `not_reviewed` or `required`.
+
+        | `status` | Meaning | `boxes` |
+        |---|---|---|
+        | `not_required` | Nothing in the picture needs hiding. | Must be empty. |
+        | `required` | Something must be hidden and the regions are not final. The picture stays unpublished. | Optional, kept as a draft. |
+        | `redacted` | The regions are final. The server renders new renditions with every box covered, and the asset is `processing` until they are ready. | At least one. |
+
+        A box is given in fractions of the picture's width and height, measured from
+        the top left corner, and must lie inside the picture.
+
+        - `409 media_not_ready`: the asset has not finished its first processing.
+        - `409 decision_not_applicable`: the asset was rejected or removed.
+        - `409 media_locked`: the listing's auction is published and its media is
+          frozen. The only change left is a take-down, through `rejectAdminMediaAsset`.
+        - `422 redaction_not_applicable`: the asset is not a photograph meant for the
+          public.
+
+        Permission: `media.review`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminMediaRedactionInput' }
+            example:
+              status: redacted
+              boxes:
+                - { x: 0.41, y: 0.58, w: 0.18, h: 0.07 }
+              reason: Front number plate is legible in this view.
+      responses:
+        '200':
+          description: The asset after the review.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminMediaAsset' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/media/{asset_id}/reject:
+    parameters:
+      - $ref: '#/components/parameters/AdminAssetId'
+    post:
+      operationId: rejectAdminMediaAsset
+      tags: [media]
+      summary: Reject a media asset, or take a published one down
+      description: |
+        What happens depends on whether the asset's listing is frozen:
+
+        - **Not frozen, and every private asset.** The asset becomes `rejected`. It is
+          not used, and its owner is told the reason and asked to replace it, so write
+          the reason for them.
+        - **A public asset of a frozen listing.** Publication has frozen the listing's
+          media and the only change the database still allows is a take-down. The asset
+          becomes `removed` and disappears from the lot page. Use it when a published
+          image turns out to show something private.
+
+        `409 decision_not_applicable`: the asset is already rejected or removed, or its
+        upload never completed.
+
+        Permission: `media.review`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReasonInput' }
+            example:
+              reason: The photograph shows the seller's home address on a parcel in the boot.
+      responses:
+        '200':
+          description: The asset, now `rejected` or `removed`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminMediaAsset' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/media/{asset_id}/access:
+    parameters:
+      - $ref: '#/components/parameters/AdminAssetId'
+    get:
+      operationId: getAdminMediaAccess
+      tags: [media]
+      summary: Get a short-lived link to the private original of an asset
+      description: |
+        Returns a signed address for the original file exactly as it was uploaded, valid
+        until `expires_at`. It is the only way a private document reaches a member of
+        staff, and every call is recorded in the audit log (`document.accessed`) with
+        the asset and who asked, whether or not the address is then used. The address
+        is for the person who asked: it must not be stored or passed on.
+
+        The permission depends on what the asset is:
+
+        | Purpose of the asset | Permission |
+        |---|---|
+        | `identity_document`, `ownership_document`, `authority_document` | `documents.view_private` |
+        | `listing_photo`, `listing_document_public`, `inspection_report`, `service_evidence` | `media.review` or `listings.review` |
+        | `handover_evidence`, `transfer_evidence`, `dispute_evidence`, `payment_receipt` | `settlements.manage` or `disputes.handle` |
+
+        `409 media_not_available`: there is no file to serve. None has arrived, it has
+        not passed the malware scan, or it was deleted under the retention schedule. A
+        file is never served before its scan has passed. `original_available` and
+        `scan_status` of the asset say which it is.
+
+        Permission: as in the table.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: A link to the original, and what it points at.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminMediaAccess' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/users:
+    get:
+      operationId: listAdminUsers
+      tags: [identity]
+      summary: List accounts
+      description: |
+        Every account, buyers, sellers and staff alike, newest first.
+
+        Permission: `users.view`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: q
+          in: query
+          description: Matches the email address, the display name, the legal name and the phone number. Blank is ignored.
+          schema: { type: string, maxLength: 80 }
+          example: omar
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of accounts.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUserList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/users/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/AdminUserId'
+    get:
+      operationId: getAdminUser
+      tags: [identity]
+      summary: Get an account with its standing, sessions and recent audit entries
+      description: |
+        The account, how far its verification has got, its staff roles, where it stands
+        as a bidder and as a seller, its most recent sessions and the most recent audit
+        entries about it or by it.
+
+        A session is described by when, how and from where it was opened. Its token, the
+        password hash, authenticator secrets and recovery codes are never part of any
+        response.
+
+        Reading an account is recorded in the audit log (`record.viewed`).
+
+        Permission: `users.view`.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The account.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUser' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/users/{user_id}/suspend:
+    parameters:
+      - $ref: '#/components/parameters/AdminUserId'
+    post:
+      operationId: suspendAdminUser
+      tags: [identity]
+      summary: Suspend an account
+      description: |
+        The account becomes `suspended` and every session it has is revoked. It can no
+        longer sign in, bid, list or act on a settlement.
+
+        Suspension takes nothing back. Bids already accepted stay in the ledger, a lot
+        the account is leading can still close in its favour, and its obligations under
+        an existing settlement continue. Deal with those through the auction or the
+        settlement.
+
+        The account holder is shown the reason, so write it for them.
+
+        - `409 decision_not_applicable`: the account is not `active`.
+        - `422 cannot_act_on_own_account`: nobody suspends themselves.
+
+        Permission: `users.suspend`. Suspending an account that holds a staff role
+        needs `staff.manage` as well.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReasonInput' }
+            example:
+              reason: Two accounts with the same identity number bid against each other on Lot 031.
+      responses:
+        '200':
+          description: The account after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUser' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/users/{user_id}/reinstate:
+    parameters:
+      - $ref: '#/components/parameters/AdminUserId'
+    post:
+      operationId: reinstateAdminUser
+      tags: [identity]
+      summary: Reinstate a suspended account
+      description: |
+        The account becomes `active` again and can sign in. Its bidder and seller
+        standing are as they were: an account whose bidder profile was suspended
+        separately still cannot bid.
+
+        `409 decision_not_applicable`: the account is not `suspended`. A closed account
+        cannot be reinstated.
+
+        Permission: `users.suspend`. Reinstating an account that holds a staff role
+        needs `staff.manage` as well.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReasonInput' }
+            example:
+              reason: The case was resolved with no action against this account.
+      responses:
+        '200':
+          description: The account after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUser' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/staff:
+    get:
+      operationId: listAdminStaff
+      tags: [identity]
+      summary: List staff accounts and their roles
+      description: |
+        Every account that holds at least one staff role, by display name, with the
+        permissions its roles grant together.
+
+        Permission: `staff.manage`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of staff accounts.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminStaffList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/staff/{user_id}/roles:
+    parameters:
+      - $ref: '#/components/parameters/AdminUserId'
+    put:
+      operationId: setAdminStaffRoles
+      tags: [identity]
+      summary: Set the staff roles of an account
+      description: |
+        Replaces the account's roles with the ones sent. Roles not held yet are granted,
+        roles left out are revoked, and each grant and revocation is a separate audit
+        entry. An empty list removes the account from staff. The roles take effect on
+        the account's next request.
+
+        An account that holds any role is a staff account, and a staff account can never
+        bid: from the moment a first role is granted, bids from the account are refused,
+        whatever its bidder profile says. Bids it placed before stay in the ledger.
+
+        - `409 last_admin`: the change would leave no active account with the `admin`
+          role.
+        - `409 decision_not_applicable`: the account is not `active`.
+        - `422 cannot_act_on_own_account`: nobody changes their own roles.
+
+        Holding a role is not enough to use the staff console: the account also needs a
+        second factor, and each session must verify it.
+
+        Permission: `staff.manage`, with a fresh verification (`403 reauth_required`
+        without one).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminStaffRolesInput' }
+            example:
+              roles: [reviewer, support]
+              reason: Covering the support queue during the holidays.
+      responses:
+        '200':
+          description: The account's roles after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminStaffMember' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  parameters:
+    AdminUserId:
+      name: user_id
+      in: path
+      required: true
+      description: Identifier of the account.
+      schema: { type: string, format: uuid }
+    AdminAssetId:
+      name: asset_id
+      in: path
+      required: true
+      description: Identifier of the media asset.
+      schema: { type: string, format: uuid }
+  schemas:
+    # People
+    AdminUserRef:
+      type: object
+      description: Names an account in a staff view. It never appears in a public or buyer-facing response.
+      required: [id, display_name, email]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: string }
+        email: { type: string, format: email }
+      example:
+        id: 2ad0b9a7-1e1c-4471-99f7-e6201a6f133c
+        display_name: Omar Farooq
+        email: omar.buyer@demo.alder.example
+    AdminStaffRef:
+      type: object
+      description: Names the member of staff who did something.
+      required: [id, display_name]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: string }
+      example:
+        id: bee2ee8d-a512-47e4-bc8d-fe9d18cd8204
+        display_name: Rabia (Review)
+    AdminUserStatus:
+      type: string
+      enum: [active, suspended, closed]
+    # Private documents
+    AdminDocumentRef:
+      type: object
+      description: |
+        Points at a private file without embedding it. The file is fetched through
+        `GET /v1/admin/media/{asset_id}/access`, which records who asked.
+      required: [asset_id, purpose, status, scan_status, created_at]
+      additionalProperties: false
+      properties:
+        asset_id: { type: string, format: uuid }
+        purpose: { $ref: '#/components/schemas/MediaPurpose' }
+        status: { $ref: '#/components/schemas/MediaAssetStatus' }
+        scan_status: { $ref: '#/components/schemas/MediaScanStatus' }
+        created_at: { type: string, format: date-time }
+      example:
+        asset_id: e2b1664b-057f-404e-8fef-aa74bcadd846
+        purpose: identity_document
+        status: ready
+        scan_status: skipped_local
+        created_at: "2026-12-21T17:40:12Z"
+
+    # Bidder profiles
+    AdminBidderProfileSummary:
+      type: object
+      required: [user, status, legal_name, city, bid_limit, submitted_at, decided_at]
+      additionalProperties: false
+      properties:
+        user: { $ref: '#/components/schemas/AdminUserRef' }
+        status: { $ref: '#/components/schemas/BidderStatus' }
+        legal_name: { type: string, nullable: true }
+        city: { type: string, nullable: true }
+        bid_limit:
+          description: The highest amount the account may bid on any lot. Null when no limit applies.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        submitted_at: { type: string, format: date-time, nullable: true }
+        decided_at: { type: string, format: date-time, nullable: true }
+      example:
+        user:
+          id: 081e694a-88a4-42de-83fd-2ea6dd14690d
+          display_name: Maryam Iqbal
+          email: pending.buyer@demo.alder.example
+        status: pending
+        legal_name: Maryam Iqbal
+        city: Lahore
+        bid_limit: null
+        submitted_at: "2026-12-21T17:42:30Z"
+        decided_at: null
+    AdminBidderProfileList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminBidderProfileSummary' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    AdminBidderProfile:
+      type: object
+      description: An application to bid, with what the reviewer needs to decide it.
+      required:
+        - user
+        - account_status
+        - email_verified
+        - phone_verified
+        - is_staff_account
+        - status
+        - legal_name
+        - national_id_last4
+        - address_line
+        - city
+        - identity_document
+        - same_identity_accounts
+        - bid_limit
+        - submitted_at
+        - decided_at
+        - decided_by
+        - decision_reason
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        user: { $ref: '#/components/schemas/AdminUserRef' }
+        account_status: { $ref: '#/components/schemas/AdminUserStatus' }
+        email_verified: { type: boolean }
+        phone_verified:
+          type: boolean
+          description: Bidding needs a verified email address and phone number as well as an approved profile.
+        is_staff_account: { type: boolean, description: True when the account holds a staff role. Such an account can never bid. }
+        status: { $ref: '#/components/schemas/BidderStatus' }
+        legal_name: { type: string, nullable: true }
+        national_id_last4:
+          type: string
+          nullable: true
+          pattern: '^[A-Z0-9]{4}$'
+          description: The last four characters of the stored national identity number. The full number is never returned.
+        address_line: { type: string, nullable: true }
+        city: { type: string, nullable: true }
+        identity_document:
+          description: The identity document the applicant uploaded. Null when none is on file.
+          oneOf:
+            - $ref: '#/components/schemas/AdminDocumentRef'
+            - $ref: '#/components/schemas/NullValue'
+        same_identity_accounts:
+          type: array
+          description: |
+            Other accounts whose bidder or seller profile carries the same national
+            identity number. A person may hold only one account, and an account that
+            also sells cannot bid on its own lots.
+          items: { $ref: '#/components/schemas/AdminUserRef' }
+        bid_limit:
+          description: The highest amount the account may bid on any lot. Null when no limit applies.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        submitted_at: { type: string, format: date-time, nullable: true }
+        decided_at: { type: string, format: date-time, nullable: true }
+        decided_by:
+          oneOf:
+            - $ref: '#/components/schemas/AdminStaffRef'
+            - $ref: '#/components/schemas/NullValue'
+        decision_reason: { type: string, nullable: true, description: The reason given with the most recent decision. }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      example:
+        user:
+          id: 081e694a-88a4-42de-83fd-2ea6dd14690d
+          display_name: Maryam Iqbal
+          email: pending.buyer@demo.alder.example
+        account_status: active
+        email_verified: true
+        phone_verified: true
+        is_staff_account: false
+        status: pending
+        legal_name: Maryam Iqbal
+        national_id_last4: "6042"
+        address_line: Flat 3, Block C, Model Town (demo address)
+        city: Lahore
+        identity_document:
+          asset_id: e2b1664b-057f-404e-8fef-aa74bcadd846
+          purpose: identity_document
+          status: ready
+          scan_status: skipped_local
+          created_at: "2026-12-21T17:40:12Z"
+        same_identity_accounts: []
+        bid_limit: null
+        submitted_at: "2026-12-21T17:42:30Z"
+        decided_at: null
+        decided_by: null
+        decision_reason: null
+        created_at: "2026-12-21T17:31:05Z"
+        updated_at: "2026-12-21T17:42:30Z"
+    AdminBidderDecisionInput:
+      type: object
+      required: [decision, reason]
+      additionalProperties: false
+      properties:
+        decision:
+          type: string
+          enum: [approve, reject, suspend, reinstate]
+        reason: { $ref: '#/components/schemas/AdminReason' }
+        bid_limit:
+          description: |
+            The highest amount the account may bid on any lot, greater than zero. Only
+            with `approve` and `reinstate`. Left out, the account has no limit.
+          allOf:
+            - $ref: '#/components/schemas/MoneyInput'
+
+    # Seller profiles
+    AdminSellerProfileSummary:
+      type: object
+      required: [user, seller_type, status, legal_name, business_name, city, submitted_at, decided_at]
+      additionalProperties: false
+      properties:
+        user: { $ref: '#/components/schemas/AdminUserRef' }
+        seller_type: { $ref: '#/components/schemas/SellerType' }
+        status: { $ref: '#/components/schemas/SellerStatus' }
+        legal_name: { type: string, nullable: true }
+        business_name: { type: string, nullable: true }
+        city: { type: string, nullable: true }
+        submitted_at: { type: string, format: date-time, nullable: true }
+        decided_at: { type: string, format: date-time, nullable: true }
+      example:
+        user:
+          id: c0617451-57be-4410-8a54-2d27a215c0fe
+          display_name: Nadia Hussain
+          email: nadia.seller@demo.alder.example
+        seller_type: individual
+        status: pending
+        legal_name: Nadia Hussain
+        business_name: null
+        city: Sialkot
+        submitted_at: "2026-12-20T09:12:44Z"
+        decided_at: null
+    AdminSellerProfileList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminSellerProfileSummary' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    AdminSellerTeamMember:
+      type: object
+      description: An account associated with a seller. It can never bid on that seller's lots.
+      required: [user, role, added_at]
+      additionalProperties: false
+      properties:
+        user: { $ref: '#/components/schemas/AdminUserRef' }
+        role: { $ref: '#/components/schemas/SellerTeamRole' }
+        added_at: { type: string, format: date-time }
+    AdminSellerProfile:
+      type: object
+      description: A seller's identity details, with what the reviewer needs to decide on them.
+      required:
+        - user
+        - account_status
+        - email_verified
+        - phone_verified
+        - seller_type
+        - status
+        - legal_name
+        - business_name
+        - national_id_last4
+        - address_line
+        - city
+        - identity_document
+        - same_identity_accounts
+        - team
+        - submitted_at
+        - decided_at
+        - decided_by
+        - decision_reason
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        user: { $ref: '#/components/schemas/AdminUserRef' }
+        account_status: { $ref: '#/components/schemas/AdminUserStatus' }
+        email_verified: { type: boolean }
+        phone_verified: { type: boolean }
+        seller_type: { $ref: '#/components/schemas/SellerType' }
+        status: { $ref: '#/components/schemas/SellerStatus' }
+        legal_name: { type: string, nullable: true }
+        business_name: { type: string, nullable: true, description: Trading name of a dealer. }
+        national_id_last4:
+          type: string
+          nullable: true
+          pattern: '^[A-Z0-9]{4}$'
+          description: The last four characters of the stored national identity number. The full number is never returned.
+        address_line: { type: string, nullable: true }
+        city: { type: string, nullable: true }
+        identity_document:
+          description: The identity document the seller uploaded. Null when none is on file.
+          oneOf:
+            - $ref: '#/components/schemas/AdminDocumentRef'
+            - $ref: '#/components/schemas/NullValue'
+        same_identity_accounts:
+          type: array
+          description: Other accounts whose bidder or seller profile carries the same national identity number.
+          items: { $ref: '#/components/schemas/AdminUserRef' }
+        team:
+          type: array
+          description: Agents and dealership staff who act for the seller.
+          items: { $ref: '#/components/schemas/AdminSellerTeamMember' }
+        submitted_at: { type: string, format: date-time, nullable: true }
+        decided_at: { type: string, format: date-time, nullable: true }
+        decided_by:
+          oneOf:
+            - $ref: '#/components/schemas/AdminStaffRef'
+            - $ref: '#/components/schemas/NullValue'
+        decision_reason: { type: string, nullable: true, description: The reason given with the most recent decision. }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      example:
+        user:
+          id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+          display_name: Sana Javed
+          email: sana.seller@demo.alder.example
+        account_status: active
+        email_verified: true
+        phone_verified: true
+        seller_type: individual
+        status: verified
+        legal_name: Sana Javed
+        business_name: null
+        national_id_last4: "3187"
+        address_line: House 14, Street 7, Phase 5, DHA (demo address)
+        city: Lahore
+        identity_document:
+          asset_id: 4d7d0849-bbef-4f2f-b6b0-d31a976be267
+          purpose: identity_document
+          status: ready
+          scan_status: skipped_local
+          created_at: "2026-12-05T08:10:00Z"
+        same_identity_accounts: []
+        team: []
+        submitted_at: "2026-12-05T08:14:20Z"
+        decided_at: "2026-12-06T06:45:00Z"
+        decided_by: { id: bee2ee8d-a512-47e4-bc8d-fe9d18cd8204, display_name: Rabia (Review) }
+        decision_reason: Identity card matches the legal name on the seller profile.
+        created_at: "2026-12-05T08:02:11Z"
+        updated_at: "2026-12-06T06:45:00Z"
+    AdminSellerDecisionInput:
+      type: object
+      required: [decision, reason]
+      additionalProperties: false
+      properties:
+        decision:
+          type: string
+          enum: [verify, reject, suspend, reinstate]
+        reason: { $ref: '#/components/schemas/AdminReason' }
+
+    # Listings
+    AdminListingSummary:
+      type: object
+      description: A listing as it appears in the review queue.
+      required:
+        - id
+        - status
+        - revision
+        - title
+        - year
+        - make
+        - model
+        - trim
+        - mileage_km
+        - pickup_city
+        - seller
+        - seller_type
+        - lot_number
+        - media_awaiting_redaction_review
+        - duplicate_vehicle
+        - is_demo
+        - submitted_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ListingStatus' }
+        revision:
+          type: integer
+          minimum: 0
+          description: Number of times the listing has been submitted. A review applies to one revision.
+        title:
+          type: string
+          description: 'The vehicle name: year, make, model and trim, as far as the seller has entered them.'
+        year: { type: integer, nullable: true, minimum: 1900, maximum: 2100 }
+        make: { type: string, nullable: true }
+        model: { type: string, nullable: true }
+        trim: { type: string, nullable: true }
+        mileage_km: { type: integer, nullable: true, minimum: 0 }
+        pickup_city: { type: string, nullable: true }
+        seller: { $ref: '#/components/schemas/AdminUserRef' }
+        seller_type: { $ref: '#/components/schemas/SellerType' }
+        lot_number:
+          type: integer
+          nullable: true
+          minimum: 1
+          description: The lot the listing was scheduled as. Null until an auction has been drafted for it.
+        media_awaiting_redaction_review:
+          type: integer
+          minimum: 0
+          description: Photographs meant for the public whose redaction review is `not_reviewed` or `required`.
+        duplicate_vehicle:
+          type: boolean
+          description: True when another listing has the same chassis or registration number. The listing itself says which.
+        is_demo: { type: boolean }
+        submitted_at: { type: string, format: date-time, nullable: true }
+        updated_at: { type: string, format: date-time }
+      example:
+        id: 19689011-8dd1-4c70-95fa-2f596454d6e0
+        status: submitted
+        revision: 1
+        title: 2019 KIA Picanto 1.0 Automatic
+        year: 2019
+        make: KIA
+        model: Picanto
+        trim: 1.0 Automatic
+        mileage_km: 54300
+        pickup_city: Sialkot
+        seller:
+          id: c0617451-57be-4410-8a54-2d27a215c0fe
+          display_name: Nadia Hussain
+          email: nadia.seller@demo.alder.example
+        seller_type: individual
+        lot_number: null
+        media_awaiting_redaction_review: 9
+        duplicate_vehicle: false
+        is_demo: true
+        submitted_at: "2026-12-22T14:05:00Z"
+        updated_at: "2026-12-22T14:05:00Z"
+    AdminListingList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminListingSummary' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    AdminListingSeller:
+      type: object
+      description: The seller behind a listing.
+      required: [user, seller_type, seller_status, legal_name, business_name, city]
+      additionalProperties: false
+      properties:
+        user: { $ref: '#/components/schemas/AdminUserRef' }
+        seller_type: { $ref: '#/components/schemas/SellerType' }
+        seller_status: { $ref: '#/components/schemas/SellerStatus' }
+        legal_name: { type: string, nullable: true }
+        business_name: { type: string, nullable: true }
+        city: { type: string, nullable: true }
+    AdminListingIdentification:
+      type: object
+      description: |
+        How the vehicle is identified. The chassis and registration numbers are stored
+        encrypted. The masked forms are what the seller sees as well. The full numbers
+        are returned only to a session with `listings.review`, which needs them to
+        compare the vehicle with its documents and with the registration record.
+      required:
+        - chassis_number
+        - chassis_number_masked
+        - registration_number
+        - registration_number_masked
+        - registration_region
+        - registration_year
+        - registration_status
+      additionalProperties: false
+      properties:
+        chassis_number:
+          type: string
+          nullable: true
+          description: The full chassis number. Null when the seller has not entered one, and when withheld.
+        chassis_number_masked:
+          type: string
+          nullable: true
+          pattern: '^\*{6}[A-Z0-9-]{1,6}$'
+          description: A fixed mask followed by the last six characters, exactly as the lot page shows it.
+        registration_number:
+          type: string
+          nullable: true
+          description: The full registration number. Null when none is stored, and when withheld. No part of it is ever published.
+        registration_number_masked:
+          type: string
+          nullable: true
+          pattern: '^\*{4}[A-Z0-9]{0,3}$'
+          description: A fixed mask followed by at most the last three characters. Null when none is stored.
+        registration_region: { type: string, nullable: true }
+        registration_year: { type: integer, nullable: true, minimum: 1900, maximum: 2100 }
+        registration_status:
+          oneOf:
+            - $ref: '#/components/schemas/RegistrationStatus'
+            - $ref: '#/components/schemas/NullValue'
+    AdminListingTerms:
+      type: object
+      description: The seller terms accepted for this listing.
+      required: [accepted_version, accepted_at]
+      additionalProperties: false
+      properties:
+        accepted_version:
+          description: The seller terms version accepted when the listing was last submitted. Null before the first submission.
+          oneOf:
+            - $ref: '#/components/schemas/TermsVersion'
+            - $ref: '#/components/schemas/NullValue'
+        accepted_at: { type: string, format: date-time, nullable: true }
+    AdminConditionFinding:
+      type: object
+      description: One numbered entry of the Condition index, with the assets that illustrate it.
+      required:
+        - id
+        - seq
+        - area
+        - finding
+        - severity
+        - description
+        - source
+        - closeup_asset_id
+        - context_asset_id
+        - marker
+        - created_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        seq: { type: integer, minimum: 1 }
+        area: { type: string }
+        finding: { type: string }
+        severity: { $ref: '#/components/schemas/FindingSeverity' }
+        description: { type: string, nullable: true }
+        source: { $ref: '#/components/schemas/FindingSource' }
+        closeup_asset_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The close-up photograph. Null is published as "No photograph provided".
+        context_asset_id: { type: string, format: uuid, nullable: true, description: A wider view that shows where the finding is. }
+        marker:
+          description: Where the finding sits on the context photograph.
+          oneOf:
+            - $ref: '#/components/schemas/FindingMarker'
+            - $ref: '#/components/schemas/NullValue'
+        created_at: { type: string, format: date-time }
+      example:
+        id: 23681ebb-d8ca-4a1b-81c2-8e82e5770ebe
+        seq: 1
+        area: Left rear door
+        finding: Paint scratch
+        severity: minor
+        description: About 12 cm, through the clear coat, not to metal.
+        source: independent_inspection
+        closeup_asset_id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c03
+        context_asset_id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c02
+        marker: { x: 0.62, y: 0.55 }
+        created_at: "2026-12-11T10:44:00Z"
+    AdminServiceRecord:
+      type: object
+      required: [id, serviced_on, odometer_km, provider, summary, source, evidence_asset_id, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        serviced_on: { type: string, format: date, nullable: true }
+        odometer_km: { type: integer, nullable: true, minimum: 0 }
+        provider: { type: string, nullable: true }
+        summary: { type: string }
+        source: { $ref: '#/components/schemas/ServiceRecordSource' }
+        evidence_asset_id: { type: string, format: uuid, nullable: true, description: 'The invoice or service-book page, when one was uploaded.' }
+        created_at: { type: string, format: date-time }
+    AdminDisclosure:
+      type: object
+      required: [id, kind, occurred_on, description, source, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/DisclosureKind' }
+        occurred_on: { type: string, format: date, nullable: true }
+        description: { type: string }
+        source: { $ref: '#/components/schemas/DisclosureSource' }
+        created_at: { type: string, format: date-time }
+    AdminInspection:
+      type: object
+      description: An inspection report on record for a listing.
+      required:
+        - id
+        - source
+        - inspector_org
+        - inspector_name
+        - inspected_on
+        - summary
+        - overall_grade
+        - checklist
+        - report_asset_id
+        - created_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        source: { $ref: '#/components/schemas/InspectionSource' }
+        inspector_org: { type: string, nullable: true }
+        inspector_name: { type: string, nullable: true, description: The inspector's own name. Kept for staff and not published. }
+        inspected_on: { type: string, format: date }
+        summary: { type: string, nullable: true }
+        overall_grade: { type: string, nullable: true, description: 'The inspector''s own grade, on the inspector''s own scale.' }
+        checklist:
+          type: array
+          items: { $ref: '#/components/schemas/ChecklistItem' }
+        report_asset_id: { type: string, format: uuid, nullable: true, description: 'The report file, when one was uploaded.' }
+        created_at: { type: string, format: date-time }
+      example:
+        id: 68327820-2946-41dd-aae1-b4b17fe925f1
+        source: independent
+        inspector_org: Lahore Vehicle Inspection Services (demo)
+        inspector_name: Tariq Mahmood (demo)
+        inspected_on: "2026-12-10"
+        summary: Sound mechanically. Cosmetic marks consistent with the mileage and one refinished panel.
+        overall_grade: 8.4 / 10
+        checklist:
+          - { section: Body, item: "Paint depth, rear bumper", result: advisory, note: Reading consistent with a refinished panel. }
+          - { section: Engine, item: Oil leaks, result: pass, note: null }
+        report_asset_id: 927524cf-f21d-4454-9e8d-81b492b39d3f
+        created_at: "2026-12-11T10:40:00Z"
+    AdminListingReviewItem:
+      type: object
+      description: One thing the seller is asked to change.
+      required: [section, message]
+      additionalProperties: false
+      properties:
+        section: { $ref: '#/components/schemas/ListingSection' }
+        message: { type: string, minLength: 5, maxLength: 500 }
+    AdminListingReview:
+      type: object
+      description: One review round. Reviews are never edited or removed.
+      required: [id, revision, decision, reason, items, reviewer, decided_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        revision: { type: integer, minimum: 1, description: The revision of the listing that was reviewed. }
+        decision: { $ref: '#/components/schemas/ListingReviewDecision' }
+        reason: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminListingReviewItem' }
+        reviewer: { $ref: '#/components/schemas/AdminStaffRef' }
+        decided_at: { type: string, format: date-time }
+    AdminListingVerification:
+      type: object
+      description: A verification label recorded for a listing. `GET /v1/meta` publishes what each label covers.
+      required: [code, note, verified_by, verified_at]
+      additionalProperties: false
+      properties:
+        code: { $ref: '#/components/schemas/VerificationCode' }
+        note: { type: string, nullable: true, description: What was checked and when. For staff only. }
+        verified_by: { $ref: '#/components/schemas/AdminStaffRef' }
+        verified_at: { type: string, format: date-time }
+      example:
+        code: seller_identity_checked
+        note: Identity card compared with the seller account on 12 December 2026.
+        verified_by: { id: bee2ee8d-a512-47e4-bc8d-fe9d18cd8204, display_name: Rabia (Review) }
+        verified_at: "2026-12-12T07:15:00Z"
+    AdminDuplicateVehicle:
+      type: object
+      description: Another listing of what appears to be the same vehicle.
+      required: [listing_id, status, matched_on, same_seller, seller, lot_number, submitted_at]
+      additionalProperties: false
+      properties:
+        listing_id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ListingStatus' }
+        matched_on:
+          type: array
+          minItems: 1
+          description: Which number is the same. The numbers are compared through keyed hashes, without being decrypted.
+          items:
+            type: string
+            enum: [chassis_number, registration_number]
+        same_seller: { type: boolean, description: False when the other listing belongs to a different seller. }
+        seller: { $ref: '#/components/schemas/AdminUserRef' }
+        lot_number: { type: integer, nullable: true, minimum: 1 }
+        submitted_at: { type: string, format: date-time, nullable: true }
+    AdminListing:
+      type: object
+      description: |
+        The full private view of a listing. `authority`, `identification`,
+        `specification`, `history`, `collection` and `reserve` are the sections of the
+        seller's listing form, under the names of `ListingSection`.
+      required:
+        - id
+        - status
+        - revision
+        - version
+        - is_demo
+        - title
+        - seller
+        - authority
+        - identification
+        - specification
+        - history
+        - collection
+        - reserve
+        - terms
+        - findings
+        - service_records
+        - disclosures
+        - inspections
+        - media
+        - reviews
+        - verifications
+        - duplicate_vehicles
+        - auction
+        - relisted_from_listing_id
+        - closed_reason
+        - withheld
+        - submitted_at
+        - approved_at
+        - approved_by
+        - frozen_at
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ListingStatus' }
+        revision: { type: integer, minimum: 0, description: Number of times the listing has been submitted. }
+        version: { type: integer, minimum: 1, description: Increases with every change the seller saves. }
+        is_demo: { type: boolean }
+        title:
+          type: string
+          description: 'The vehicle name: year, make, model and trim, as far as the seller has entered them.'
+        seller: { $ref: '#/components/schemas/AdminListingSeller' }
+        authority: { $ref: '#/components/schemas/ListingAuthority' }
+        identification: { $ref: '#/components/schemas/AdminListingIdentification' }
+        specification: { $ref: '#/components/schemas/ListingSpecification' }
+        history: { $ref: '#/components/schemas/ListingHistory' }
+        collection: { $ref: '#/components/schemas/ListingCollection' }
+        reserve: { $ref: '#/components/schemas/ListingReserve' }
+        terms: { $ref: '#/components/schemas/AdminListingTerms' }
+        findings:
+          type: array
+          description: The Condition index, ordered by `seq`.
+          items: { $ref: '#/components/schemas/AdminConditionFinding' }
+        service_records:
+          type: array
+          description: Newest first.
+          items: { $ref: '#/components/schemas/AdminServiceRecord' }
+        disclosures:
+          type: array
+          items: { $ref: '#/components/schemas/AdminDisclosure' }
+        inspections:
+          type: array
+          description: Newest first. The first one is the inspection the lot page shows.
+          items: { $ref: '#/components/schemas/AdminInspection' }
+        media:
+          type: array
+          description: |
+            Every asset uploaded for the listing, photographs and private documents
+            alike, in gallery order. Rejected and removed assets are included.
+          items: { $ref: '#/components/schemas/AdminMediaAsset' }
+        reviews:
+          type: array
+          description: The review history, newest first.
+          items: { $ref: '#/components/schemas/AdminListingReview' }
+        verifications:
+          type: array
+          items: { $ref: '#/components/schemas/AdminListingVerification' }
+        duplicate_vehicles:
+          type: array
+          description: |
+            Other listings with the same chassis or registration number, whatever their
+            status and whoever their seller. Two listings of one vehicle are never
+            active together, so these are earlier submissions: check why the vehicle is
+            back, and whether the same person is selling it.
+          items: { $ref: '#/components/schemas/AdminDuplicateVehicle' }
+        auction:
+          description: The auction drafted or published for this listing. Null when there is none.
+          oneOf:
+            - $ref: '#/components/schemas/AdminAuctionRef'
+            - $ref: '#/components/schemas/NullValue'
+        relisted_from_listing_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The earlier listing this one replaces, when the vehicle was relisted after a cancellation.
+        closed_reason: { type: string, nullable: true, description: 'Why the listing was withdrawn, rejected or cancelled.' }
+        withheld:
+          type: array
+          description: Fields left out for this session, as `getAdminListing` explains. Each one named here is null.
+          items:
+            type: string
+            enum: [chassis_number, registration_number, pickup_address, reserve]
+        submitted_at: { type: string, format: date-time, nullable: true }
+        approved_at: { type: string, format: date-time, nullable: true }
+        approved_by:
+          oneOf:
+            - $ref: '#/components/schemas/AdminStaffRef'
+            - $ref: '#/components/schemas/NullValue'
+        frozen_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the auction was published. From then on the listing and its evidence cannot change.
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      example:
+        id: aa17f04c-81f9-4715-8ca0-1e94aaecf795
+        status: in_auction
+        revision: 1
+        version: 9
+        is_demo: true
+        title: 2022 Honda Civic RS
+        seller:
+          user:
+            id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+            display_name: Sana Javed
+            email: sana.seller@demo.alder.example
+          seller_type: individual
+          seller_status: verified
+          legal_name: Sana Javed
+          business_name: null
+          city: Lahore
+        authority:
+          authority_to_sell: registered_owner
+          owners_count: 1
+          ownership_notes: Bought new by the seller in 2022.
+        identification:
+          chassis_number: DEMO24CIVRS204531
+          chassis_number_masked: "******204531"
+          registration_number: LEA-22-4531
+          registration_number_masked: "****531"
+          registration_region: Punjab
+          registration_year: 2022
+          registration_status: registered
+        specification:
+          make: Honda
+          model: Civic
+          trim: RS
+          year: 2022
+          body_type: sedan
+          fuel_type: petrol
+          transmission: cvt
+          drivetrain: fwd
+          engine_cc: 1498
+          exterior_color: Meteoroid Grey
+          interior_color: Black with red stitching
+          seats: 5
+          assembly: local
+          mileage_km: 38400
+        history:
+          accident_history: declared
+          lien_status: none_declared
+          service_history_summary: Serviced by the authorised dealer every 10,000 km. Last service at 36,900 km.
+          seller_description: Used for the daily commute and garaged at night. Selling because I am moving abroad.
+          known_faults_summary: Stone chips on the front bumper, kerb rash on one wheel and an incomplete tool kit.
+        collection:
+          pickup_city: Lahore
+          pickup_address: House 14, Street 7, Phase 5, DHA, Lahore (demo address)
+          viewing_available: true
+          viewing_notes: Weekday evenings in Lahore, by appointment.
+        reserve:
+          reserve_choice: reserve
+          reserve: null
+          proposed_opening_bid: { amount: "7900000.00", currency: PKR }
+          proposed_start_at: "2026-12-17T13:00:00Z"
+          proposed_duration_days: 7
+          estimate_sale_price: { amount: "8500000.00", currency: PKR }
+        terms:
+          accepted_version: 0.1-draft
+          accepted_at: "2026-12-09T10:02:11Z"
+        findings:
+          - id: 23681ebb-d8ca-4a1b-81c2-8e82e5770ebe
+            seq: 1
+            area: Left rear door
+            finding: Paint scratch
+            severity: minor
+            description: About 12 cm, through the clear coat, not to metal.
+            source: independent_inspection
+            closeup_asset_id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c03
+            context_asset_id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c02
+            marker: { x: 0.62, y: 0.55 }
+            created_at: "2026-12-11T10:44:00Z"
+          - id: 8f2ebdd3-0362-49c4-ba5f-cdf084d6132a
+            seq: 2
+            area: Boot
+            finding: Tool kit incomplete
+            severity: info
+            description: null
+            source: seller_statement
+            closeup_asset_id: null
+            context_asset_id: null
+            marker: null
+            created_at: "2026-12-08T16:20:00Z"
+        service_records:
+          - id: 2b6de4d5-8a32-422b-acbb-d5204da72f7b
+            serviced_on: "2026-09-14"
+            odometer_km: 36900
+            provider: Authorised Honda dealer, Lahore
+            summary: Scheduled service with engine oil, oil filter and cabin filter.
+            source: document_seen
+            evidence_asset_id: 70f64675-afa6-400a-a068-8dc99b60f6e9
+            created_at: "2026-12-08T16:25:00Z"
+        disclosures:
+          - id: fe213ce0-0840-4355-8087-41c1a34d0c39
+            kind: repaint
+            occurred_on: null
+            description: Rear bumper, right corner, refinished after a parking scrape in 2024.
+            source: seller_statement
+            created_at: "2026-12-08T16:30:00Z"
+        inspections:
+          - id: 68327820-2946-41dd-aae1-b4b17fe925f1
+            source: independent
+            inspector_org: Lahore Vehicle Inspection Services (demo)
+            inspector_name: Tariq Mahmood (demo)
+            inspected_on: "2026-12-10"
+            summary: Sound mechanically. Cosmetic marks consistent with the mileage and one refinished panel.
+            overall_grade: 8.4 / 10
+            checklist:
+              - { section: Body, item: "Paint depth, rear bumper", result: advisory, note: Reading consistent with a refinished panel. }
+              - { section: Engine, item: Oil leaks, result: pass, note: null }
+            report_asset_id: 927524cf-f21d-4454-9e8d-81b492b39d3f
+            created_at: "2026-12-11T10:40:00Z"
+        media:
+          - id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c02
+            owner:
+              id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+              display_name: Sana Javed
+              email: sana.seller@demo.alder.example
+            listing_id: aa17f04c-81f9-4715-8ca0-1e94aaecf795
+            settlement_id: null
+            purpose: listing_photo
+            visibility: public_after_review
+            category: exterior
+            slot: left_side
+            status: published
+            reject_reason: null
+            removed_reason: null
+            original_filename: civic-left-side.jpg
+            declared_content_type: image/jpeg
+            content_type: image/jpeg
+            byte_size: 5310228
+            width: 6000
+            height: 4000
+            scan_status: skipped_local
+            scan_engine: signature-stub
+            scanned_at: "2026-12-08T15:53:02Z"
+            metadata_stripped: true
+            redaction_status: not_required
+            redaction_boxes: []
+            redaction_reviewed_by: { id: bee2ee8d-a512-47e4-bc8d-fe9d18cd8204, display_name: Rabia (Review) }
+            redaction_reviewed_at: "2026-12-11T09:06:30Z"
+            preview:
+              id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c02
+              alt: Left side of the car, full length
+              caption: null
+              category: exterior
+              slot: left_side
+              width: 1920
+              height: 1280
+              placeholder_color: "#5E6367"
+              is_illustrative: true
+              credit: null
+              sources:
+                - { url: "https://media.alder.example/lots/024/left-side-640.webp", width: 640, height: 427 }
+                - { url: "https://media.alder.example/lots/024/left-side-1920.webp", width: 1920, height: 1280 }
+            alt_text: Left side of the car, full length
+            caption: null
+            sort_order: 3
+            is_illustrative: true
+            original_available: true
+            purged_at: null
+            published_at: "2026-12-17T06:30:12Z"
+            created_at: "2026-12-08T15:52:40Z"
+            updated_at: "2026-12-17T06:30:12Z"
+          - id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c03
+            owner:
+              id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+              display_name: Sana Javed
+              email: sana.seller@demo.alder.example
+            listing_id: aa17f04c-81f9-4715-8ca0-1e94aaecf795
+            settlement_id: null
+            purpose: listing_photo
+            visibility: public_after_review
+            category: faults
+            slot: null
+            status: published
+            reject_reason: null
+            removed_reason: null
+            original_filename: civic-door-scratch.jpg
+            declared_content_type: image/jpeg
+            content_type: image/jpeg
+            byte_size: 3944102
+            width: 4000
+            height: 3000
+            scan_status: skipped_local
+            scan_engine: signature-stub
+            scanned_at: "2026-12-08T15:58:44Z"
+            metadata_stripped: true
+            redaction_status: not_required
+            redaction_boxes: []
+            redaction_reviewed_by: { id: bee2ee8d-a512-47e4-bc8d-fe9d18cd8204, display_name: Rabia (Review) }
+            redaction_reviewed_at: "2026-12-11T09:07:10Z"
+            preview:
+              id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c03
+              alt: Close-up of a paint scratch on the left rear door
+              caption: About 12 cm, through the clear coat, not to metal.
+              category: faults
+              slot: null
+              width: 1600
+              height: 1200
+              placeholder_color: "#62676B"
+              is_illustrative: true
+              credit: null
+              sources:
+                - { url: "https://media.alder.example/lots/024/finding-1-640.webp", width: 640, height: 480 }
+                - { url: "https://media.alder.example/lots/024/finding-1-1600.webp", width: 1600, height: 1200 }
+            alt_text: Close-up of a paint scratch on the left rear door
+            caption: About 12 cm, through the clear coat, not to metal.
+            sort_order: 14
+            is_illustrative: true
+            original_available: true
+            purged_at: null
+            published_at: "2026-12-17T06:30:12Z"
+            created_at: "2026-12-08T15:58:20Z"
+            updated_at: "2026-12-17T06:30:12Z"
+          - id: c3b01152-8693-49bf-9f69-7148164e39a4
+            owner:
+              id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+              display_name: Sana Javed
+              email: sana.seller@demo.alder.example
+            listing_id: aa17f04c-81f9-4715-8ca0-1e94aaecf795
+            settlement_id: null
+            purpose: ownership_document
+            visibility: private
+            category: null
+            slot: null
+            status: ready
+            reject_reason: null
+            removed_reason: null
+            original_filename: registration-book.pdf
+            declared_content_type: application/pdf
+            content_type: application/pdf
+            byte_size: 884120
+            width: null
+            height: null
+            scan_status: skipped_local
+            scan_engine: signature-stub
+            scanned_at: "2026-12-08T16:02:31Z"
+            metadata_stripped: false
+            redaction_status: not_reviewed
+            redaction_boxes: []
+            redaction_reviewed_by: null
+            redaction_reviewed_at: null
+            preview: null
+            alt_text: null
+            caption: null
+            sort_order: 0
+            is_illustrative: true
+            original_available: true
+            purged_at: null
+            published_at: null
+            created_at: "2026-12-08T16:02:05Z"
+            updated_at: "2026-12-08T16:02:31Z"
+          - id: 927524cf-f21d-4454-9e8d-81b492b39d3f
+            owner:
+              id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+              display_name: Sana Javed
+              email: sana.seller@demo.alder.example
+            listing_id: aa17f04c-81f9-4715-8ca0-1e94aaecf795
+            settlement_id: null
+            purpose: inspection_report
+            visibility: private
+            category: null
+            slot: null
+            status: ready
+            reject_reason: null
+            removed_reason: null
+            original_filename: inspection-report.pdf
+            declared_content_type: application/pdf
+            content_type: application/pdf
+            byte_size: 1320447
+            width: null
+            height: null
+            scan_status: skipped_local
+            scan_engine: signature-stub
+            scanned_at: "2026-12-11T10:38:12Z"
+            metadata_stripped: false
+            redaction_status: not_reviewed
+            redaction_boxes: []
+            redaction_reviewed_by: null
+            redaction_reviewed_at: null
+            preview: null
+            alt_text: null
+            caption: null
+            sort_order: 0
+            is_illustrative: true
+            original_available: true
+            purged_at: null
+            published_at: null
+            created_at: "2026-12-11T10:37:50Z"
+            updated_at: "2026-12-11T10:38:12Z"
+          - id: 70f64675-afa6-400a-a068-8dc99b60f6e9
+            owner:
+              id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+              display_name: Sana Javed
+              email: sana.seller@demo.alder.example
+            listing_id: aa17f04c-81f9-4715-8ca0-1e94aaecf795
+            settlement_id: null
+            purpose: service_evidence
+            visibility: private
+            category: null
+            slot: null
+            status: ready
+            reject_reason: null
+            removed_reason: null
+            original_filename: service-invoice-2026-09.jpg
+            declared_content_type: image/jpeg
+            content_type: image/jpeg
+            byte_size: 1904331
+            width: 3024
+            height: 4032
+            scan_status: skipped_local
+            scan_engine: signature-stub
+            scanned_at: "2026-12-08T16:24:40Z"
+            metadata_stripped: false
+            redaction_status: not_reviewed
+            redaction_boxes: []
+            redaction_reviewed_by: null
+            redaction_reviewed_at: null
+            preview: null
+            alt_text: null
+            caption: null
+            sort_order: 0
+            is_illustrative: true
+            original_available: true
+            purged_at: null
+            published_at: null
+            created_at: "2026-12-08T16:24:15Z"
+            updated_at: "2026-12-08T16:24:40Z"
+        reviews:
+          - id: 986dab53-1fd9-4e8f-af78-b4eabec1f8ef
+            revision: 1
+            decision: approved
+            reason: Photographs, documents and the inspection report agree with the description.
+            items: []
+            reviewer: { id: bee2ee8d-a512-47e4-bc8d-fe9d18cd8204, display_name: Rabia (Review) }
+            decided_at: "2026-12-12T07:20:00Z"
+        verifications:
+          - code: seller_identity_checked
+            note: Identity card compared with the seller account on 12 December 2026.
+            verified_by: { id: bee2ee8d-a512-47e4-bc8d-fe9d18cd8204, display_name: Rabia (Review) }
+            verified_at: "2026-12-12T07:15:00Z"
+          - code: independent_inspection
+            note: Report received directly from the inspector.
+            verified_by: { id: bee2ee8d-a512-47e4-bc8d-fe9d18cd8204, display_name: Rabia (Review) }
+            verified_at: "2026-12-11T10:40:00Z"
+        duplicate_vehicles: []
+        auction:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+          status: live
+        relisted_from_listing_id: null
+        closed_reason: null
+        withheld: [reserve]
+        submitted_at: "2026-12-09T10:02:11Z"
+        approved_at: "2026-12-12T07:20:00Z"
+        approved_by: { id: bee2ee8d-a512-47e4-bc8d-fe9d18cd8204, display_name: Rabia (Review) }
+        frozen_at: "2026-12-17T06:30:12Z"
+        created_at: "2026-12-08T15:40:00Z"
+        updated_at: "2026-12-17T06:30:12Z"
+    AdminListingReviewInput:
+      type: object
+      required: [decision, reason]
+      additionalProperties: false
+      properties:
+        decision: { $ref: '#/components/schemas/ListingReviewDecision' }
+        reason: { $ref: '#/components/schemas/AdminReason' }
+        items:
+          type: array
+          maxItems: 30
+          description: What the seller must change. At least one with `changes_requested`. Leave it out otherwise.
+          items: { $ref: '#/components/schemas/AdminListingReviewItem' }
+    AdminBlockerCode:
+      type: string
+      description: |
+        Why a listing cannot be approved or an auction cannot be published.
+        `reviewAdminListing` and `publishAdminAuction` say which codes they use.
+      enum:
+        - listing_not_approved
+        - seller_not_verified
+        - media_not_ready
+        - media_redaction_unreviewed
+        - media_redaction_pending
+        - required_photo_missing
+        - reserve_mismatch
+        - start_time_passed
+        - fee_schedule_unavailable
+        - buyer_terms_unavailable
+    AdminBlocker:
+      type: object
+      description: One thing that stands in the way of an approval or a publication.
+      required: [code, message, asset_id]
+      additionalProperties: false
+      properties:
+        code: { $ref: '#/components/schemas/AdminBlockerCode' }
+        message: { type: string, description: 'The blocker in words, ready to show.' }
+        asset_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The media asset concerned. Null when the blocker is not about one asset.
+      example:
+        code: media_redaction_unreviewed
+        message: The photograph of the rear has not been reviewed for redaction.
+        asset_id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c02
+    AdminBlockedProblem:
+      description: A problem document for an approval or a publication that is blocked. It lists every blocker at once.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [blockers]
+          properties:
+            blockers:
+              type: array
+              minItems: 1
+              items: { $ref: '#/components/schemas/AdminBlocker' }
+      example:
+        type: https://alder.example/problems/unprocessable
+        title: The request could not be carried out
+        status: 422
+        code: publication_blocked
+        detail: This auction cannot be published yet. Two things need attention first.
+        request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+        blockers:
+          - code: media_redaction_unreviewed
+            message: The photograph of the rear has not been reviewed for redaction.
+            asset_id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c02
+          - code: start_time_passed
+            message: The start time is in the past.
+            asset_id: null
+    AdminListingVerificationInput:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code: { $ref: '#/components/schemas/VerificationCode' }
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: What was checked, and where. The time is recorded with the label.
+    AdminListingVerificationsInput:
+      type: object
+      required: [verifications, reason]
+      additionalProperties: false
+      properties:
+        verifications:
+          type: array
+          maxItems: 5
+          description: The labels the listing should carry. Each code at most once. An empty list removes them all.
+          items: { $ref: '#/components/schemas/AdminListingVerificationInput' }
+        reason: { $ref: '#/components/schemas/AdminReason' }
+    AdminListingVerifications:
+      type: object
+      required: [verifications]
+      additionalProperties: false
+      properties:
+        verifications:
+          type: array
+          items: { $ref: '#/components/schemas/AdminListingVerification' }
+    AdminInspectionInput:
+      type: object
+      required: [source, inspected_on, reason]
+      additionalProperties: false
+      properties:
+        source: { $ref: '#/components/schemas/InspectionSource' }
+        inspector_org: { type: string, minLength: 1, maxLength: 160 }
+        inspector_name: { type: string, minLength: 1, maxLength: 120 }
+        inspected_on: { type: string, format: date, description: The day of the inspection. Not in the future. }
+        summary: { type: string, minLength: 1, maxLength: 2000 }
+        overall_grade: { type: string, minLength: 1, maxLength: 40 }
+        checklist:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/ChecklistItem' }
+        report_asset_id:
+          type: string
+          format: uuid
+          description: An `inspection_report` asset of this listing.
+        reason: { $ref: '#/components/schemas/AdminReason' }
+      example:
+        source: independent
+        inspector_org: Lahore Vehicle Inspection Services (demo)
+        inspector_name: Tariq Mahmood (demo)
+        inspected_on: "2026-12-10"
+        summary: Sound mechanically. Cosmetic marks consistent with the mileage and one refinished panel.
+        overall_grade: 8.4 / 10
+        checklist:
+          - { section: Body, item: "Paint depth, rear bumper", result: advisory, note: Reading consistent with a refinished panel. }
+          - { section: Engine, item: Oil leaks, result: pass, note: null }
+        report_asset_id: 927524cf-f21d-4454-9e8d-81b492b39d3f
+        reason: Recording the independent inspection carried out on 10 December.
+    AdminFindingInput:
+      type: object
+      required: [area, finding, severity]
+      additionalProperties: false
+      properties:
+        area: { type: string, minLength: 1, maxLength: 120 }
+        finding: { type: string, minLength: 1, maxLength: 120 }
+        severity: { $ref: '#/components/schemas/FindingSeverity' }
+        description: { type: string, minLength: 1, maxLength: 1000 }
+        closeup_asset_id: { type: string, format: uuid, description: A photograph of this listing that shows the finding. }
+        context_asset_id: { type: string, format: uuid, description: A photograph of this listing that shows where the finding is. }
+        marker:
+          description: Where the finding sits on the context photograph. Only with `context_asset_id`.
+          allOf:
+            - $ref: '#/components/schemas/FindingMarker'
+    AdminListingFindingsInput:
+      type: object
+      required: [findings, reason]
+      additionalProperties: false
+      properties:
+        findings:
+          type: array
+          maxItems: 100
+          description: The inspection findings, in the order they should be numbered.
+          items: { $ref: '#/components/schemas/AdminFindingInput' }
+        reason: { $ref: '#/components/schemas/AdminReason' }
+    AdminListingFindings:
+      type: object
+      required: [findings]
+      additionalProperties: false
+      properties:
+        findings:
+          type: array
+          description: The whole Condition index, ordered by `seq`.
+          items: { $ref: '#/components/schemas/AdminConditionFinding' }
+
+    # Media
+    AdminRedactionBox:
+      type: object
+      description: |
+        A rectangle to cover, in fractions of the picture's width and height. `x` and
+        `y` are its top left corner, and it must lie inside the picture.
+      required: [x, y, w, h]
+      additionalProperties: false
+      properties:
+        x: { type: number, minimum: 0, maximum: 1 }
+        y: { type: number, minimum: 0, maximum: 1 }
+        w: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 1 }
+        h: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 1 }
+      example: { x: 0.41, y: 0.58, w: 0.18, h: 0.07 }
+    AdminMediaAsset:
+      type: object
+      description: |
+        An uploaded file and where it stands, as staff see it. The file itself is never
+        embedded: a photograph carries links to its processed renditions, and an
+        original is fetched through `GET /v1/admin/media/{asset_id}/access`.
+      required:
+        - id
+        - owner
+        - listing_id
+        - settlement_id
+        - purpose
+        - visibility
+        - category
+        - slot
+        - status
+        - reject_reason
+        - removed_reason
+        - original_filename
+        - declared_content_type
+        - content_type
+        - byte_size
+        - width
+        - height
+        - scan_status
+        - scan_engine
+        - scanned_at
+        - metadata_stripped
+        - redaction_status
+        - redaction_boxes
+        - redaction_reviewed_by
+        - redaction_reviewed_at
+        - preview
+        - alt_text
+        - caption
+        - sort_order
+        - is_illustrative
+        - original_available
+        - purged_at
+        - published_at
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        owner: { $ref: '#/components/schemas/AdminUserRef' }
+        listing_id: { type: string, format: uuid, nullable: true }
+        settlement_id: { type: string, format: uuid, nullable: true }
+        purpose: { $ref: '#/components/schemas/MediaPurpose' }
+        visibility: { $ref: '#/components/schemas/MediaVisibility' }
+        category:
+          description: Gallery category. Null for a private asset.
+          oneOf:
+            - $ref: '#/components/schemas/MediaCategory'
+            - $ref: '#/components/schemas/NullValue'
+        slot:
+          type: string
+          nullable: true
+          pattern: '^[a-z][a-z0-9_]*$'
+          description: The guided photo slot the image fills. Null for an extra image and for a document.
+        status: { $ref: '#/components/schemas/MediaAssetStatus' }
+        reject_reason: { type: string, nullable: true, description: 'Why the asset was refused, in words meant for its owner.' }
+        removed_reason: { type: string, nullable: true }
+        original_filename: { type: string, nullable: true, description: The name the uploader gave the file. Never used as a path. }
+        declared_content_type: { type: string, nullable: true, description: What the uploader said the file is. }
+        content_type:
+          type: string
+          nullable: true
+          description: What the file's own signature says it is. This is the one that is trusted. Null until the file has arrived and been checked.
+        byte_size: { type: integer, format: int64, nullable: true, minimum: 0 }
+        width: { type: integer, nullable: true, minimum: 1, description: Width of the original in pixels. Null when it is not an image. }
+        height: { type: integer, nullable: true, minimum: 1 }
+        scan_status: { $ref: '#/components/schemas/MediaScanStatus' }
+        scan_engine: { type: string, nullable: true, description: The scanner that produced the result. }
+        scanned_at: { type: string, format: date-time, nullable: true }
+        metadata_stripped:
+          type: boolean
+          description: True once the renditions were re-encoded without the original's embedded metadata, such as location and camera details.
+        redaction_status: { $ref: '#/components/schemas/MediaRedactionStatus' }
+        redaction_boxes:
+          type: array
+          description: The regions covered, or to be covered while the status is `required`.
+          items: { $ref: '#/components/schemas/AdminRedactionBox' }
+        redaction_reviewed_by:
+          oneOf:
+            - $ref: '#/components/schemas/AdminStaffRef'
+            - $ref: '#/components/schemas/NullValue'
+        redaction_reviewed_at: { type: string, format: date-time, nullable: true }
+        preview:
+          description: |
+            The processed renditions of a photograph, as they would be published:
+            re-encoded, without embedded metadata, and with the redaction boxes covered
+            once `redaction_status` is `redacted`. Until the photograph is published the
+            addresses in `sources` are signed and short-lived, so read the asset again
+            when one has expired. Null for a private asset, and until processing has
+            produced the renditions.
+          oneOf:
+            - $ref: '#/components/schemas/MediaImage'
+            - $ref: '#/components/schemas/NullValue'
+        alt_text: { type: string, nullable: true }
+        caption: { type: string, nullable: true }
+        sort_order: { type: integer }
+        is_illustrative:
+          type: boolean
+          description: True for demo material, which stands in for a real vehicle and is not evidence of one.
+        original_available:
+          type: boolean
+          description: False when no file arrived, or the original was deleted under the retention schedule.
+        purged_at: { type: string, format: date-time, nullable: true, description: When the original was deleted under the retention schedule. }
+        published_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AdminMediaRedactionInput:
+      type: object
+      required: [status, reason]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [not_required, required, redacted]
+        boxes:
+          type: array
+          maxItems: 20
+          description: Empty or left out with `not_required`, optional with `required`, at least one with `redacted`.
+          items: { $ref: '#/components/schemas/AdminRedactionBox' }
+        reason: { $ref: '#/components/schemas/AdminReason' }
+    AdminMediaAccess:
+      type: object
+      description: A signed, short-lived address for the original of a media asset.
+      required: [asset_id, url, expires_at, content_type, byte_size, filename]
+      additionalProperties: false
+      properties:
+        asset_id: { type: string, format: uuid }
+        url:
+          type: string
+          minLength: 1
+          description: Absolute URL, or a path on the web origin, to fetch the file from with a plain GET. It stops working at `expires_at`.
+        expires_at: { type: string, format: date-time }
+        content_type: { type: string, description: The type found in the file itself. }
+        byte_size: { type: integer, format: int64, minimum: 0 }
+        filename: { type: string, nullable: true, description: The name the file was uploaded under. }
+      example:
+        asset_id: e2b1664b-057f-404e-8fef-aa74bcadd846
+        url: /api/v1/media/e2b1664b-057f-404e-8fef-aa74bcadd846/original?signature=1798023960.Zm9yLWRvY3VtZW50YXRpb24tb25seQ
+        expires_at: "2026-12-23T11:06:00Z"
+        content_type: image/jpeg
+        byte_size: 2204816
+        filename: cnic-front.jpg
+
+    # Accounts
+    AdminUserSummary:
+      type: object
+      required:
+        - id
+        - email
+        - display_name
+        - status
+        - email_verified
+        - phone_verified
+        - staff_roles
+        - bidder_status
+        - seller_status
+        - is_demo
+        - last_login_at
+        - created_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        status: { $ref: '#/components/schemas/AdminUserStatus' }
+        email_verified: { type: boolean }
+        phone_verified: { type: boolean }
+        staff_roles:
+          type: array
+          description: Empty for a buyer or seller account.
+          items: { $ref: '#/components/schemas/StaffRole' }
+        bidder_status:
+          description: Null when the account has no bidder profile.
+          oneOf:
+            - $ref: '#/components/schemas/BidderStatus'
+            - $ref: '#/components/schemas/NullValue'
+        seller_status:
+          description: Null when the account has no seller profile.
+          oneOf:
+            - $ref: '#/components/schemas/SellerStatus'
+            - $ref: '#/components/schemas/NullValue'
+        is_demo: { type: boolean }
+        last_login_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+      example:
+        id: 2ad0b9a7-1e1c-4471-99f7-e6201a6f133c
+        email: omar.buyer@demo.alder.example
+        display_name: Omar Farooq
+        status: active
+        email_verified: true
+        phone_verified: true
+        staff_roles: []
+        bidder_status: approved
+        seller_status: null
+        is_demo: true
+        last_login_at: "2026-12-23T09:38:02Z"
+        created_at: "2026-11-28T12:00:00Z"
+    AdminUserList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminUserSummary' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    AdminStaffRoleGrant:
+      type: object
+      required: [role, granted_by, granted_at]
+      additionalProperties: false
+      properties:
+        role: { $ref: '#/components/schemas/StaffRole' }
+        granted_by:
+          description: Null for a role granted when the deployment was set up.
+          oneOf:
+            - $ref: '#/components/schemas/AdminStaffRef'
+            - $ref: '#/components/schemas/NullValue'
+        granted_at: { type: string, format: date-time }
+    AdminUserBidderStanding:
+      type: object
+      required: [status, bid_limit, decided_at]
+      additionalProperties: false
+      properties:
+        status: { $ref: '#/components/schemas/BidderStatus' }
+        bid_limit:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        decided_at: { type: string, format: date-time, nullable: true }
+    AdminUserSellerStanding:
+      type: object
+      required: [status, seller_type, decided_at]
+      additionalProperties: false
+      properties:
+        status: { $ref: '#/components/schemas/SellerStatus' }
+        seller_type: { $ref: '#/components/schemas/SellerType' }
+        decided_at: { type: string, format: date-time, nullable: true }
+    AdminUserTeamMembership:
+      type: object
+      description: A seller this account acts for. It can never bid on that seller's lots.
+      required: [seller, role]
+      additionalProperties: false
+      properties:
+        seller: { $ref: '#/components/schemas/AdminUserRef' }
+        role: { $ref: '#/components/schemas/SellerTeamRole' }
+    AdminUserSession:
+      type: object
+      description: A session of the account, without its token.
+      required:
+        - id
+        - auth_method
+        - mfa_method
+        - mfa_verified_at
+        - ip
+        - user_agent
+        - created_at
+        - last_seen_at
+        - idle_expires_at
+        - absolute_expires_at
+        - revoked_at
+        - revoked_reason
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid, description: Identifies the session record. It is not the session token and cannot be used to sign in. }
+        auth_method: { $ref: '#/components/schemas/SessionAuthMethod' }
+        mfa_method:
+          description: The second factor verified in this session. Null when none was.
+          oneOf:
+            - $ref: '#/components/schemas/SessionMfaMethod'
+            - $ref: '#/components/schemas/NullValue'
+        mfa_verified_at: { type: string, format: date-time, nullable: true }
+        ip: { type: string, nullable: true }
+        user_agent: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+        idle_expires_at: { type: string, format: date-time }
+        absolute_expires_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time, nullable: true }
+        revoked_reason: { type: string, nullable: true }
+    AdminUser:
+      type: object
+      description: An account as staff see it.
+      required:
+        - id
+        - email
+        - email_verified_at
+        - phone
+        - phone_verified_at
+        - display_name
+        - legal_name
+        - city
+        - status
+        - status_reason
+        - status_changed_at
+        - locked_until
+        - failed_login_count
+        - has_password
+        - password_changed_at
+        - passkey_count
+        - totp_enabled
+        - last_login_at
+        - is_demo
+        - role_grants
+        - bidder
+        - seller
+        - seller_teams
+        - recent_sessions
+        - recent_audit
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        email_verified_at: { type: string, format: date-time, nullable: true }
+        phone: { type: string, nullable: true, pattern: '^\+[1-9][0-9]{7,14}$' }
+        phone_verified_at: { type: string, format: date-time, nullable: true }
+        display_name: { type: string }
+        legal_name: { type: string, nullable: true }
+        city: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/AdminUserStatus' }
+        status_reason:
+          type: string
+          nullable: true
+          description: Why the account was suspended or closed, in the words its holder is shown. Null while it is active.
+        status_changed_at: { type: string, format: date-time, nullable: true }
+        locked_until:
+          type: string
+          format: date-time
+          nullable: true
+          description: Sign-in is refused until this time after repeated failed attempts. Null when the account is not locked.
+        failed_login_count: { type: integer, minimum: 0 }
+        has_password: { type: boolean, description: False for an account that signs in with passkeys only. }
+        password_changed_at: { type: string, format: date-time, nullable: true }
+        passkey_count: { type: integer, minimum: 0 }
+        totp_enabled: { type: boolean, description: True when an authenticator app has been set up and confirmed. }
+        last_login_at: { type: string, format: date-time, nullable: true }
+        is_demo: { type: boolean }
+        role_grants:
+          type: array
+          description: The staff roles the account holds, with who granted each. Empty for a buyer or seller account.
+          items: { $ref: '#/components/schemas/AdminStaffRoleGrant' }
+        bidder:
+          description: Null when the account has no bidder profile.
+          oneOf:
+            - $ref: '#/components/schemas/AdminUserBidderStanding'
+            - $ref: '#/components/schemas/NullValue'
+        seller:
+          description: Null when the account has no seller profile.
+          oneOf:
+            - $ref: '#/components/schemas/AdminUserSellerStanding'
+            - $ref: '#/components/schemas/NullValue'
+        seller_teams:
+          type: array
+          items: { $ref: '#/components/schemas/AdminUserTeamMembership' }
+        recent_sessions:
+          type: array
+          maxItems: 20
+          description: The most recent sessions, newest first, revoked and expired ones included.
+          items: { $ref: '#/components/schemas/AdminUserSession' }
+        recent_audit:
+          type: array
+          maxItems: 20
+          description: The most recent audit entries by this account or about it, newest first.
+          items: { $ref: '#/components/schemas/AdminAuditEntry' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      example:
+        id: 2ad0b9a7-1e1c-4471-99f7-e6201a6f133c
+        email: omar.buyer@demo.alder.example
+        email_verified_at: "2026-11-28T12:04:31Z"
+        phone: "+923335550142"
+        phone_verified_at: "2026-11-28T12:09:02Z"
+        display_name: Omar Farooq
+        legal_name: Omar Farooq
+        city: Rawalpindi
+        status: active
+        status_reason: null
+        status_changed_at: null
+        locked_until: null
+        failed_login_count: 0
+        has_password: true
+        password_changed_at: "2026-11-28T12:00:00Z"
+        passkey_count: 0
+        totp_enabled: false
+        last_login_at: "2026-12-23T09:38:02Z"
+        is_demo: true
+        role_grants: []
+        bidder:
+          status: approved
+          bid_limit: null
+          decided_at: "2026-11-29T07:10:00Z"
+        seller: null
+        seller_teams: []
+        recent_sessions:
+          - id: 8cb49eba-efac-471c-bfe6-d858f0f0c76b
+            auth_method: password
+            mfa_method: null
+            mfa_verified_at: null
+            ip: 203.0.113.57
+            user_agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15
+            created_at: "2026-12-23T09:38:02Z"
+            last_seen_at: "2026-12-23T09:42:17Z"
+            idle_expires_at: "2026-12-23T21:42:17Z"
+            absolute_expires_at: "2027-01-22T09:38:02Z"
+            revoked_at: null
+            revoked_reason: null
+        recent_audit:
+          - id: 48977
+            occurred_at: "2026-12-23T09:42:17Z"
+            actor:
+              id: 2ad0b9a7-1e1c-4471-99f7-e6201a6f133c
+              display_name: Omar Farooq
+              email: omar.buyer@demo.alder.example
+            actor_kind: user
+            actor_roles: []
+            action: bid.accepted
+            target_type: bid
+            target_id: 4f11d604-f382-42fe-8422-05aa35961c50
+            reason: null
+            metadata: { lot_number: 24, seq: 14 }
+            request_id: 7H2QK9XW4MZP3RTB6VNCD8YLEA
+            ip: 203.0.113.57
+        created_at: "2026-11-28T12:00:00Z"
+        updated_at: "2026-12-23T09:38:02Z"
+
+    # Staff
+    AdminStaffMember:
+      type: object
+      required: [user, account_status, role_grants, permissions, mfa_enrolled, last_login_at]
+      additionalProperties: false
+      properties:
+        user: { $ref: '#/components/schemas/AdminUserRef' }
+        account_status: { $ref: '#/components/schemas/AdminUserStatus' }
+        role_grants:
+          type: array
+          description: The staff roles the account holds, with who granted each. Empty when the last role has just been removed.
+          items: { $ref: '#/components/schemas/AdminStaffRoleGrant' }
+        permissions:
+          type: array
+          description: Everything the roles grant together, for example `listings.review`.
+          items: { $ref: '#/components/schemas/StaffPermission' }
+        mfa_enrolled:
+          type: boolean
+          description: True when the account has a confirmed authenticator app or a passkey. Without one it cannot use any staff operation.
+        last_login_at: { type: string, format: date-time, nullable: true }
+      example:
+        user:
+          id: bee2ee8d-a512-47e4-bc8d-fe9d18cd8204
+          display_name: Rabia (Review)
+          email: reviewer@demo.alder.example
+        account_status: active
+        role_grants:
+          - role: reviewer
+            granted_by: null
+            granted_at: "2026-12-01T06:00:00Z"
+        permissions: [sellers.review, bidders.review, listings.review, media.review, documents.view_private]
+        mfa_enrolled: true
+        last_login_at: "2026-12-23T06:02:44Z"
+    AdminStaffList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminStaffMember' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    AdminStaffRolesInput:
+      type: object
+      required: [roles, reason]
+      additionalProperties: false
+      properties:
+        roles:
+          type: array
+          maxItems: 6
+          uniqueItems: true
+          description: The roles the account should hold from now on. Empty to remove it from staff.
+          items: { $ref: '#/components/schemas/StaffRole' }
+        reason: { $ref: '#/components/schemas/AdminReason' }

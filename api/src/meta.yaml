@@ -1,0 +1,990 @@
+# Probes, market metadata, legal terms, fee schedules and estimates, and the support form.
+#
+# Every operation here is public. Operations carry the tag of the domain that implements
+# them: `auctions` is declared in catalogue.yaml and `admin` with the staff fragments.
+#
+# Shared schemas defined here: TermsKind, TermsVersion, TermsDocumentRef,
+# TermsDocumentSummary, TermsDocument, FeeScheduleRef, FeeScheduleSummary, FeeTaxRule,
+# FeeSchedule, CostLine, BuyerCostBreakdown, SellerProceedsBreakdown, VerificationCode,
+# VerificationLabelDefinition, PhotoSlot, SubmissionReceipt.
+tags:
+  - name: system
+    description: Liveness and readiness probes for the process. Served outside `/v1`.
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      tags: [system]
+      summary: Check that the process is running
+      description: The liveness probe. It answers as soon as the process serves HTTP and checks no dependency.
+      security: []
+      responses:
+        '200':
+          description: The process is running.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthStatus' }
+  /readyz:
+    get:
+      operationId: getReadiness
+      tags: [system]
+      summary: Check that the process can serve traffic
+      description: |
+        The readiness probe: the database answers and its schema is at the version this
+        build expects. The body names each check without detail, so it is safe to expose to
+        a load balancer.
+      security: []
+      responses:
+        '200':
+          description: Every check passed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReadinessStatus' }
+              example:
+                status: ready
+                checks:
+                  - { name: database, status: ok }
+                  - { name: migrations, status: ok }
+        '503':
+          description: At least one check failed. Do not route traffic to this process.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReadinessStatus' }
+              example:
+                status: not_ready
+                checks:
+                  - { name: database, status: ok }
+                  - { name: migrations, status: failed }
+  /v1/meta:
+    get:
+      operationId: getMeta
+      tags: [auctions]
+      summary: Get the brand, market, environment and feature flags
+      description: |
+        Everything a client needs to present the marketplace without hard-coding it: the
+        brand, the market's locale, currency and time zone, which integrations are really
+        available, the bidding rules, and the published definitions of verification labels
+        and photo slots. The values change only with a deployment.
+      security: []
+      responses:
+        '200':
+          description: Deployment metadata.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Meta' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/terms:
+    get:
+      operationId: listTerms
+      tags: [auctions]
+      summary: List the current legal documents
+      description: The published version of each kind of document, without the body text.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Current documents, in the order of the `TermsKind` enumeration.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TermsDocumentList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/terms/{kind}:
+    parameters:
+      - $ref: '#/components/parameters/TermsKind'
+    get:
+      operationId: getCurrentTerms
+      tags: [auctions]
+      summary: Get the current version of a legal document
+      security: []
+      responses:
+        '200':
+          description: The published version, with its body text.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TermsDocument' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/terms/{kind}/versions:
+    parameters:
+      - $ref: '#/components/parameters/TermsKind'
+    get:
+      operationId: listTermsVersions
+      tags: [auctions]
+      summary: List every published version of a legal document
+      description: |
+        The current version and the versions it superseded, newest first, without the body
+        text. Drafts are never listed. An auction keeps the buyer terms version it was
+        published with, so older versions stay readable.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Versions of this kind, newest first.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TermsDocumentList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/terms/{kind}/versions/{version}:
+    parameters:
+      - $ref: '#/components/parameters/TermsKind'
+      - $ref: '#/components/parameters/TermsVersion'
+    get:
+      operationId: getTermsVersion
+      tags: [auctions]
+      summary: Get one version of a legal document
+      security: []
+      responses:
+        '200':
+          description: The requested version, with its body text.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TermsDocument' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/fees/schedule:
+    get:
+      operationId: getCurrentFeeSchedule
+      tags: [auctions]
+      summary: Get the fee schedule applied to newly published auctions
+      description: |
+        The published schedule for the market currency, buyer and seller side. An auction
+        keeps the schedule it was published with: read that one from the lot
+        (`LotDetail.terms.fee_schedule`), not from here.
+      security: []
+      responses:
+        '200':
+          description: The current fee schedule.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeeSchedule' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/fees/buyer-estimate:
+    post:
+      operationId: estimateBuyerCosts
+      tags: [auctions]
+      summary: Estimate what a buyer would pay for a given bid
+      description: |
+        Runs the one fee calculator that also prices bid quotes and settlement statements,
+        so the three can never disagree. With `auction_id` the auction's frozen fee schedule
+        is used (`404` when it names no published auction); without it, the current
+        schedule.
+
+        Nothing is stored and no session is needed. It is still a POST: a request that
+        carries a session cookie needs the `X-CSRF-Token` header, and one sent by another
+        site is refused.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BuyerEstimateInput' }
+            example:
+              amount: "8475000"
+              auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+      responses:
+        '200':
+          description: The itemised cost of buying at this amount.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BuyerCostBreakdown' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/fees/seller-estimate:
+    post:
+      operationId: estimateSellerProceeds
+      tags: [auctions]
+      summary: Estimate what a seller would receive for a given sale price
+      description: |
+        Applies the current fee schedule with the same calculator that produces seller
+        statements. Nothing is stored and no session is needed. It is still a POST: a request
+        that carries a session cookie needs the `X-CSRF-Token` header, and one sent by another
+        site is refused.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SellerEstimateInput' }
+            example:
+              sale_price: "8475000"
+      responses:
+        '200':
+          description: The itemised proceeds of selling at this price.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerProceedsBreakdown' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/support/requests:
+    post:
+      operationId: createSupportRequest
+      tags: [admin]
+      summary: Send a message to the support team
+      description: |
+        The public contact form. No session is needed; when one is present the request is
+        linked to the account and, as for any POST, the `X-CSRF-Token` header is required.
+        The form is rate limited per client address. `201` means the message was stored for
+        the support team, not that anyone has read it.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupportRequestInput' }
+      responses:
+        '201':
+          description: The message was stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubmissionReceipt' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  parameters:
+    TermsKind:
+      name: kind
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/TermsKind' }
+    TermsVersion:
+      name: version
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/TermsVersion' }
+  schemas:
+    # Probes
+    HealthStatus:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [ok] }
+      example:
+        status: ok
+    ReadinessStatus:
+      type: object
+      required: [status, checks]
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [ready, not_ready] }
+        checks:
+          type: array
+          items: { $ref: '#/components/schemas/ReadinessCheck' }
+    ReadinessCheck:
+      type: object
+      required: [name, status]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*$'
+          description: Dependency checked, for example `database` or `migrations`.
+        status: { type: string, enum: [ok, failed] }
+
+    # Deployment metadata
+    Meta:
+      type: object
+      required: [brand, market, environment, features, bidding, verification_labels, photo_slots]
+      additionalProperties: false
+      properties:
+        brand: { $ref: '#/components/schemas/MetaBrand' }
+        market: { $ref: '#/components/schemas/MetaMarket' }
+        environment: { $ref: '#/components/schemas/MetaEnvironment' }
+        features: { $ref: '#/components/schemas/MetaFeatures' }
+        bidding: { $ref: '#/components/schemas/BiddingRules' }
+        verification_labels:
+          type: array
+          description: Every label a lot can carry, with exactly what it does and does not cover.
+          items: { $ref: '#/components/schemas/VerificationLabelDefinition' }
+        photo_slots:
+          type: array
+          description: The guided photographs a listing is built from, in capture order.
+          items: { $ref: '#/components/schemas/PhotoSlot' }
+      example:
+        brand:
+          name: Alder Motor Auctions
+          short_name: Alder
+          descriptor: Motor Auctions
+          tagline: Considered auctions for everyday and enthusiast cars.
+          legal_entity: Alder Motor Auctions (working name, no registered entity yet)
+          support_email: support@alder.example
+          privacy_email: privacy@alder.example
+          is_working_name: true
+        market:
+          code: PK
+          country: Pakistan
+          locale: en-PK
+          language: en
+          currency: PKR
+          currency_minor_digits: 2
+          time_zone: Asia/Karachi
+          time_zone_label: PKT
+          utc_offset_label: UTC+5
+          distance_unit: km
+          phone_country_code: "+92"
+          cities: [Karachi, Lahore, Islamabad, Rawalpindi, Faisalabad, Multan, Peshawar, Quetta, Sialkot, Hyderabad, Gujranwala]
+          registration_regions: [Punjab, Sindh, Islamabad Capital Territory, Khyber Pakhtunkhwa, Balochistan, Azad Jammu and Kashmir, Gilgit-Baltistan, Unregistered]
+        environment:
+          kind: demo
+          demo_mode: true
+        features:
+          payments: { provider: sandbox, available: true, live_enabled: false }
+          deposits_enabled: false
+          sms_available: false
+          email_available: false
+          passkeys: true
+        bidding:
+          extension_window_seconds: 120
+          extension_seconds: 120
+          quote_ttl_seconds: 120
+          bid_unit: { amount: "1.00", currency: PKR }
+          default_increment_ladder:
+            - { up_to: { amount: "1000000.00", currency: PKR }, increment: { amount: "5000.00", currency: PKR } }
+            - { up_to: { amount: "3000000.00", currency: PKR }, increment: { amount: "10000.00", currency: PKR } }
+            - { up_to: { amount: "10000000.00", currency: PKR }, increment: { amount: "25000.00", currency: PKR } }
+            - { up_to: null, increment: { amount: "50000.00", currency: PKR } }
+        verification_labels:
+          - code: independent_inspection
+            label: Independent inspection
+            covers: A third-party inspector examined the vehicle on the date shown and their findings appear in the Condition index.
+            does_not_cover: Only the items listed in the report were examined. It is not a warranty.
+        photo_slots:
+          - code: front_three_quarter
+            label: Front three-quarter
+            category: exterior
+            required: true
+            guidance: Stand at the front corner on the driver's side. Keep the whole car, wheels and bumpers inside the frame.
+          - code: odometer
+            label: Odometer
+            category: interior
+            required: true
+            guidance: Ignition on, reading sharp and legible.
+    MetaBrand:
+      type: object
+      required: [name, short_name, descriptor, tagline, legal_entity, support_email, privacy_email, is_working_name]
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        short_name: { type: string }
+        descriptor: { type: string }
+        tagline: { type: string }
+        legal_entity: { type: string }
+        support_email: { type: string, format: email }
+        privacy_email: { type: string, format: email }
+        is_working_name:
+          type: boolean
+          description: True while the brand is a placeholder with no registered entity behind it.
+    MetaMarket:
+      type: object
+      required:
+        - code
+        - country
+        - locale
+        - language
+        - currency
+        - currency_minor_digits
+        - time_zone
+        - time_zone_label
+        - utc_offset_label
+        - distance_unit
+        - phone_country_code
+        - cities
+        - registration_regions
+      additionalProperties: false
+      properties:
+        code: { type: string, pattern: '^[A-Z]{2}$', description: ISO 3166-1 alpha-2 country code. }
+        country: { type: string }
+        locale: { type: string, description: BCP 47 tag used to format numbers and dates. }
+        language: { type: string }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        currency_minor_digits: { type: integer, minimum: 0, maximum: 4 }
+        time_zone: { type: string, description: IANA zone every public time is shown in. }
+        time_zone_label: { type: string, description: Short label printed after a time. }
+        utc_offset_label: { type: string }
+        distance_unit: { type: string, enum: [km, mi] }
+        phone_country_code: { type: string, pattern: '^\+[1-9][0-9]{0,3}$' }
+        cities:
+          type: array
+          description: Cities a vehicle can be collected from.
+          items: { type: string }
+        registration_regions:
+          type: array
+          items: { type: string }
+    MetaEnvironment:
+      type: object
+      required: [kind, demo_mode]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [demo, production]
+          description: '`demo` when the database holds seeded demo records. Nothing in it is a real sale.'
+        demo_mode:
+          type: boolean
+          description: True when the local-only demo facilities (demo sign-in, mailbox, payment sandbox) are enabled.
+    MetaFeatures:
+      type: object
+      description: What is really available in this deployment. An integration that is not configured reports `false`.
+      required: [payments, deposits_enabled, sms_available, email_available, passkeys]
+      additionalProperties: false
+      properties:
+        payments: { $ref: '#/components/schemas/MetaPayments' }
+        deposits_enabled:
+          type: boolean
+          description: |
+            True when the current fee schedule requires a refundable deposit before bidding.
+            Always false in this version: the API has no operation for placing a deposit,
+            so a schedule that asks for one cannot be published.
+        sms_available:
+          type: boolean
+          description: False when text messages are only captured locally or cannot be sent.
+        email_available:
+          type: boolean
+          description: False when email is only captured in the local mailbox or cannot be sent.
+        passkeys: { type: boolean }
+    MetaPayments:
+      type: object
+      required: [provider, available, live_enabled]
+      additionalProperties: false
+      properties:
+        provider:
+          type: string
+          pattern: '^[a-z0-9_]+$'
+          description: Configured provider key. `sandbox` is the local stand-in; `none` when nothing is configured.
+        available:
+          type: boolean
+          description: True when a buyer can start a payment here, including in the sandbox.
+        live_enabled:
+          type: boolean
+          description: True only when payments move real money.
+    BiddingRules:
+      type: object
+      description: Market-wide bidding rules. Each auction publishes its own frozen values in `AuctionState`.
+      required: [extension_window_seconds, extension_seconds, quote_ttl_seconds, bid_unit, default_increment_ladder]
+      additionalProperties: false
+      properties:
+        extension_window_seconds:
+          type: integer
+          minimum: 1
+          description: A bid accepted this close to the deadline extends it.
+        extension_seconds:
+          type: integer
+          minimum: 1
+          description: After such a bid the deadline is at least this long after the bid.
+        quote_ttl_seconds:
+          type: integer
+          minimum: 1
+          description: How long a bid quote stays valid.
+        bid_unit:
+          description: Bids are whole multiples of this amount.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        default_increment_ladder:
+          type: array
+          description: Default minimum increment by price band, lowest band first.
+          items: { $ref: '#/components/schemas/IncrementStep' }
+    IncrementStep:
+      type: object
+      required: [up_to, increment]
+      additionalProperties: false
+      properties:
+        up_to:
+          description: Upper bound of the band, inclusive. Null for the open-ended top band.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        increment: { $ref: '#/components/schemas/Money' }
+    VerificationCode:
+      type: string
+      enum:
+        - seller_identity_checked
+        - ownership_document_seen
+        - chassis_number_matched
+        - registration_checked
+        - independent_inspection
+    VerificationLabelDefinition:
+      type: object
+      description: The published meaning of a verification label.
+      required: [code, label, covers, does_not_cover]
+      additionalProperties: false
+      properties:
+        code: { $ref: '#/components/schemas/VerificationCode' }
+        label: { type: string }
+        covers: { type: string, description: Exactly what was checked. }
+        does_not_cover: { type: string, description: What the label must not be read as confirming. }
+    PhotoSlot:
+      type: object
+      required: [code, label, category, required, guidance]
+      additionalProperties: false
+      properties:
+        code: { type: string, pattern: '^[a-z][a-z0-9_]*$' }
+        label: { type: string }
+        category: { $ref: '#/components/schemas/MediaCategory' }
+        required: { type: boolean }
+        guidance: { type: string }
+
+    # Legal terms
+    TermsKind:
+      type: string
+      enum: [buyer_terms, seller_terms, auction_rules, privacy_notice]
+    TermsVersion:
+      type: string
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'
+      description: Version label of a legal document, exactly as published.
+      example: 0.1-draft
+    TermsStatus:
+      type: string
+      description: |
+        `published` is the current version of its kind; `superseded` versions were
+        replaced. A draft is never served, so the stored status `draft` does not appear.
+      enum: [published, superseded]
+    TermsDocumentRef:
+      type: object
+      description: Identifies one version of a legal document.
+      required: [kind, version, title, needs_legal_review]
+      additionalProperties: false
+      properties:
+        kind: { $ref: '#/components/schemas/TermsKind' }
+        version: { $ref: '#/components/schemas/TermsVersion' }
+        title: { type: string }
+        needs_legal_review:
+          type: boolean
+          description: True while the text is a draft that counsel has not approved. Show that to the reader.
+      example:
+        kind: buyer_terms
+        version: 0.1-draft
+        title: Buyer Terms
+        needs_legal_review: true
+    TermsDocumentSummary:
+      type: object
+      description: One version of a legal document, without its text.
+      required: [kind, version, title, needs_legal_review, status, published_at]
+      additionalProperties: false
+      properties:
+        kind: { $ref: '#/components/schemas/TermsKind' }
+        version: { $ref: '#/components/schemas/TermsVersion' }
+        title: { type: string }
+        needs_legal_review: { type: boolean }
+        status: { $ref: '#/components/schemas/TermsStatus' }
+        published_at: { type: string, format: date-time }
+      example:
+        kind: buyer_terms
+        version: 0.1-draft
+        title: Buyer Terms
+        needs_legal_review: true
+        status: published
+        published_at: "2026-12-01T06:00:00Z"
+    TermsDocument:
+      type: object
+      description: One version of a legal document, with its text.
+      required: [kind, version, title, needs_legal_review, status, published_at, body_markdown, content_sha256]
+      additionalProperties: false
+      properties:
+        kind: { $ref: '#/components/schemas/TermsKind' }
+        version: { $ref: '#/components/schemas/TermsVersion' }
+        title: { type: string }
+        needs_legal_review: { type: boolean }
+        status: { $ref: '#/components/schemas/TermsStatus' }
+        published_at: { type: string, format: date-time }
+        body_markdown: { type: string, description: The full text. Immutable once published. }
+        content_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: SHA-256 of `body_markdown`, identifying the exact text a user accepted.
+      example:
+        kind: buyer_terms
+        version: 0.1-draft
+        title: Buyer Terms
+        needs_legal_review: true
+        status: published
+        published_at: "2026-12-01T06:00:00Z"
+        body_markdown: "> **Draft for legal review.** This text has not been approved by counsel and must not be relied on.\n\n# Buyer Terms\n\nDraft pending.\n"
+        content_sha256: b107df265d8905e214950cbed111bad9dd9dd9ba199a604cd130ca1b0d3136d2
+    TermsDocumentList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TermsDocumentSummary' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # Fee schedules
+    FeeScheduleRef:
+      type: object
+      description: Identifies the immutable fee schedule a calculation used.
+      required: [code, version, label, is_sample]
+      additionalProperties: false
+      properties:
+        code: { type: string }
+        version: { type: integer, minimum: 1 }
+        label: { type: string }
+        is_sample:
+          type: boolean
+          description: True for the demonstration schedule. Its rates are placeholders, not a commercial offer.
+      example:
+        code: PK-SAMPLE
+        version: 1
+        label: Sample fee schedule (demo)
+        is_sample: true
+    FeeTaxRule:
+      type: object
+      required: [code, label, base, rate_bps, description]
+      additionalProperties: false
+      properties:
+        code: { type: string, pattern: '^[a-z][a-z0-9_]*$' }
+        label: { type: string }
+        base:
+          type: string
+          enum: [hammer, buyer_fee, seller_commission]
+          description: The amount the rate applies to. `hammer` is the winning bid.
+        rate_bps: { type: integer, minimum: 0, maximum: 10000 }
+        description: { type: string, description: 'The rule in words, for example "16% of the buyer fee".' }
+    FeeScheduleSummary:
+      type: object
+      description: |
+        The buyer-facing terms of a fee schedule. Amounts are never derived from these
+        numbers on the client: ask `POST /v1/fees/buyer-estimate` or request a bid quote.
+      required:
+        - code
+        - version
+        - label
+        - is_sample
+        - currency
+        - buyer_fee_rate_bps
+        - buyer_fee_description
+        - taxes
+        - rounding
+        - payment_window_hours
+        - excluded_costs
+        - deposit
+      additionalProperties: false
+      properties:
+        code: { type: string }
+        version: { type: integer, minimum: 1 }
+        label: { type: string }
+        is_sample:
+          type: boolean
+          description: True for the demonstration schedule. Its rates are placeholders, not a commercial offer.
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        buyer_fee_rate_bps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: Buyer fee in basis points of the winning bid (100 = 1%).
+        buyer_fee_description:
+          type: string
+          description: The buyer fee in words, including any minimum or maximum.
+        taxes:
+          type: array
+          description: Taxes added to the buyer's total. Empty when none apply.
+          items: { $ref: '#/components/schemas/FeeTaxRule' }
+        rounding:
+          type: object
+          required: [mode, unit]
+          additionalProperties: false
+          properties:
+            mode: { type: string, enum: [half_up] }
+            unit:
+              description: Every computed charge is rounded to a multiple of this amount.
+              allOf:
+                - $ref: '#/components/schemas/Money'
+        payment_window_hours:
+          type: integer
+          minimum: 1
+          description: Hours the winner has to pay after the auction closes.
+        excluded_costs:
+          type: array
+          description: Costs the buyer or seller bears that are outside every total shown by the platform.
+          items: { type: string }
+        deposit:
+          type: object
+          required: [enabled, amount, rules_markdown]
+          additionalProperties: false
+          properties:
+            enabled: { type: boolean }
+            amount:
+              description: Refundable deposit held before a first bid. Null when deposits are disabled.
+              oneOf:
+                - $ref: '#/components/schemas/Money'
+                - $ref: '#/components/schemas/NullValue'
+            rules_markdown:
+              type: string
+              nullable: true
+              description: When the deposit is released, refunded or forfeited. Null when deposits are disabled.
+      example:
+        code: PK-SAMPLE
+        version: 1
+        label: Sample fee schedule (demo)
+        is_sample: true
+        currency: PKR
+        buyer_fee_rate_bps: 100
+        buyer_fee_description: 1% of the winning bid
+        taxes: []
+        rounding: { mode: half_up, unit: { amount: "1.00", currency: PKR } }
+        payment_window_hours: 72
+        excluded_costs:
+          - Transfer fee, token tax and any registration charges payable to the provincial excise authority
+          - Transport or delivery from the pickup city
+          - Insurance
+          - Any tax the buyer or seller owes directly to a tax authority
+        deposit: { enabled: false, amount: null, rules_markdown: null }
+    SellerFeeTerms:
+      type: object
+      description: The seller-facing terms of a fee schedule.
+      required: [commission_rate_bps, commission_description, fixed_fees, taxes]
+      additionalProperties: false
+      properties:
+        commission_rate_bps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: Seller commission in basis points of the winning bid (200 = 2%).
+        commission_description:
+          type: string
+          description: The commission in words, including any minimum or maximum.
+        fixed_fees:
+          type: array
+          items:
+            type: object
+            required: [code, label, amount]
+            additionalProperties: false
+            properties:
+              code: { type: string, pattern: '^[a-z][a-z0-9_]*$' }
+              label: { type: string }
+              amount: { $ref: '#/components/schemas/Money' }
+        taxes:
+          type: array
+          description: Taxes deducted from the seller's proceeds. Empty when none apply.
+          items: { $ref: '#/components/schemas/FeeTaxRule' }
+    FeeSchedule:
+      type: object
+      description: A published fee schedule, both sides.
+      required: [summary, seller, published_at]
+      additionalProperties: false
+      properties:
+        summary: { $ref: '#/components/schemas/FeeScheduleSummary' }
+        seller: { $ref: '#/components/schemas/SellerFeeTerms' }
+        published_at: { type: string, format: date-time }
+      example:
+        summary:
+          code: PK-SAMPLE
+          version: 1
+          label: Sample fee schedule (demo)
+          is_sample: true
+          currency: PKR
+          buyer_fee_rate_bps: 100
+          buyer_fee_description: 1% of the winning bid
+          taxes: []
+          rounding: { mode: half_up, unit: { amount: "1.00", currency: PKR } }
+          payment_window_hours: 72
+          excluded_costs:
+            - Transfer fee, token tax and any registration charges payable to the provincial excise authority
+            - Transport or delivery from the pickup city
+            - Insurance
+            - Any tax the buyer or seller owes directly to a tax authority
+          deposit: { enabled: false, amount: null, rules_markdown: null }
+        seller:
+          commission_rate_bps: 200
+          commission_description: 2% of the winning bid, minimum PKR 20,000, maximum PKR 250,000
+          fixed_fees:
+            - code: documentation
+              label: Documentation and handover fee
+              amount: { amount: "3000.00", currency: PKR }
+          taxes: []
+        published_at: "2026-12-01T06:00:00Z"
+
+    # Fee calculations
+    CostLine:
+      type: object
+      description: One line of an itemised calculation, as it will appear on the settlement statement.
+      required: [code, label, direction, amount, detail]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          pattern: '^(hammer|buyer_fee|seller_commission|tax:[a-z][a-z0-9_]*|fee:[a-z][a-z0-9_]*)$'
+          description: |
+            `hammer` (the bid or sale price), `buyer_fee`, `seller_commission`, `tax:<code>`
+            for a tax rule and `fee:<code>` for a fixed fee of the schedule.
+        label:
+          type: string
+          description: |
+            The line in words, as the fee calculator names it. The first line is "Winning
+            bid" in an estimate and a quote too, where it stands for the amount priced.
+        direction:
+          type: string
+          enum: [add, subtract]
+          description: Whether the line increases or reduces the total of its side.
+        amount: { $ref: '#/components/schemas/Money' }
+        detail:
+          type: string
+          nullable: true
+          description: How the amount was derived, for example "1% of the winning bid". Null when there is nothing to add.
+      example:
+        code: buyer_fee
+        label: Buyer fee
+        direction: add
+        amount: { amount: "84750.00", currency: PKR }
+        detail: 1% of the winning bid
+    BuyerCostBreakdown:
+      type: object
+      description: |
+        What a buyer pays the platform for a bid of `amount`. `total` always equals
+        `amount + buyer_fee + taxes`, and the lines add up to it.
+      required: [amount, buyer_fee, taxes, total, lines, excluded_costs, fee_schedule]
+      additionalProperties: false
+      properties:
+        amount:
+          description: The bid the costs were calculated for.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        buyer_fee: { $ref: '#/components/schemas/Money' }
+        taxes:
+          description: Sum of every tax line. Zero when the schedule has no buyer taxes.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        total: { $ref: '#/components/schemas/Money' }
+        lines:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/CostLine' }
+        excluded_costs:
+          type: array
+          description: Costs outside `total` that the buyer should expect, in the schedule's own words.
+          items: { type: string }
+        fee_schedule: { $ref: '#/components/schemas/FeeScheduleRef' }
+      example:
+        amount: { amount: "8475000.00", currency: PKR }
+        buyer_fee: { amount: "84750.00", currency: PKR }
+        taxes: { amount: "0.00", currency: PKR }
+        total: { amount: "8559750.00", currency: PKR }
+        lines:
+          - { code: hammer, label: Winning bid, direction: add, amount: { amount: "8475000.00", currency: PKR }, detail: null }
+          - { code: buyer_fee, label: Buyer fee, direction: add, amount: { amount: "84750.00", currency: PKR }, detail: 1% of the winning bid }
+        excluded_costs:
+          - Transfer fee, token tax and any registration charges payable to the provincial excise authority
+          - Transport or delivery from the pickup city
+          - Insurance
+          - Any tax the buyer or seller owes directly to a tax authority
+        fee_schedule: { code: PK-SAMPLE, version: 1, label: Sample fee schedule (demo), is_sample: true }
+    SellerProceedsBreakdown:
+      type: object
+      description: |
+        What a seller receives for a sale at `sale_price`. `net_proceeds` always equals
+        `sale_price - commission - fixed_fees - taxes`, and the lines add up to it.
+      required: [sale_price, commission, fixed_fees, taxes, net_proceeds, lines, excluded_costs, fee_schedule]
+      additionalProperties: false
+      properties:
+        sale_price: { $ref: '#/components/schemas/Money' }
+        commission: { $ref: '#/components/schemas/Money' }
+        fixed_fees:
+          description: Sum of every fixed fee line.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        taxes:
+          description: Sum of every tax line. Zero when the schedule has no seller taxes.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        net_proceeds:
+          description: |
+            Below zero when the deductions exceed the sale price, which the commission
+            minimum and the fixed fees can cause on a very low price.
+          allOf:
+            - $ref: '#/components/schemas/SignedMoney'
+        lines:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/CostLine' }
+        excluded_costs:
+          type: array
+          description: Costs outside `net_proceeds` that the seller should expect, in the schedule's own words.
+          items: { type: string }
+        fee_schedule: { $ref: '#/components/schemas/FeeScheduleRef' }
+      example:
+        sale_price: { amount: "8475000.00", currency: PKR }
+        commission: { amount: "169500.00", currency: PKR }
+        fixed_fees: { amount: "3000.00", currency: PKR }
+        taxes: { amount: "0.00", currency: PKR }
+        net_proceeds: { amount: "8302500.00", currency: PKR }
+        lines:
+          - { code: hammer, label: Winning bid, direction: add, amount: { amount: "8475000.00", currency: PKR }, detail: null }
+          - { code: seller_commission, label: Seller commission, direction: subtract, amount: { amount: "169500.00", currency: PKR }, detail: 2% of the winning bid }
+          - { code: "fee:documentation", label: Documentation and handover fee, direction: subtract, amount: { amount: "3000.00", currency: PKR }, detail: Fixed amount }
+        excluded_costs:
+          - Transfer fee, token tax and any registration charges payable to the provincial excise authority
+          - Transport or delivery from the pickup city
+          - Insurance
+          - Any tax the buyer or seller owes directly to a tax authority
+        fee_schedule: { code: PK-SAMPLE, version: 1, label: Sample fee schedule (demo), is_sample: true }
+    BuyerEstimateInput:
+      type: object
+      required: [amount]
+      additionalProperties: false
+      properties:
+        amount:
+          description: The bid to price. Must be greater than zero.
+          allOf:
+            - $ref: '#/components/schemas/MoneyInput'
+        auction_id:
+          type: string
+          format: uuid
+          description: Price the bid with this auction's frozen fee schedule instead of the current one.
+    SellerEstimateInput:
+      type: object
+      required: [sale_price]
+      additionalProperties: false
+      properties:
+        sale_price:
+          description: The sale price to work from. Must be greater than zero.
+          allOf:
+            - $ref: '#/components/schemas/MoneyInput'
+
+    # Support and receipts
+    SupportTopic:
+      type: string
+      enum: [buying, selling, payments, account, dispute, privacy, other]
+    SupportRequestInput:
+      type: object
+      required: [name, email, topic, message]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        email: { type: string, format: email, minLength: 3, maxLength: 254 }
+        topic: { $ref: '#/components/schemas/SupportTopic' }
+        message: { type: string, minLength: 10, maxLength: 4000 }
+      example:
+        name: Ayesha Khan
+        email: ayesha.buyer@demo.alder.example
+        topic: buying
+        message: Can I arrange my own inspector to look at Lot 024 before the auction ends?
+    SubmissionReceipt:
+      type: object
+      description: Acknowledges that a support request or a report was stored for staff.
+      required: [id, case_number, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        case_number:
+          type: integer
+          nullable: true
+          description: Reference to quote in later correspondence. Null until a case has been opened.
+        created_at: { type: string, format: date-time }
+      example:
+        id: 4f5e6d7c-8b9a-4a1b-9c2d-3e4f5a6b7c8d
+        case_number: 1042
+        created_at: "2026-12-23T11:20:05Z"

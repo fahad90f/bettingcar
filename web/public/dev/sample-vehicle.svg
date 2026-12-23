@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" role="img" aria-label="Illustration of a saloon car in a studio">
+  <rect width="1200" height="800" fill="#c9cfc9"/>
+  <rect y="572" width="1200" height="228" fill="#b3bab4"/>
+  <ellipse cx="606" cy="596" rx="476" ry="13" fill="#9ea6a0"/>
+  <path fill="#5b6064" d="M160 520V446q4-44 56-53l116-13q72-82 190-88h178q94 8 160 82l138 26q52 10 54 50v70h-90a82 82 0 0 0-164 0H412a82 82 0 0 0-164 0z"/>
+  <path fill="#262d30" d="M362 384q62-66 160-74h66v74zm250-74h86q76 8 130 74H612z"/>
+  <rect x="1012" y="414" width="34" height="14" rx="3" fill="#eef0ec"/>
+  <rect x="164" y="404" width="28" height="14" rx="3" fill="#8d2c25"/>
+  <g fill="#1c2120">
+    <circle cx="330" cy="524" r="70"/>
+    <circle cx="880" cy="524" r="70"/>
+  </g>
+  <g fill="#98a09c">
+    <circle cx="330" cy="524" r="42"/>
+    <circle cx="880" cy="524" r="42"/>
+  </g>
+  <g fill="#1c2120">
+    <circle cx="330" cy="524" r="9"/>
+    <circle cx="880" cy="524" r="9"/>
+  </g>
+</svg>

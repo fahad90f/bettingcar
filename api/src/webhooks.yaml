@@ -1,0 +1,224 @@
+# Inbound webhooks: the events a payment provider sends about buyers' payments.
+#
+# The operation carries the tag of the domain that implements it, `settlement`, which
+# is declared in settlement.yaml.
+#
+# Schemas defined here: WebhookPaymentEventType, WebhookPaymentEventData,
+# WebhookPaymentEvent, WebhookReceipt.
+paths:
+  /v1/webhooks/payments/{provider}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        description: |
+          Key of the payment provider that is sending the event. It must be the provider
+          this deployment is configured with.
+        schema: { type: string, pattern: '^[a-z][a-z0-9_]*$', maxLength: 32 }
+        example: sandbox
+    post:
+      operationId: receivePaymentWebhook
+      tags: [settlement]
+      summary: Receive a payment event from the payment provider
+      description: |
+        The body is the event as JSON. The signature covers the raw bytes of the body,
+        so it is verified before anything is parsed, and a body that was re-encoded on
+        the way does not verify.
+
+        This is the wire format of the built-in `sandbox` provider, the only provider
+        this version ships. A real provider is added as an adapter that verifies that
+        provider's own signature scheme and maps its events onto `WebhookPaymentEvent`.
+        The rules below apply to every provider.
+
+        **How an event is verified and applied**
+
+        1. **Provider.** `{provider}` must be the provider this deployment is configured
+           with. Anything else is `404`.
+        2. **Signature.** `X-Payment-Signature` holds `v1=` followed by the HMAC-SHA256,
+           in lowercase hexadecimal, of `<X-Payment-Timestamp>.<raw body>`, keyed with
+           the webhook secret shared with the provider. While a secret is being rotated
+           it may hold several signatures separated by commas, and one valid signature
+           is enough. Signatures are compared in constant time. A missing or wrong
+           signature is `400 webhook_signature_invalid`.
+        3. **Freshness.** `X-Payment-Timestamp` must be within five minutes of the
+           server clock, earlier or later. Otherwise the answer is
+           `400 webhook_timestamp_stale`, even when the signature is valid, so a
+           captured request cannot be replayed later.
+        4. **De-duplication.** Every event is stored once, under its provider and its
+           `id`. A second delivery of the same event changes nothing and is answered
+           `200` with `duplicate` true, so that the provider stops retrying.
+        5. **Order.** Events about one order are applied in the order the provider
+           created them. An event whose `created` is not later than the newest event
+           already applied is recorded as `stale` and changes nothing.
+        6. **Matching.** `data.merchant_order` must be one of our payment orders,
+           `data.payment_ref` the provider's reference for it, and `data.amount` and
+           `data.currency` exactly what the order asks for. An event that names no
+           known order is recorded as `unknown_order`. One that disagrees with its
+           order is recorded as `mismatch`, changes nothing and opens a
+           `settlement_exception` case for staff.
+        7. **Reconciliation.** Before an event marks an order as paid or refunded, the
+           server reads the payment from the provider's own API and applies only what
+           the provider confirms there. The same reconciliation runs on a schedule for
+           orders that have received no event.
+
+        Only an event that passes every step changes a payment order. `outcome` in the
+        answer says what was done with the event, and finance staff can read every
+        stored event with its outcome.
+
+        **A browser redirect is never proof of payment.** When a buyer comes back from
+        the provider's payment page, the return address tells the web application
+        which settlement to show and nothing more. A settlement is paid only when an
+        event verified as above, or reconciliation, says so.
+
+        **Answers.** `200` means the event was received and recorded, whatever its
+        outcome, because sending it again would not change anything. A provider should
+        retry on any other status.
+
+        The endpoint takes requests from the provider's servers only. A request that a
+        browser sent from another site is refused with `403`.
+      security: []
+      parameters:
+        - name: X-Payment-Timestamp
+          in: header
+          required: true
+          description: Unix time in seconds at which the provider signed this delivery.
+          schema: { type: integer, format: int64, minimum: 0 }
+          example: 1798125160
+        - name: X-Payment-Signature
+          in: header
+          required: true
+          description: |
+            One signature, or several separated by commas, each `v1=` followed by 64
+            lowercase hexadecimal characters.
+          schema: { type: string, pattern: '^v1=[0-9a-f]{64}(,v1=[0-9a-f]{64})*$', maxLength: 1024 }
+          example: v1=068881b08bd9dee1e854a069687a2d504b3a433914d1d8c523c038ad4bd27bf4
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookPaymentEvent' }
+      responses:
+        '200':
+          description: The event was received and recorded, or had been recorded by an earlier delivery.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookReceipt' }
+              examples:
+                applied:
+                  summary: A new event that changed its payment order
+                  value: { received: true, duplicate: false, outcome: applied }
+                duplicate:
+                  summary: A second delivery of an event that was applied before
+                  value: { received: true, duplicate: true, outcome: applied }
+        '400':
+          description: |
+            The delivery cannot be trusted or read: `webhook_signature_invalid` (a
+            signature header is missing, malformed or wrong), `webhook_timestamp_stale`
+            (the timestamp is outside the freshness window), or `invalid_json` or
+            `validation_failed` (the signature is valid but the body is not a
+            `WebhookPaymentEvent`). Nothing was stored.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                webhook_signature_invalid:
+                  summary: The signature does not match the body
+                  value:
+                    type: https://alder.example/problems/validation
+                    title: The request is not valid
+                    status: 400
+                    code: webhook_signature_invalid
+                    detail: The signature does not match this request.
+                    request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+                webhook_timestamp_stale:
+                  summary: The delivery was signed too long ago
+                  value:
+                    type: https://alder.example/problems/validation
+                    title: The request is not valid
+                    status: 400
+                    code: webhook_timestamp_stale
+                    detail: The timestamp is more than five minutes away from the server clock.
+                    request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  schemas:
+    WebhookPaymentEventType:
+      type: string
+      description: |
+        What happened to the payment. `payment_pending`: the buyer has started paying and
+        the provider is waiting for the money. `payment_succeeded`: the full amount was
+        received. `payment_failed`: the attempt ended without payment. `payment_refunded`:
+        money was returned, in whole or in part.
+      enum:
+        - payment_succeeded
+        - payment_failed
+        - payment_pending
+        - payment_refunded
+    WebhookPaymentEventData:
+      type: object
+      description: The payment an event is about, as the provider holds it.
+      required: [payment_ref, merchant_order, amount, currency, refunded]
+      additionalProperties: false
+      properties:
+        payment_ref:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The provider's own reference for the payment.
+        merchant_order:
+          type: string
+          format: uuid
+          description: Our reference, given to the provider when the payment was created. It identifies the payment order.
+        amount:
+          description: The amount of the payment in `currency`, greater than zero. It must equal the order's amount.
+          allOf:
+            - $ref: '#/components/schemas/MoneyInput'
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        refunded:
+          description: Everything refunded on this payment so far. Zero unless money was returned.
+          allOf:
+            - $ref: '#/components/schemas/MoneyInput'
+    WebhookPaymentEvent:
+      type: object
+      description: An event from the payment provider about one payment.
+      required: [id, type, created, data]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The provider's identifier of the event. A provider sends the same `id` every time it retries the event.
+        type: { $ref: '#/components/schemas/WebhookPaymentEventType' }
+        created:
+          type: string
+          format: date-time
+          description: When the provider created the event. It decides the order in which events are applied.
+        data: { $ref: '#/components/schemas/WebhookPaymentEventData' }
+      example:
+        id: evt_sbx_01JFZ8Q2M4
+        type: payment_succeeded
+        created: "2026-12-24T15:12:40Z"
+        data:
+          payment_ref: sbx_pay_7Q2M4K9T
+          merchant_order: 4064bd98-4871-4bff-abd9-f50667869067
+          amount: "8559750.00"
+          currency: PKR
+          refunded: "0.00"
+    WebhookReceipt:
+      type: object
+      description: Confirms that an event was received, and says what was done with it.
+      required: [received, duplicate, outcome]
+      additionalProperties: false
+      properties:
+        received: { type: boolean, enum: [true] }
+        duplicate:
+          type: boolean
+          description: True when an earlier delivery had already recorded this event. `outcome` is then the outcome recorded at that time.
+        outcome: { $ref: '#/components/schemas/PaymentEventOutcome' }
+      example:
+        received: true
+        duplicate: false
+        outcome: applied

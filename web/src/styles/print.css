@@ -1,0 +1,64 @@
+/*
+ * Print: invoices, statements, handover checklists and legal documents.
+ * Site chrome carries data-chrome and disappears; use the `print:` variant for
+ * anything page-specific (print:hidden, print:block).
+ */
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #000;
+    font-size: 11pt;
+  }
+
+  [data-chrome],
+  [data-radix-popper-content-wrapper],
+  [role='dialog'],
+  [role='alertdialog'],
+  [role='tooltip'] {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+  }
+
+  *,
+  ::before,
+  ::after {
+    box-shadow: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+  /* In long-form documents the destination of a link is worth printing. */
+  .prose a[href^='http']::after {
+    content: ' (' attr(href) ')';
+    font-size: 0.85em;
+    word-break: break-all;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid;
+  }
+  tr,
+  li,
+  figure,
+  dl > div {
+    break-inside: avoid;
+  }
+  thead {
+    display: table-header-group;
+  }
+}
