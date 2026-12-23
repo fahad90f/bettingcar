@@ -104,7 +104,8 @@ Operations
   every problem code the operation can answer with, each with its status.
 - `security` is `sessionCookie` for a read, `sessionCookie` with `csrfToken` for POST, PUT,
   PATCH and DELETE, and an explicit `security: []` for a public operation. A public POST
-  still needs the CSRF token when the request carries a session cookie.
+  still needs a CSRF token: the session's when the request carries a session cookie, the
+  visitor's (`GET /v1/session`) when it does not. Only the signed webhook is exempt.
 - A path parameter is `{auction_id}`, `{lot_number}`, `{asset_id}` or `{user_id}` where the
   path names an auction, a lot, a media asset or an account, and `{id}` for any other
   record. A few are named for what they are: `{kind}`, `{version}`, `{code}`,

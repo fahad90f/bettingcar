@@ -122,6 +122,7 @@ paths:
         - `422 staff_account`: a staff account can never be approved to bid.
         - `422 identity_document_missing`: approval needs an identity document on file
           that has passed the malware scan.
+        - `422 cannot_act_on_own_account`: nobody decides their own profile.
 
         Permission: `bidders.review`.
       security:

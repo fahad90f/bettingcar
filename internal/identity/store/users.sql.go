@@ -7,10 +7,253 @@ package store
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+const changeEmail = `-- name: ChangeEmail :execrows
+UPDATE users SET email = $1::citext, email_verified_at = clock_timestamp()
+WHERE id = $2 AND status = 'active'
+`
+
+type ChangeEmailParams struct {
+	Email string
+	ID    uuid.UUID
+}
+
+func (q *Queries) ChangeEmail(ctx context.Context, arg ChangeEmailParams) (int64, error) {
+	result, err := q.db.Exec(ctx, changeEmail, arg.Email, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const clearLoginFailures = `-- name: ClearLoginFailures :exec
+UPDATE users SET failed_login_count = 0, locked_until = NULL WHERE id = $1
+`
+
+func (q *Queries) ClearLoginFailures(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearLoginFailures, id)
+	return err
+}
+
+const createUser = `-- name: CreateUser :one
+INSERT INTO users (email, password_hash, password_changed_at, display_name)
+VALUES ($1, $2, now(), $3)
+RETURNING id, email, display_name
+`
+
+type CreateUserParams struct {
+	Email        string
+	PasswordHash *string
+	DisplayName  string
+}
+
+type CreateUserRow struct {
+	ID          uuid.UUID
+	Email       string
+	DisplayName string
+}
+
+func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error) {
+	row := q.db.QueryRow(ctx, createUser, arg.Email, arg.PasswordHash, arg.DisplayName)
+	var i CreateUserRow
+	err := row.Scan(&i.ID, &i.Email, &i.DisplayName)
+	return i, err
+}
+
+const emailTaken = `-- name: EmailTaken :one
+SELECT EXISTS (SELECT 1 FROM users WHERE email = $1::citext AND id <> $2)
+`
+
+type EmailTakenParams struct {
+	Email    string
+	ExceptID uuid.UUID
+}
+
+func (q *Queries) EmailTaken(ctx context.Context, arg EmailTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, emailTaken, arg.Email, arg.ExceptID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const getAccount = `-- name: GetAccount :one
+SELECT u.id, u.email, u.email_verified_at, u.phone_e164, u.phone_verified_at,
+       (u.password_hash IS NOT NULL)::boolean AS has_password, u.password_changed_at,
+       u.display_name, u.legal_name, u.city, u.status, u.created_at,
+       EXISTS (SELECT 1 FROM totp_factors t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) AS totp_enabled,
+       (SELECT count(*) FROM webauthn_credentials c WHERE c.user_id = u.id) AS passkey_count,
+       (SELECT count(*) FROM recovery_codes r WHERE r.user_id = u.id AND r.used_at IS NULL) AS recovery_codes_remaining,
+       (SELECT t.target FROM auth_tokens t
+        WHERE t.user_id = u.id AND t.purpose = 'email_change' AND t.consumed_at IS NULL AND t.expires_at > now()
+        ORDER BY t.created_at DESC LIMIT 1) AS pending_email
+FROM users u
+WHERE u.id = $1
+`
+
+type GetAccountRow struct {
+	ID                     uuid.UUID
+	Email                  string
+	EmailVerifiedAt        *time.Time
+	PhoneE164              *string
+	PhoneVerifiedAt        *time.Time
+	HasPassword            bool
+	PasswordChangedAt      *time.Time
+	DisplayName            string
+	LegalName              *string
+	City                   *string
+	Status                 string
+	CreatedAt              time.Time
+	TOTPEnabled            bool
+	PasskeyCount           int64
+	RecoveryCodesRemaining int64
+	PendingEmail           *string
+}
+
+func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, error) {
+	row := q.db.QueryRow(ctx, getAccount, id)
+	var i GetAccountRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.EmailVerifiedAt,
+		&i.PhoneE164,
+		&i.PhoneVerifiedAt,
+		&i.HasPassword,
+		&i.PasswordChangedAt,
+		&i.DisplayName,
+		&i.LegalName,
+		&i.City,
+		&i.Status,
+		&i.CreatedAt,
+		&i.TOTPEnabled,
+		&i.PasskeyCount,
+		&i.RecoveryCodesRemaining,
+		&i.PendingEmail,
+	)
+	return i, err
+}
+
+const getCredentials = `-- name: GetCredentials :one
+SELECT u.id, u.email, u.display_name, u.password_hash, u.status, u.status_reason, u.is_demo,
+       EXISTS (SELECT 1 FROM totp_factors t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) AS totp_enabled,
+       EXISTS (SELECT 1 FROM webauthn_credentials c WHERE c.user_id = u.id) AS has_passkey,
+       EXISTS (SELECT 1 FROM staff_roles r WHERE r.user_id = u.id) AS is_staff
+FROM users u
+WHERE u.email = $1::citext
+`
+
+type GetCredentialsRow struct {
+	ID           uuid.UUID
+	Email        string
+	DisplayName  string
+	PasswordHash *string
+	Status       string
+	StatusReason *string
+	IsDemo       bool
+	TOTPEnabled  bool
+	HasPasskey   bool
+	IsStaff      bool
+}
+
+// What a sign-in needs to judge a password, for the account with this address.
+func (q *Queries) GetCredentials(ctx context.Context, email string) (GetCredentialsRow, error) {
+	row := q.db.QueryRow(ctx, getCredentials, email)
+	var i GetCredentialsRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.Status,
+		&i.StatusReason,
+		&i.IsDemo,
+		&i.TOTPEnabled,
+		&i.HasPasskey,
+		&i.IsStaff,
+	)
+	return i, err
+}
+
+const getCredentialsByID = `-- name: GetCredentialsByID :one
+SELECT u.id, u.email, u.display_name, u.password_hash, u.status, u.status_reason, u.is_demo,
+       EXISTS (SELECT 1 FROM totp_factors t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) AS totp_enabled,
+       EXISTS (SELECT 1 FROM webauthn_credentials c WHERE c.user_id = u.id) AS has_passkey,
+       EXISTS (SELECT 1 FROM staff_roles r WHERE r.user_id = u.id) AS is_staff
+FROM users u
+WHERE u.id = $1
+FOR UPDATE OF u
+`
+
+type GetCredentialsByIDRow struct {
+	ID           uuid.UUID
+	Email        string
+	DisplayName  string
+	PasswordHash *string
+	Status       string
+	StatusReason *string
+	IsDemo       bool
+	TOTPEnabled  bool
+	HasPasskey   bool
+	IsStaff      bool
+}
+
+// The same for a known account, locked so that concurrent changes of its
+// credentials and factors happen one after another.
+func (q *Queries) GetCredentialsByID(ctx context.Context, id uuid.UUID) (GetCredentialsByIDRow, error) {
+	row := q.db.QueryRow(ctx, getCredentialsByID, id)
+	var i GetCredentialsByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.Status,
+		&i.StatusReason,
+		&i.IsDemo,
+		&i.TOTPEnabled,
+		&i.HasPasskey,
+		&i.IsStaff,
+	)
+	return i, err
+}
+
+const getSessionExtras = `-- name: GetSessionExtras :one
+SELECT b.status AS bidder_status, s.status AS seller_status,
+       (SELECT count(*) FROM notifications n WHERE n.user_id = u.id AND n.read_at IS NULL) AS unread_notifications,
+       EXISTS (SELECT 1 FROM totp_factors t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) AS totp_enabled,
+       EXISTS (SELECT 1 FROM webauthn_credentials c WHERE c.user_id = u.id) AS has_passkey
+FROM users u
+LEFT JOIN bidder_profiles b ON b.user_id = u.id
+LEFT JOIN seller_profiles s ON s.user_id = u.id
+WHERE u.id = $1
+`
+
+type GetSessionExtrasRow struct {
+	BidderStatus        *string
+	SellerStatus        *string
+	UnreadNotifications int64
+	TOTPEnabled         bool
+	HasPasskey          bool
+}
+
+// What the session endpoint adds to the principal.
+func (q *Queries) GetSessionExtras(ctx context.Context, id uuid.UUID) (GetSessionExtrasRow, error) {
+	row := q.db.QueryRow(ctx, getSessionExtras, id)
+	var i GetSessionExtrasRow
+	err := row.Scan(
+		&i.BidderStatus,
+		&i.SellerStatus,
+		&i.UnreadNotifications,
+		&i.TOTPEnabled,
+		&i.HasPasskey,
+	)
+	return i, err
+}
 
 const getUser = `-- name: GetUser :one
 SELECT id, email, email_verified_at, phone_e164, phone_verified_at, display_name,
@@ -47,4 +290,208 @@ func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (GetUserRow, error)
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const markEmailVerified = `-- name: MarkEmailVerified :execrows
+UPDATE users SET email_verified_at = COALESCE(email_verified_at, clock_timestamp())
+WHERE id = $1 AND email = $2::citext AND status = 'active'
+`
+
+type MarkEmailVerifiedParams struct {
+	ID    uuid.UUID
+	Email string
+}
+
+func (q *Queries) MarkEmailVerified(ctx context.Context, arg MarkEmailVerifiedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markEmailVerified, arg.ID, arg.Email)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const noteFailedLogin = `-- name: NoteFailedLogin :exec
+UPDATE users
+SET failed_login_count = failed_login_count + 1,
+    locked_until = CASE WHEN failed_login_count + 1 >= $1::int
+                        THEN clock_timestamp() + $2::interval ELSE locked_until END
+WHERE id = $3
+`
+
+type NoteFailedLoginParams struct {
+	Threshold int32
+	LockFor   time.Duration
+	ID        uuid.UUID
+}
+
+// Mirrors the throttle on the account for the staff view; the decision itself is
+// made from auth_events.
+func (q *Queries) NoteFailedLogin(ctx context.Context, arg NoteFailedLoginParams) error {
+	_, err := q.db.Exec(ctx, noteFailedLogin, arg.Threshold, arg.LockFor, arg.ID)
+	return err
+}
+
+const noteSuccessfulLogin = `-- name: NoteSuccessfulLogin :exec
+UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = clock_timestamp() WHERE id = $1
+`
+
+func (q *Queries) NoteSuccessfulLogin(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, noteSuccessfulLogin, id)
+	return err
+}
+
+const recentLoginFailures = `-- name: RecentLoginFailures :one
+SELECT count(*) AS failures,
+       COALESCE(EXTRACT(EPOCH FROM (min(f.occurred_at) + $1::interval - clock_timestamp())), 0)::float8 AS remaining_seconds
+FROM (
+  SELECT e.occurred_at
+  FROM auth_events e
+  WHERE e.email = $2::citext
+    AND e.kind = 'login_failed'
+    AND e.occurred_at > clock_timestamp() - $1::interval
+    AND e.occurred_at > COALESCE((SELECT max(s.occurred_at) FROM auth_events s
+                                  WHERE s.email = $2::citext
+                                    AND s.kind IN ('login_succeeded', 'password_reset_completed')), '-infinity')
+  ORDER BY e.occurred_at DESC
+  LIMIT $3
+) f
+`
+
+type RecentLoginFailuresParams struct {
+	Lookback    time.Duration
+	Email       string
+	MaxFailures int32
+}
+
+type RecentLoginFailuresRow struct {
+	Failures         int64
+	RemainingSeconds float64
+}
+
+// The most recent failed sign-ins for an address since its last success, at most
+// max_failures of them, and how long the oldest still counts. It reads
+// auth_events by address, so an address without an account is throttled exactly
+// like one with.
+func (q *Queries) RecentLoginFailures(ctx context.Context, arg RecentLoginFailuresParams) (RecentLoginFailuresRow, error) {
+	row := q.db.QueryRow(ctx, recentLoginFailures, arg.Lookback, arg.Email, arg.MaxFailures)
+	var i RecentLoginFailuresRow
+	err := row.Scan(&i.Failures, &i.RemainingSeconds)
+	return i, err
+}
+
+const recordAuthEvent = `-- name: RecordAuthEvent :exec
+INSERT INTO auth_events (occurred_at, user_id, email, kind, ip, user_agent, detail)
+VALUES (clock_timestamp(), $1, $2::citext, $3, $4, $5, $6)
+`
+
+type RecordAuthEventParams struct {
+	UserID    *uuid.UUID
+	Email     *string
+	Kind      string
+	IP        *netip.Addr
+	UserAgent *string
+	Detail    []byte
+}
+
+func (q *Queries) RecordAuthEvent(ctx context.Context, arg RecordAuthEventParams) error {
+	_, err := q.db.Exec(ctx, recordAuthEvent,
+		arg.UserID,
+		arg.Email,
+		arg.Kind,
+		arg.IP,
+		arg.UserAgent,
+		arg.Detail,
+	)
+	return err
+}
+
+const setPassword = `-- name: SetPassword :exec
+UPDATE users SET password_hash = $2, password_changed_at = clock_timestamp() WHERE id = $1
+`
+
+type SetPasswordParams struct {
+	ID           uuid.UUID
+	PasswordHash *string
+}
+
+func (q *Queries) SetPassword(ctx context.Context, arg SetPasswordParams) error {
+	_, err := q.db.Exec(ctx, setPassword, arg.ID, arg.PasswordHash)
+	return err
+}
+
+const setPasswordHashOnly = `-- name: SetPasswordHashOnly :exec
+UPDATE users SET password_hash = $2 WHERE id = $1
+`
+
+type SetPasswordHashOnlyParams struct {
+	ID           uuid.UUID
+	PasswordHash *string
+}
+
+// Replaces the hash of an unchanged password with one made at the current cost.
+func (q *Queries) SetPasswordHashOnly(ctx context.Context, arg SetPasswordHashOnlyParams) error {
+	_, err := q.db.Exec(ctx, setPasswordHashOnly, arg.ID, arg.PasswordHash)
+	return err
+}
+
+const setUnverifiedPhone = `-- name: SetUnverifiedPhone :exec
+UPDATE users SET phone_e164 = $1
+WHERE id = $2 AND phone_verified_at IS NULL
+`
+
+type SetUnverifiedPhoneParams struct {
+	Phone *string
+	ID    uuid.UUID
+}
+
+// A number that is not verified yet replaces only a number that is not verified
+// either: a verified one stays in force until the new one is proved.
+func (q *Queries) SetUnverifiedPhone(ctx context.Context, arg SetUnverifiedPhoneParams) error {
+	_, err := q.db.Exec(ctx, setUnverifiedPhone, arg.Phone, arg.ID)
+	return err
+}
+
+const setVerifiedPhone = `-- name: SetVerifiedPhone :exec
+UPDATE users SET phone_e164 = $1, phone_verified_at = clock_timestamp() WHERE id = $2
+`
+
+type SetVerifiedPhoneParams struct {
+	Phone *string
+	ID    uuid.UUID
+}
+
+func (q *Queries) SetVerifiedPhone(ctx context.Context, arg SetVerifiedPhoneParams) error {
+	_, err := q.db.Exec(ctx, setVerifiedPhone, arg.Phone, arg.ID)
+	return err
+}
+
+const updateAccount = `-- name: UpdateAccount :exec
+UPDATE users
+SET display_name = CASE WHEN $1::boolean THEN $2::text ELSE display_name END,
+    legal_name   = CASE WHEN $3::boolean THEN $4::text ELSE legal_name END,
+    city         = CASE WHEN $5::boolean THEN $6::text ELSE city END
+WHERE id = $7
+`
+
+type UpdateAccountParams struct {
+	SetDisplayName bool
+	DisplayName    string
+	SetLegalName   bool
+	LegalName      *string
+	SetCity        bool
+	City           *string
+	ID             uuid.UUID
+}
+
+func (q *Queries) UpdateAccount(ctx context.Context, arg UpdateAccountParams) error {
+	_, err := q.db.Exec(ctx, updateAccount,
+		arg.SetDisplayName,
+		arg.DisplayName,
+		arg.SetLegalName,
+		arg.LegalName,
+		arg.SetCity,
+		arg.City,
+		arg.ID,
+	)
+	return err
 }

@@ -3,6 +3,7 @@ package authn
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/fahad90f/bettingcar/internal/platform/apperr"
@@ -33,7 +34,10 @@ const codeVerificationRequired = "verification_required"
 type Authenticator struct {
 	Sessions *SessionStore
 	Cookies  Cookies
-	db       pg.DBTX
+	// CSRF is the CSRF pair of visitors without a session. The session endpoint
+	// issues it; VerifyCSRF checks it.
+	CSRF AnonymousCSRF
+	db   pg.DBTX
 }
 
 // New returns an Authenticator configured from cfg that reads sessions through db
@@ -42,6 +46,7 @@ func New(cfg config.Config, db pg.DBTX) *Authenticator {
 	return &Authenticator{
 		Sessions: NewSessionStore(StoreOptions{DemoAllowed: cfg.DemoEnabled()}),
 		Cookies:  NewCookies(cfg),
+		CSRF:     NewAnonymousCSRF(cfg),
 		db:       db,
 	}
 }
@@ -49,9 +54,11 @@ func New(cfg config.Config, db pg.DBTX) *Authenticator {
 // Authenticate attaches the Principal to the request when its cookie names a live
 // session. It never fails the request: without a valid session, including when the
 // session could not be read, the request continues anonymously and the Require
-// middleware decide what that means for the route.
+// middleware decide what that means for the route. It also hands VerifyCSRF, which
+// must follow it, the means to check a visitor's CSRF pair.
 func (a *Authenticator) Authenticate(next httpx.HandlerFunc) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
+		r = r.WithContext(withAnonymousCSRF(r.Context(), a.CSRF))
 		token, ok := a.Cookies.Token(r)
 		if !ok {
 			return next(w, r)
@@ -161,15 +168,32 @@ func RequireFreshAuth(maxAge time.Duration) httpx.Middleware {
 	}
 }
 
-// VerifyCSRF requires the session's CSRF token in the X-CSRF-Token header on every
-// state-changing request made with a session (403 csrf_invalid otherwise). Safe
-// methods and requests without a session pass: there is no session to abuse.
+// VerifyCSRF requires a CSRF token in the X-CSRF-Token header on every
+// state-changing request (403 csrf_invalid otherwise). With a session it is the
+// session's token. Without one it is the visitor's token, which must match the
+// alder_csrf cookie (see AnonymousCSRF): signing in, signing up and the public
+// forms change state too, and a forged request must not be able to do any of them
+// in a visitor's name. Safe methods pass, and so do webhook deliveries, which a
+// provider signs and no browser sends.
+//
+// It reads the visitor settings that Authenticate attached, so it must run after
+// it; on its own it refuses every state-changing request without a session.
 func VerifyCSRF(next httpx.HandlerFunc) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		if p, ok := PrincipalFrom(r.Context()); ok && changesState(r.Method) {
+		if !changesState(r.Method) {
+			return next(w, r)
+		}
+		if p, ok := PrincipalFrom(r.Context()); ok {
 			if !secrets.ConstantTimeEqual(r.Header.Get(HeaderCSRFToken), p.CSRFToken) {
 				return errCSRFInvalid
 			}
+			return next(w, r)
+		}
+		if strings.HasPrefix(r.URL.Path, WebhookPathPrefix) {
+			return next(w, r)
+		}
+		if visitor, ok := anonymousCSRFFrom(r.Context()); !ok || !visitor.Valid(r) {
+			return errCSRFInvalid
 		}
 		return next(w, r)
 	}

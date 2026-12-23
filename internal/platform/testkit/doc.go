@@ -52,10 +52,11 @@
 //
 // # Clients and the contract
 //
-// A [Client] keeps cookies, arrives from its own address and sends its session's
-// CSRF token with state-changing requests, reading it from GET /v1/session like a
-// browser when the test signed in over HTTP. [Harness.SignIn] skips the sign-in
-// form and returns a client that already holds a session.
+// A [Client] keeps cookies, arrives from its own address and sends a CSRF token
+// with state-changing requests: its session's, read from GET /v1/session like a
+// browser when the test signed in over HTTP, or a visitor's pair while it has no
+// session ([WithoutCSRF] leaves it out). [Harness.SignIn] skips the sign-in form
+// and returns a client that already holds a session.
 //
 // Every exchange is compared with api/openapi.yaml (run `make api` after changing
 // a fragment in api/src):

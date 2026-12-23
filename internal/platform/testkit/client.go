@@ -26,8 +26,9 @@ const (
 )
 
 // Client talks to the application the way a browser behind the web server does: it
-// keeps cookies, sends the session's CSRF token with every state-changing request
-// and arrives from its own address. Every exchange it makes is checked against the
+// keeps cookies, sends a CSRF token with every state-changing request (its
+// session's, or a visitor's pair while it has no session) and arrives from its own
+// address. Every exchange it makes is checked against the
 // API contract, and a mismatch fails the test.
 //
 // A Client is one visitor; use Harness.NewClient or Harness.SignIn for another. It
@@ -91,8 +92,8 @@ func WithHeader(name, value string) RequestOption {
 	return func(o *requestOptions) { o.header.Set(name, value) }
 }
 
-// WithoutCSRF sends a state-changing request without the session's CSRF token, to
-// test that the application refuses it.
+// WithoutCSRF sends a state-changing request without a CSRF token, the session's
+// or a visitor's, to test that the application refuses it.
 func WithoutCSRF() RequestOption {
 	return func(o *requestOptions) { o.withoutCSRF = true }
 }
@@ -259,14 +260,15 @@ func (c *Client) resolve(path string) (*url.URL, error) {
 	return u, nil
 }
 
-// csrf returns the CSRF token of the client's current session, or "" when it has
-// none. Like a browser, the client reads the token from GET /v1/session, and reads
-// it again whenever the session cookie has changed.
+// csrf returns the CSRF token to send with a state-changing request. With a
+// session it is the session's token: like a browser, the client reads it from
+// GET /v1/session, and reads it again whenever the session cookie has changed.
+// Without one it is the token of the visitor's pair.
 func (c *Client) csrf(t testing.TB) string {
 	t.Helper()
 	session := c.sessionCookie()
 	if session == "" {
-		return ""
+		return c.visitorCSRF()
 	}
 	c.mu.Lock()
 	token, known := c.csrfToken, c.csrfFor == session
@@ -287,6 +289,25 @@ func (c *Client) csrf(t testing.TB) string {
 	c.csrfToken, c.csrfFor = token, session
 	c.mu.Unlock()
 	return token
+}
+
+// visitorCSRF returns the token of the client's visitor pair. The pair is the one
+// the application issued when the client has read GET /v1/session; otherwise the
+// client mints it with the application's own settings (authn.AnonymousCSRF), as
+// Harness.SignIn makes a session without the sign-in form. Either way the cookie
+// is in the jar and the application checks the header against it.
+func (c *Client) visitorCSRF() string {
+	visitor := authn.NewAnonymousCSRF(c.harness.Config)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, cookie := range c.http.Jar.Cookies(c.base) {
+		if cookie.Name == visitor.CookieName {
+			return visitor.Token(cookie.Value)
+		}
+	}
+	cookie := visitor.NewCookie()
+	c.http.Jar.SetCookies(c.base, []*http.Cookie{cookie})
+	return visitor.Token(cookie.Value)
 }
 
 // sessionCookie returns the value of the session cookie the client holds, or "".

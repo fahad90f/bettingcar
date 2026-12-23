@@ -38,6 +38,14 @@
 // Each session has a random secret. Its base64url form is the CSRF token, which the
 // session endpoint returns in JSON and nothing else ever exposes; [VerifyCSRF]
 // requires it in the X-CSRF-Token header on every state-changing request made with
-// a session. Together with httpx.CrossOrigin and the SameSite cookie this gives
-// three independent defences.
+// a session.
+//
+// A visitor without a session has a double-submit pair instead ([AnonymousCSRF]):
+// the session endpoint sets a random HttpOnly cookie, alder_csrf, and returns the
+// token derived from it with a key only the server holds. VerifyCSRF requires that
+// token on every state-changing request without a session, so signing in, signing
+// up and the public forms cannot be driven from another site either. The one
+// exception is /v1/webhooks/, where a provider's signature takes the place of
+// both. Together with httpx.CrossOrigin and the SameSite cookies this gives three
+// independent defences.
 package authn

@@ -28,10 +28,10 @@ func TestAnonymousRequests(t *testing.T) {
 	for _, path := range []string{"/user", "/verified", "/email-verified", "/staff/payouts", "/fresh"} {
 		a.want(a.get(path, ""), http.StatusUnauthorized, "unauthenticated")
 	}
-	// Without a session there is nothing for a forged request to abuse.
-	if r := a.request("POST", "/public", "", ""); r.status != 200 {
-		t.Errorf("anonymous POST to a public route: %d %v", r.status, r.body)
-	}
+	// A visitor's state-changing request needs the visitor's CSRF pair.
+	a.want(a.request("POST", "/public", "", ""), http.StatusForbidden, "csrf_invalid")
+	cookie, csrf := a.visitorPair()
+	a.want(a.visitor("POST", "/public", cookie, csrf), 200, "")
 }
 
 func TestAuthenticateAttachesThePrincipal(t *testing.T) {
@@ -359,6 +359,9 @@ func TestSessionCookieOverHTTP(t *testing.T) {
 		return httpx.NoContent(w)
 	}, RequireUser)
 	api.Handle("GET /whoami", whoami)
+	api.Handle("GET /session", func(w http.ResponseWriter, r *http.Request) error {
+		return httpx.JSON(w, 200, map[string]string{"csrf_token": auth.CSRF.Issue(w, r)})
+	})
 
 	server := httptest.NewServer(router)
 	defer server.Close()
@@ -391,7 +394,21 @@ func TestSessionCookieOverHTTP(t *testing.T) {
 	if authenticated() {
 		t.Fatal("authenticated before signing in")
 	}
-	resp := post("/sign-in", "")
+	// A visitor reads the session endpoint first: signing in changes state, so it
+	// needs the visitor's CSRF token.
+	visitorResp, err := client.Get(server.URL + "/session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var visitor map[string]string
+	if err := decodeJSON(visitorResp, &visitor); err != nil {
+		t.Fatal(err)
+	}
+	_ = visitorResp.Body.Close()
+	if refused := post("/sign-in", ""); refused.StatusCode != http.StatusForbidden {
+		t.Fatalf("sign-in without the visitor's token: %d, want 403", refused.StatusCode)
+	}
+	resp := post("/sign-in", visitor["csrf_token"])
 	var signedIn map[string]string
 	if err := decodeJSON(resp, &signedIn); err != nil || resp.StatusCode != 200 {
 		t.Fatalf("sign-in: %d %v", resp.StatusCode, err)
@@ -405,7 +422,9 @@ func TestSessionCookieOverHTTP(t *testing.T) {
 	if authenticated() {
 		t.Error("still authenticated after signing out")
 	}
-	if cookies := jar.Cookies(mustParseURL(t, server.URL)); len(cookies) != 0 {
-		t.Errorf("the browser still holds %d cookie(s) after sign-out", len(cookies))
+	for _, cookie := range jar.Cookies(mustParseURL(t, server.URL)) {
+		if cookie.Name == auth.Cookies.Name {
+			t.Error("the browser still holds the session cookie after sign-out")
+		}
 	}
 }

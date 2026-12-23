@@ -39,6 +39,37 @@ const (
 // KeyLen is the length in bytes of every key in the configuration.
 const KeyLen = 32
 
+// Defaults for the cost of Argon2id. They are above the minimum the OWASP Password
+// Storage Cheat Sheet gives for Argon2id (19 MiB of memory, two iterations, one
+// thread) and match the second recommended set of RFC 9106 in memory and passes.
+const (
+	DefaultPasswordHashMemoryKiB   = 64 * 1024
+	DefaultPasswordHashIterations  = 3
+	DefaultPasswordHashParallelism = 1
+)
+
+// The weakest Argon2id cost a deployed environment accepts: the OWASP minimum of
+// 19 MiB with two iterations, or 46 MiB with one.
+const (
+	minPasswordHashMemoryKiB          = 19 * 1024
+	minPasswordHashMemoryOnePassKiB   = 46 * 1024
+	minPasswordHashIterationsLowerMem = 2
+)
+
+// WeakPasswordHash reports whether the configured Argon2id cost is below what a
+// deployed environment may use. Tests run with a cost far below it (see ForTest).
+func (c Config) WeakPasswordHash() bool {
+	switch {
+	case c.PasswordHashParallelism < 1 || c.PasswordHashIterations < 1:
+		return true
+	case c.PasswordHashMemoryKiB < minPasswordHashMemoryKiB:
+		return true
+	case c.PasswordHashMemoryKiB < minPasswordHashMemoryOnePassKiB:
+		return c.PasswordHashIterations < minPasswordHashIterationsLowerMem
+	}
+	return false
+}
+
 // Config is the validated process configuration. Field names follow the environment
 // variable they are read from (S3AccessKeyID is S3_ACCESS_KEY_ID).
 type Config struct {
@@ -89,6 +120,12 @@ type Config struct {
 	ClamAVAddr string // CLAMAV_ADDR
 
 	RedisURL string // REDIS_URL; optional
+
+	// The cost of Argon2id for account passwords. Validate refuses, in staging and
+	// production, anything below the floor of WeakPasswordHash.
+	PasswordHashMemoryKiB   int // PASSWORD_HASH_MEMORY_KIB
+	PasswordHashIterations  int // PASSWORD_HASH_ITERATIONS
+	PasswordHashParallelism int // PASSWORD_HASH_PARALLELISM
 
 	WebAuthnRPID      string   // WEBAUTHN_RP_ID; defaults to the host of PublicWebOrigin
 	WebAuthnRPName    string   // WEBAUTHN_RP_NAME; optional

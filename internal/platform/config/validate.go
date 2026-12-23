@@ -38,6 +38,7 @@ func (c Config) Validate() error {
 	c.checkMessaging(v)
 	c.checkPayments(v)
 	c.checkScanner(v)
+	c.checkPasswordHash(v)
 	c.checkWebAuthn(v)
 	if c.deployed() {
 		c.checkDeployed(v)
@@ -230,6 +231,21 @@ func (c Config) checkScanner(v *validator) {
 	}
 }
 
+// checkPasswordHash refuses a cost Argon2id cannot run with. Whether the cost is
+// strong enough is a rule for deployed environments (checkDeployed).
+func (c Config) checkPasswordHash(v *validator) {
+	if c.PasswordHashIterations < 1 {
+		v.addf("PASSWORD_HASH_ITERATIONS", "must be 1 or more")
+	}
+	if c.PasswordHashParallelism < 1 || c.PasswordHashParallelism > 255 {
+		v.addf("PASSWORD_HASH_PARALLELISM", "must be between 1 and 255")
+	}
+	// Argon2 needs eight blocks of memory for each thread.
+	if c.PasswordHashMemoryKiB < 8*max(c.PasswordHashParallelism, 1) || c.PasswordHashMemoryKiB > 4*1024*1024 {
+		v.addf("PASSWORD_HASH_MEMORY_KIB", "must be between 8 KiB per thread and 4 GiB")
+	}
+}
+
 func (c Config) checkWebAuthn(v *validator) {
 	if c.PublicWebOrigin == "" {
 		return // both values default from it; its absence is already reported
@@ -293,6 +309,11 @@ func (c Config) checkDeployed(v *validator) {
 	}
 	if c.RunWorkersInAPI {
 		v.addf("RUN_WORKERS_IN_API", "must be false when APP_ENV is %s: run `alder worker` as its own process", env)
+	}
+	if c.WeakPasswordHash() && !v.reported("PASSWORD_HASH_MEMORY_KIB") && !v.reported("PASSWORD_HASH_ITERATIONS") {
+		v.addf("PASSWORD_HASH_MEMORY_KIB", "and PASSWORD_HASH_ITERATIONS are too weak when APP_ENV is %s: "+
+			"use at least %d KiB with %d iterations, or %d KiB with one", env,
+			minPasswordHashMemoryKiB, minPasswordHashIterationsLowerMem, minPasswordHashMemoryOnePassKiB)
 	}
 	c.checkNoTestKeys(v)
 }

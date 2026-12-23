@@ -550,3 +550,63 @@ func count(items []string, want string) int {
 	}
 	return n
 }
+
+func TestPasswordHashCost(t *testing.T) {
+	defaults := parse(productionVars(), false)
+	if defaults.PasswordHashMemoryKiB != 64*1024 || defaults.PasswordHashIterations != 3 || defaults.PasswordHashParallelism != 1 {
+		t.Errorf("default cost = %d KiB, %d iterations, %d threads", defaults.PasswordHashMemoryKiB,
+			defaults.PasswordHashIterations, defaults.PasswordHashParallelism)
+	}
+	if defaults.WeakPasswordHash() {
+		t.Error("the default cost is reported as weak")
+	}
+
+	tests := []struct {
+		name               string
+		memory, iterations string
+		weak               bool
+	}{
+		{"the OWASP minimum", "19456", "2", false},
+		{"more memory, one pass", "47104", "1", false},
+		{"the RFC 9106 low-memory set", "65536", "3", false},
+		{"just under the minimum memory", "19455", "2", true},
+		{"one pass over too little memory", "19456", "1", true},
+		{"one pass just under 46 MiB", "47103", "1", true},
+		{"the cost the tests run with", "256", "1", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cost := map[string]string{"PASSWORD_HASH_MEMORY_KIB": tt.memory, "PASSWORD_HASH_ITERATIONS": tt.iterations}
+			for _, env := range []string{"staging", "production"} {
+				vars := with(with(productionVars(), cost), map[string]string{"APP_ENV": env})
+				got := problemsOf(t, parse(vars, false).Validate())
+				want := fmt.Sprintf("PASSWORD_HASH_MEMORY_KIB and PASSWORD_HASH_ITERATIONS are too weak when APP_ENV is %s: "+
+					"use at least 19456 KiB with 2 iterations, or 47104 KiB with one", env)
+				if slices.Contains(got, want) != tt.weak {
+					t.Errorf("%s: refused = %v, want %v\nproblems: %v", env, !tt.weak, tt.weak, got)
+				}
+			}
+			// A developer's machine may run with any cost Argon2id accepts.
+			if err := parse(with(localVars(), cost), false).Validate(); err != nil {
+				t.Errorf("local: %v", err)
+			}
+		})
+	}
+
+	// The cost of ForTest is for tests only.
+	if !ForTest().WeakPasswordHash() {
+		t.Error("the test cost would be accepted in production")
+	}
+	impossible := with(localVars(), map[string]string{
+		"PASSWORD_HASH_MEMORY_KIB": "4", "PASSWORD_HASH_ITERATIONS": "0", "PASSWORD_HASH_PARALLELISM": "0"})
+	got := problemsOf(t, parse(impossible, false).Validate())
+	for _, want := range []string{
+		"PASSWORD_HASH_ITERATIONS must be 1 or more",
+		"PASSWORD_HASH_PARALLELISM must be between 1 and 255",
+		"PASSWORD_HASH_MEMORY_KIB must be between 8 KiB per thread and 4 GiB",
+	} {
+		if !slices.Contains(got, want) {
+			t.Errorf("missing problem %q in %v", want, got)
+		}
+	}
+}

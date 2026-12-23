@@ -129,9 +129,9 @@ paths:
         any other address is refused with `422 not_a_demo_account`, whether or not an
         account exists for it.
 
-        No session is needed. As with any POST, a request that already carries a
-        session cookie needs the `X-CSRF-Token` header, and one sent by another site is
-        refused: `403`.
+        No session is needed. As with any POST, the request needs the `X-CSRF-Token`
+        header (the session's token, or a visitor's from `GET /v1/session`), and one
+        sent by another site is refused: `403`.
 
         Registered only when `APP_ENV=local` and `DEMO_MODE=true`.
       security: []

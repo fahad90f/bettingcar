@@ -22,9 +22,9 @@ func TestDatabaseURL() string {
 }
 
 // ForTest returns a valid configuration for tests: the test environment with the
-// local drivers, plain-HTTP cookies and fixed keys, so that values encrypted in one
-// run can be read in the next. The keys are public; Validate refuses them in staging
-// and production.
+// local drivers, plain-HTTP cookies, a deliberately cheap password hash and fixed
+// keys, so that values encrypted in one run can be read in the next. The keys are
+// public and the hash cost is weak; Validate refuses both in staging and production.
 //
 // Callers adjust the returned value as needed. DatabaseURL is TestDatabaseURL, the
 // server's maintenance database: replace it with the URL of the scratch database
@@ -67,6 +67,12 @@ func ForTest() Config {
 		SandboxWebhookSecret: "test-sandbox-webhook-secret",
 
 		Scanner: ScannerSignatureStub,
+
+		// Far below what Validate accepts outside local and test: a test that signs in
+		// a hundred times must not spend its time hashing.
+		PasswordHashMemoryKiB:   256,
+		PasswordHashIterations:  1,
+		PasswordHashParallelism: 1,
 
 		WebAuthnRPID:      "localhost",
 		WebAuthnRPName:    "Test relying party",

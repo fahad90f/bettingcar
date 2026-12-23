@@ -43,7 +43,7 @@ const (
 	jsonType    = "application/json"
 	problemType = "application/problem+json"
 
-	visitorSession = `{"authenticated": false, "user": null, "roles": [], "is_staff": false,
+	visitorSession = `{"authenticated": false, "user": null, "roles": [], "permissions": [], "is_staff": false,
 		"email_verified": false, "phone_verified": false,
 		"mfa": {"required": false, "enrolled": false, "verified": false},
 		"csrf_token": "YW5vbnltb3VzLXNhbXBsZS10b2tlbi1ub3Qtc2VjcmV0",
