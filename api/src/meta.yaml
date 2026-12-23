@@ -237,6 +237,13 @@ paths:
         linked to the account and, as for any POST, the `X-CSRF-Token` header is required.
         The form is rate limited per client address. `201` means the message was stored for
         the support team, not that anyone has read it.
+
+        A case is opened for the message, and an acknowledgement with its case number is
+        sent to the address given. `acknowledgement` in the receipt says what happened to
+        that email: with `unavailable` this deployment has no email sender and nothing was
+        sent, so show the case number and do not promise an email.
+
+        `400 validation_failed` names each field that is missing, too short or too long.
       security: []
       requestBody:
         required: true
@@ -248,7 +255,7 @@ paths:
           description: The message was stored.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/SubmissionReceipt' }
+              schema: { $ref: '#/components/schemas/SupportRequestReceipt' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -988,3 +995,28 @@ components:
         id: 4f5e6d7c-8b9a-4a1b-9c2d-3e4f5a6b7c8d
         case_number: 1042
         created_at: "2026-12-23T11:20:05Z"
+    SupportRequestReceipt:
+      type: object
+      description: |
+        Acknowledges that a support request was stored and a case opened for it, and says
+        honestly what happened to the acknowledgement email.
+      required: [id, case_number, created_at, acknowledgement]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        case_number:
+          type: integer
+          minimum: 1
+          description: Reference to quote in later correspondence.
+        created_at: { type: string, format: date-time }
+        acknowledgement:
+          description: |
+            What happened to the acknowledgement email. `unavailable` means that none was
+            sent and none will be.
+          allOf:
+            - $ref: '#/components/schemas/MessageDelivery'
+      example:
+        id: 4f5e6d7c-8b9a-4a1b-9c2d-3e4f5a6b7c8d
+        case_number: 1042
+        created_at: "2026-12-23T11:20:05Z"
+        acknowledgement: queued

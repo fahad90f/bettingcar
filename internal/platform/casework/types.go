@@ -283,6 +283,10 @@ type ResolveInput struct {
 	// Dismiss closes the case as dismissed (no action warranted) instead of
 	// resolved. The resolver runs either way and is told which.
 	Dismiss bool
+	// PaymentDueAt is the buyer's new payment deadline. It accompanies the
+	// "extend_deadline" outcome of a default review and is nil for every other
+	// decision. Resolve passes it to the resolver and does nothing else with it.
+	PaymentDueAt *time.Time
 }
 
 // Resolver applies the consequences of resolving a case in the domain that owns
