@@ -12,6 +12,17 @@ tags:
       app and by email unless the account holder switches a channel off. Types that
       concern account security, money owed and its deadlines, where proceeds are paid, and
       disputes are locked: they are always delivered on both channels.
+
+      - Email goes only to an address the account holder has verified, and never to a
+        closed account. No type is sent as a text message.
+      - A notification never states a reserve value, a chassis number, a bank detail or
+        another person's contact details. Where the other party to a sale or a viewing
+        left a note, the notification says where to read it and does not repeat it.
+      - The text is in the market's language, with amounts as `PKR 8,475,000` and times
+        in the market's time zone, `Thu 24 Dec 2026, 18:00 PKT`.
+      - The API shows no delivery state for a notification and promises none: an entry
+        in the inbox does not mean that its email arrived. Whether this deployment can
+        send email at all is `features.email_available` of `GET /v1/meta`.
 paths:
   /v1/me/notifications:
     get:
@@ -113,7 +124,20 @@ paths:
 
         A locked type is always delivered on both channels. Sending `false` for one of its
         channels fails validation on that entry with the field code `locked`; nothing is
-        saved.
+        saved. Sending `true` for both is accepted and changes nothing.
+
+        An entry at fault makes the whole request `400 validation_failed`: nothing is
+        saved, the valid entries of the same request included. `errors` names each one as
+        `preferences.<index>.<member>`, or as `preferences` when the list itself is at
+        fault:
+
+        | Field code | Meaning |
+        |---|---|
+        | `locked` | The type is locked and the channel was sent as `false`. |
+        | `invalid` | `type` is not a type of the catalogue. |
+        | `duplicate` | The type appears earlier in the same request. |
+        | `required` | `type`, `in_app` or `email` is missing, or `preferences` is empty. |
+        | `too_many` | More than 64 entries. |
 
         Switching the email channel on does not make email available: when this deployment
         has no mail sender (`GET /v1/meta`, `features.email_available`), nothing is sent
@@ -155,7 +179,7 @@ paths:
         | `ready` | `UserStreamReady` | once, when the connection opens |
         | `notification` | `UserStreamNotification` | when a notification is created for the caller |
         | `bid_standing` | `UserStreamBidStanding` | when the caller's standing in an auction changes |
-        | `resync` | `UserStreamResync` | in place of events dropped for a slow connection |
+        | `resync` | `UserStreamResync` | in place of events that were lost on the way |
         | `heartbeat` | `StreamHeartbeat` | every 15 seconds |
 
         - The stream is a hint, never a record. Events carry no `id` and nothing is
@@ -166,9 +190,18 @@ paths:
           they are outbid, when they take the lead and when the auction ends.
         - Events concern the caller alone. No event names another user, and none reveals a
           reserve value.
-        - When heartbeats stop arriving the connection is stale: fall back to polling.
+        - `notification` is sent only for a notification that is delivered in the app:
+          one whose type the account holder switched off in the app is not announced.
+        - `resync` stands for events this connection will not receive: the client read
+          too slowly, or the server lost its own feed of events for a moment.
+        - `server_time` of `ready` and `heartbeat` is the database's clock. When
+          heartbeats stop arriving the connection is stale: fall back to polling.
         - The server ends the stream when the session ends. A reconnection then answers
           `401`, after which `EventSource` stops trying.
+        - An account may hold eight streams open at once, across its tabs and devices.
+          One more, and connecting faster than the rate limit allows, answers
+          `429 rate_limited` with `Retry-After`. `EventSource` does not retry after a
+          `429`: wait as long as `Retry-After` says, or fall back to polling.
       security:
         - sessionCookie: []
       responses:
@@ -406,4 +439,6 @@ components:
         reason:
           type: string
           enum: [events_dropped]
-          description: The connection was too slow and events were discarded.
+          description: |
+            Events were discarded before they reached this connection, because it read too
+            slowly or because the server lost its feed of events for a moment.
