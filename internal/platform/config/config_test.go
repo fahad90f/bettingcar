@@ -79,6 +79,23 @@ func productionVars() map[string]string {
 	}
 }
 
+// localS3Vars is a developer's .env pointed at the MinIO of docker-compose.yml,
+// which the API reaches under one name and the browser under another.
+func localS3Vars() map[string]string {
+	return with(localVars(), map[string]string{
+		"STORAGE_DRIVER":        "s3",
+		"S3_ENDPOINT":           "minio:9000",
+		"S3_USE_TLS":            "false",
+		"S3_PATH_STYLE":         "true",
+		"S3_PRESIGN_ENDPOINT":   "http://localhost:9000",
+		"S3_ACCESS_KEY_ID":      "alder_local",
+		"S3_SECRET_ACCESS_KEY":  "alder_local_only",
+		"S3_PRIVATE_BUCKET":     "alder-private",
+		"S3_PUBLIC_BUCKET":      "alder-public",
+		"MEDIA_PUBLIC_BASE_URL": "http://localhost:9000/alder-public",
+	})
+}
+
 func with(base map[string]string, overrides map[string]string) map[string]string {
 	vars := maps.Clone(base)
 	maps.Copy(vars, overrides)
@@ -106,8 +123,11 @@ func TestParseDefaults(t *testing.T) {
 	if !c.CookieSecure || !c.S3UseTLS || !c.SMTPStartTLS {
 		t.Error("COOKIE_SECURE, S3_USE_TLS and SMTP_STARTTLS must default to true")
 	}
-	if c.DemoMode || c.PaymentsLiveEnabled || c.RunWorkersInAPI {
-		t.Error("DEMO_MODE, PAYMENTS_LIVE_ENABLED and RUN_WORKERS_IN_API must default to false")
+	if c.DemoMode || c.PaymentsLiveEnabled || c.RunWorkersInAPI || c.S3PathStyle {
+		t.Error("DEMO_MODE, PAYMENTS_LIVE_ENABLED, RUN_WORKERS_IN_API and S3_PATH_STYLE must default to false")
+	}
+	if c.S3PresignEndpoint != "" {
+		t.Errorf("S3_PRESIGN_ENDPOINT defaults to %q, want none", c.S3PresignEndpoint)
 	}
 	if c.StorageFSRoot != "./var/storage" || c.SMTPPort != 587 || c.LogLevel != slog.LevelInfo {
 		t.Errorf("fs root=%q smtp port=%d log level=%v", c.StorageFSRoot, c.SMTPPort, c.LogLevel)
@@ -127,6 +147,8 @@ func TestParseReadsEveryVariable(t *testing.T) {
 		"TRUSTED_PROXY_CIDRS":    "10.0.0.0/8, 192.168.1.7 ,fd00::/8",
 		"DATA_ENCRYPTION_KEYS":   "old:" + b64(keyB) + ", new:" + base64.RawURLEncoding.EncodeToString(keyA),
 		"S3_USE_TLS":             "false",
+		"S3_PATH_STYLE":          "true",
+		"S3_PRESIGN_ENDPOINT":    "https://files.alder.example",
 		"SMTP_PORT":              "2525",
 		"SMTP_STARTTLS":          "off",
 		"WEBAUTHN_RP_ID":         "alder.example",
@@ -157,6 +179,7 @@ func TestParseReadsEveryVariable(t *testing.T) {
 		"addr":        c.HTTPAddr == "0.0.0.0:9000",
 		"s3":          c.S3Endpoint == "s3.eu-central-1.amazonaws.com" && c.S3Region == "eu-central-1" && !c.S3UseTLS && c.S3PrivateBucket == "alder-private" && c.S3PublicBucket == "alder-public",
 		"s3 secrets":  c.S3AccessKeyID == "AKIAEXAMPLE" && c.S3SecretAccessKey == "s3-secret-access-key",
+		"s3 browsers": c.S3PathStyle && c.S3PresignEndpoint == "https://files.alder.example",
 		"media":       c.MediaPublicBaseURL == "https://media.alder.example",
 		"smtp":        c.SMTPHost == "smtp.alder.example" && c.SMTPPort == 2525 && !c.SMTPStartTLS && c.SMTPUsername == "mailer" && c.SMTPPassword == "smtp-password",
 		"drivers":     c.MailDriver == MailSMTP && c.SMSDriver == SMSNone && c.PaymentsProvider == PaymentsNone && c.Scanner == ScannerClamAV && c.StorageDriver == StorageS3,
@@ -227,6 +250,12 @@ func TestUnparsableValuesAreReportedOnceAndKeepTheSafeDefault(t *testing.T) {
 func TestValidConfigurations(t *testing.T) {
 	configs := map[string]Config{
 		"local":      parse(localVars(), false),
+		"local s3":   parse(localS3Vars(), false),
+		"s3 by host": parse(with(localS3Vars(), map[string]string{"S3_PRESIGN_ENDPOINT": "files.alder.test:9000"}), false),
+		"production with a presign endpoint": parse(with(productionVars(), map[string]string{
+			"S3_ENDPOINT": "http://minio.internal:9000", "S3_PATH_STYLE": "true",
+			"S3_PRESIGN_ENDPOINT": "https://files.alder.example",
+		}), false),
 		"test":       parse(with(localVars(), map[string]string{"APP_ENV": "test"}), false),
 		"production": parse(productionVars(), false),
 		"staging":    parse(with(productionVars(), map[string]string{"APP_ENV": "staging"}), false),
@@ -303,6 +332,18 @@ func TestValidateRules(t *testing.T) {
 			"S3_SECRET_ACCESS_KEY is required"},
 		{"one bucket for private and public files", with(productionVars(), map[string]string{"S3_PUBLIC_BUCKET": "alder-private"}),
 			"S3_PUBLIC_BUCKET must be a different bucket from S3_PRIVATE_BUCKET"},
+		{"s3 without a public address for renditions", with(localS3Vars(), map[string]string{"MEDIA_PUBLIC_BASE_URL": ""}),
+			"MEDIA_PUBLIC_BASE_URL is required"},
+		{"s3 endpoint with a path", with(localS3Vars(), map[string]string{"S3_ENDPOINT": "http://127.0.0.1:9000/alder"}),
+			"S3_ENDPOINT must be host[:port] or http(s)://host[:port]"},
+		{"s3 path style that is not a boolean", with(localS3Vars(), map[string]string{"S3_PATH_STYLE": "path"}),
+			"S3_PATH_STYLE must be true or false"},
+		{"presign endpoint with a path", with(localS3Vars(), map[string]string{"S3_PRESIGN_ENDPOINT": "http://localhost:9000/alder-private"}),
+			"S3_PRESIGN_ENDPOINT must be host[:port] or http(s)://host[:port]"},
+		{"presign endpoint with credentials", with(localS3Vars(), map[string]string{"S3_PRESIGN_ENDPOINT": "http://alder_local:hunter2@localhost:9000"}),
+			"S3_PRESIGN_ENDPOINT must be host[:port] or http(s)://host[:port]"},
+		{"presign endpoint with another scheme", with(localS3Vars(), map[string]string{"S3_PRESIGN_ENDPOINT": "s3://alder-private"}),
+			"S3_PRESIGN_ENDPOINT must be host[:port] or http(s)://host[:port]"},
 
 		{"unknown mail driver", with(localVars(), map[string]string{"MAIL_DRIVER": "sendgrid"}),
 			`MAIL_DRIVER must be one of capture, smtp, none (got "sendgrid")`},
@@ -366,6 +407,10 @@ func TestDeployedEnvironmentsRefuseLocalConveniences(t *testing.T) {
 		{"stub scanner", map[string]string{"SCANNER": "signature-stub"}, "SCANNER must be clamav when APP_ENV is %s"},
 		{"no scanner", map[string]string{"SCANNER": "none"}, "SCANNER must be clamav when APP_ENV is %s"},
 		{"filesystem storage", map[string]string{"STORAGE_DRIVER": "fs"}, "STORAGE_DRIVER must be s3 when APP_ENV is %s"},
+		{"signed links over plain HTTP", map[string]string{"S3_PRESIGN_ENDPOINT": "http://files.alder.example"},
+			"S3_PRESIGN_ENDPOINT must be an https address when APP_ENV is %s: signed links to private files are issued for it, or for S3_ENDPOINT when it is empty"},
+		{"signed links for a plain HTTP service", map[string]string{"S3_ENDPOINT": "minio.internal:9000", "S3_USE_TLS": "false"},
+			"S3_PRESIGN_ENDPOINT must be an https address when APP_ENV is %s: signed links to private files are issued for it, or for S3_ENDPOINT when it is empty"},
 		{"insecure cookie", map[string]string{"COOKIE_SECURE": "false", "SESSION_COOKIE_NAME": "alder_session"},
 			"COOKIE_SECURE must be true when APP_ENV is %s"},
 		{"cookie without the host prefix", map[string]string{"SESSION_COOKIE_NAME": "alder_session"},

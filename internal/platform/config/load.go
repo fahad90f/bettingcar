@@ -78,6 +78,8 @@ func parse(vars map[string]string, envFromFile bool) Config {
 		S3PrivateBucket:    l.text("S3_PRIVATE_BUCKET", ""),
 		S3PublicBucket:     l.text("S3_PUBLIC_BUCKET", ""),
 		S3UseTLS:           l.boolean("S3_USE_TLS", true),
+		S3PathStyle:        l.boolean("S3_PATH_STYLE", false),
+		S3PresignEndpoint:  l.text("S3_PRESIGN_ENDPOINT", ""),
 		MediaPublicBaseURL: l.text("MEDIA_PUBLIC_BASE_URL", ""),
 
 		MailDriver:   l.text("MAIL_DRIVER", ""),

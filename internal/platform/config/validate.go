@@ -179,7 +179,14 @@ func (c Config) checkStorage(v *validator) {
 	case StorageFS:
 		v.require("STORAGE_FS_ROOT", c.StorageFSRoot)
 	case StorageS3:
-		v.require("S3_ENDPOINT", c.S3Endpoint)
+		if v.require("S3_ENDPOINT", c.S3Endpoint) && !isS3Endpoint(c.S3Endpoint) {
+			v.addf("S3_ENDPOINT", "must be host[:port] or http(s)://host[:port]")
+		}
+		// Signed links are handed to browsers: an address they cannot parse or
+		// reach would only surface when somebody opens a document.
+		if c.S3PresignEndpoint != "" && !isS3Endpoint(c.S3PresignEndpoint) {
+			v.addf("S3_PRESIGN_ENDPOINT", "must be host[:port] or http(s)://host[:port]")
+		}
 		v.require("S3_ACCESS_KEY_ID", c.S3AccessKeyID)
 		v.require("S3_SECRET_ACCESS_KEY", c.S3SecretAccessKey)
 		private := v.require("S3_PRIVATE_BUCKET", c.S3PrivateBucket)
@@ -188,7 +195,37 @@ func (c Config) checkStorage(v *validator) {
 		if private && public && c.S3PrivateBucket == c.S3PublicBucket {
 			v.addf("S3_PUBLIC_BUCKET", "must be a different bucket from S3_PRIVATE_BUCKET")
 		}
+		// Published renditions have no address without it: the driver has no
+		// file server of its own to fall back on, as the fs driver has.
+		v.require("MEDIA_PUBLIC_BASE_URL", c.MediaPublicBaseURL)
 	}
+}
+
+// signedLinksUseTLS reports whether the address signed links are issued for, the
+// presign endpoint or else the service endpoint, is reached over TLS. An endpoint
+// without a scheme follows S3_USE_TLS, as it does in the storage driver.
+func (c Config) signedLinksUseTLS() bool {
+	endpoint := c.S3PresignEndpoint
+	if endpoint == "" {
+		endpoint = c.S3Endpoint
+	}
+	if strings.Contains(endpoint, "://") {
+		return hasScheme(endpoint, "https")
+	}
+	return c.S3UseTLS
+}
+
+// isS3Endpoint reports whether s names an S3 service the way the storage driver
+// reads it: host[:port], or a URL with an http(s) scheme and nothing but a host.
+// Credentials are refused so that they cannot end up in a signed link.
+func isS3Endpoint(s string) bool {
+	raw := s
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil &&
+		strings.Trim(u.Path, "/") == "" && u.RawQuery == "" && u.Fragment == ""
 }
 
 func (c Config) checkMessaging(v *validator) {
@@ -287,6 +324,12 @@ func (c Config) checkDeployed(v *validator) {
 	}
 	if hasScheme(c.APIPublicURL, "http") {
 		v.addf("API_PUBLIC_URL", "must use https when APP_ENV is %s", env)
+	}
+	// A signed link is the permission to read a private document: it must not
+	// travel in clear text between the browser and the storage service.
+	if c.StorageDriver == StorageS3 && c.S3Endpoint != "" && !c.signedLinksUseTLS() {
+		v.addf("S3_PRESIGN_ENDPOINT", "must be an https address when APP_ENV is %s: "+
+			"signed links to private files are issued for it, or for S3_ENDPOINT when it is empty", env)
 	}
 	if slices.ContainsFunc(c.WebAuthnRPOrigins, func(o string) bool { return hasScheme(o, "http") }) {
 		v.addf("WEBAUTHN_RP_ORIGINS", "must use https when APP_ENV is %s", env)

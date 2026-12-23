@@ -12,41 +12,1451 @@ import (
 	"github.com/google/uuid"
 )
 
-const getMediaAsset = `-- name: GetMediaAsset :one
-SELECT id, owner_user_id, listing_id, settlement_id, purpose, visibility, status,
-       scan_status, redaction_status, created_at
-FROM media_assets
-WHERE id = $1
+const assetInUse = `-- name: AssetInUse :one
+SELECT (
+  EXISTS (SELECT 1 FROM bidder_profiles b
+          WHERE b.id_document_asset_id = $1 AND b.status IN ('pending', 'approved'))
+  OR EXISTS (SELECT 1 FROM seller_profiles s
+             WHERE s.id_document_asset_id = $1 AND s.status IN ('pending', 'verified'))
+  OR EXISTS (SELECT 1 FROM handover_steps h
+             WHERE h.evidence_asset_id = $1 AND h.status = 'done')
+)::boolean AS in_use
 `
 
-type GetMediaAssetRow struct {
-	ID              uuid.UUID
-	OwnerUserID     uuid.UUID
-	ListingID       *uuid.UUID
-	SettlementID    *uuid.UUID
-	Purpose         string
-	Visibility      string
-	Status          string
-	ScanStatus      string
-	RedactionStatus string
-	CreatedAt       time.Time
+// Whether withdrawing the asset would pull evidence from under a decision: the
+// identity document of a profile that is under review or approved, or the evidence
+// of a handover step that is complete.
+func (q *Queries) AssetInUse(ctx context.Context, id *uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, assetInUse, id)
+	var in_use bool
+	err := row.Scan(&in_use)
+	return in_use, err
 }
 
-// One asset with the fields that decide who may see it and what state it is in.
-func (q *Queries) GetMediaAsset(ctx context.Context, id uuid.UUID) (GetMediaAssetRow, error) {
-	row := q.db.QueryRow(ctx, getMediaAsset, id)
-	var i GetMediaAssetRow
+const clearDerivatives = `-- name: ClearDerivatives :execrows
+UPDATE media_assets
+SET derivatives = '[]'
+WHERE id = $1 AND status <> 'published' AND derivatives = $2::jsonb
+`
+
+type ClearDerivativesParams struct {
+	ID          uuid.UUID
+	Derivatives []byte
+}
+
+// The public renditions named in derivatives have been deleted. A frozen listing
+// does not let the column change; the caller leaves it then.
+func (q *Queries) ClearDerivatives(ctx context.Context, arg ClearDerivativesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, clearDerivatives, arg.ID, arg.Derivatives)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const countActiveAssets = `-- name: CountActiveAssets :one
+SELECT count(*)::bigint AS total,
+       (count(*) FILTER (WHERE m.purpose = $1::text))::bigint AS of_purpose
+FROM media_assets m
+WHERE m.status NOT IN ('rejected', 'removed')
+  AND NOT (m.status = 'pending_upload'
+           AND m.created_at < clock_timestamp() - make_interval(secs => $2::float8))
+  AND CASE
+        WHEN $3::uuid IS NOT NULL THEN m.listing_id = $3::uuid
+        WHEN $4::uuid IS NOT NULL THEN m.settlement_id = $4::uuid
+                                                              AND m.owner_user_id = $5::uuid
+        ELSE m.listing_id IS NULL AND m.settlement_id IS NULL AND m.owner_user_id = $5::uuid
+      END
+`
+
+type CountActiveAssetsParams struct {
+	Purpose          string
+	TicketTtlSeconds float64
+	ListingID        *uuid.UUID
+	SettlementID     *uuid.UUID
+	Owner            uuid.UUID
+}
+
+type CountActiveAssetsRow struct {
+	Total     int64
+	OfPurpose int64
+}
+
+// How many files a target holds: all of them, and those of one purpose. Refused and
+// withdrawn files and reservations that have run out do not count. A listing is
+// counted as a whole; a settlement and an account's own documents per account.
+func (q *Queries) CountActiveAssets(ctx context.Context, arg CountActiveAssetsParams) (CountActiveAssetsRow, error) {
+	row := q.db.QueryRow(ctx, countActiveAssets,
+		arg.Purpose,
+		arg.TicketTtlSeconds,
+		arg.ListingID,
+		arg.SettlementID,
+		arg.Owner,
+	)
+	var i CountActiveAssetsRow
+	err := row.Scan(&i.Total, &i.OfPurpose)
+	return i, err
+}
+
+const deleteExpiredReservations = `-- name: DeleteExpiredReservations :many
+DELETE FROM media_assets m
+WHERE m.status = 'pending_upload'
+  AND m.created_at < clock_timestamp() - make_interval(secs => $1::float8)
+  AND NOT EXISTS (SELECT 1 FROM bidder_profiles b WHERE b.id_document_asset_id = m.id)
+  AND NOT EXISTS (SELECT 1 FROM seller_profiles s WHERE s.id_document_asset_id = m.id)
+  AND NOT EXISTS (SELECT 1 FROM condition_findings f WHERE f.closeup_asset_id = m.id OR f.context_asset_id = m.id)
+  AND NOT EXISTS (SELECT 1 FROM service_records r WHERE r.evidence_asset_id = m.id)
+  AND NOT EXISTS (SELECT 1 FROM inspections i WHERE i.report_asset_id = m.id)
+  AND NOT EXISTS (SELECT 1 FROM handover_steps h WHERE h.evidence_asset_id = m.id)
+RETURNING m.id
+`
+
+// Reservations nobody sent a file for. One that something already points at is
+// left alone: the reference would stop the delete, and with it the whole sweep.
+func (q *Queries) DeleteExpiredReservations(ctx context.Context, olderThanSeconds float64) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteExpiredReservations, olderThanSeconds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteReservation = `-- name: DeleteReservation :execrows
+DELETE FROM media_assets WHERE id = $1 AND status = 'pending_upload'
+`
+
+// A reservation that never received a file is deleted outright.
+func (q *Queries) DeleteReservation(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteReservation, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getAsset = `-- name: GetAsset :one
+
+SELECT m.id, m.owner_user_id, m.listing_id, m.settlement_id, m.purpose, m.visibility, m.category, m.slot, m.status, m.reject_reason, m.removed_reason, m.original_key, m.original_filename, m.declared_content_type, m.detected_content_type, m.byte_size, m.sha256, m.width, m.height, m.scan_status, m.scan_engine, m.scanned_at, m.metadata_stripped, m.redaction_status, m.redaction_boxes, m.redaction_reviewed_by, m.redaction_reviewed_at, m.derivatives, m.placeholder_color, m.alt_text, m.caption, m.sort_order, m.is_illustrative, m.credit_author, m.credit_license, m.credit_source_url, m.purged_at, m.created_at, m.updated_at, m.published_at,
+       l.status    AS listing_status,
+       l.frozen_at AS listing_frozen_at
+FROM media_assets m
+LEFT JOIN listings l ON l.id = m.listing_id
+WHERE m.id = $1
+`
+
+type GetAssetRow struct {
+	MediaAsset      MediaAsset
+	ListingStatus   *string
+	ListingFrozenAt *time.Time
+}
+
+// Queries of the media domain. media_assets is the only table written here; listings,
+// settlements, the two profile tables and the evidence tables are read to decide who
+// may do what.
+//
+// A caller's right to an asset is part of the WHERE clause of the query that reads
+// it, so that an asset somebody may not see is simply not found.
+// One asset with what its listing says about it. For the worker, which acts for
+// nobody: handlers use the caller-scoped queries below.
+func (q *Queries) GetAsset(ctx context.Context, id uuid.UUID) (GetAssetRow, error) {
+	row := q.db.QueryRow(ctx, getAsset, id)
+	var i GetAssetRow
 	err := row.Scan(
-		&i.ID,
-		&i.OwnerUserID,
-		&i.ListingID,
-		&i.SettlementID,
-		&i.Purpose,
-		&i.Visibility,
-		&i.Status,
-		&i.ScanStatus,
-		&i.RedactionStatus,
-		&i.CreatedAt,
+		&i.MediaAsset.ID,
+		&i.MediaAsset.OwnerUserID,
+		&i.MediaAsset.ListingID,
+		&i.MediaAsset.SettlementID,
+		&i.MediaAsset.Purpose,
+		&i.MediaAsset.Visibility,
+		&i.MediaAsset.Category,
+		&i.MediaAsset.Slot,
+		&i.MediaAsset.Status,
+		&i.MediaAsset.RejectReason,
+		&i.MediaAsset.RemovedReason,
+		&i.MediaAsset.OriginalKey,
+		&i.MediaAsset.OriginalFilename,
+		&i.MediaAsset.DeclaredContentType,
+		&i.MediaAsset.DetectedContentType,
+		&i.MediaAsset.ByteSize,
+		&i.MediaAsset.Sha256,
+		&i.MediaAsset.Width,
+		&i.MediaAsset.Height,
+		&i.MediaAsset.ScanStatus,
+		&i.MediaAsset.ScanEngine,
+		&i.MediaAsset.ScannedAt,
+		&i.MediaAsset.MetadataStripped,
+		&i.MediaAsset.RedactionStatus,
+		&i.MediaAsset.RedactionBoxes,
+		&i.MediaAsset.RedactionReviewedBy,
+		&i.MediaAsset.RedactionReviewedAt,
+		&i.MediaAsset.Derivatives,
+		&i.MediaAsset.PlaceholderColor,
+		&i.MediaAsset.AltText,
+		&i.MediaAsset.Caption,
+		&i.MediaAsset.SortOrder,
+		&i.MediaAsset.IsIllustrative,
+		&i.MediaAsset.CreditAuthor,
+		&i.MediaAsset.CreditLicense,
+		&i.MediaAsset.CreditSourceURL,
+		&i.MediaAsset.PurgedAt,
+		&i.MediaAsset.CreatedAt,
+		&i.MediaAsset.UpdatedAt,
+		&i.MediaAsset.PublishedAt,
+		&i.ListingStatus,
+		&i.ListingFrozenAt,
 	)
 	return i, err
+}
+
+const getAssetForAccess = `-- name: GetAssetForAccess :one
+SELECT m.id, m.owner_user_id, m.listing_id, m.settlement_id, m.purpose, m.visibility, m.category, m.slot, m.status, m.reject_reason, m.removed_reason, m.original_key, m.original_filename, m.declared_content_type, m.detected_content_type, m.byte_size, m.sha256, m.width, m.height, m.scan_status, m.scan_engine, m.scanned_at, m.metadata_stripped, m.redaction_status, m.redaction_boxes, m.redaction_reviewed_by, m.redaction_reviewed_at, m.derivatives, m.placeholder_color, m.alt_text, m.caption, m.sort_order, m.is_illustrative, m.credit_author, m.credit_license, m.credit_source_url, m.purged_at, m.created_at, m.updated_at, m.published_at,
+       (m.owner_user_id = $1::uuid)::boolean AS is_uploader
+FROM media_assets m
+LEFT JOIN settlements s ON s.id = m.settlement_id
+WHERE m.id = $2
+  AND (
+    m.owner_user_id = $1::uuid
+    OR (
+      m.purpose IN ('handover_evidence', 'transfer_evidence')
+      AND s.id IS NOT NULL
+      AND $1::uuid IN (s.buyer_user_id, s.seller_user_id)
+    )
+  )
+`
+
+type GetAssetForAccessParams struct {
+	Caller uuid.UUID
+	ID     uuid.UUID
+}
+
+type GetAssetForAccessRow struct {
+	MediaAsset MediaAsset
+	IsUploader bool
+}
+
+// The asset whose original an account may open: its own upload, or the handover
+// and transfer evidence of a settlement it is the other party to. Nothing else.
+func (q *Queries) GetAssetForAccess(ctx context.Context, arg GetAssetForAccessParams) (GetAssetForAccessRow, error) {
+	row := q.db.QueryRow(ctx, getAssetForAccess, arg.Caller, arg.ID)
+	var i GetAssetForAccessRow
+	err := row.Scan(
+		&i.MediaAsset.ID,
+		&i.MediaAsset.OwnerUserID,
+		&i.MediaAsset.ListingID,
+		&i.MediaAsset.SettlementID,
+		&i.MediaAsset.Purpose,
+		&i.MediaAsset.Visibility,
+		&i.MediaAsset.Category,
+		&i.MediaAsset.Slot,
+		&i.MediaAsset.Status,
+		&i.MediaAsset.RejectReason,
+		&i.MediaAsset.RemovedReason,
+		&i.MediaAsset.OriginalKey,
+		&i.MediaAsset.OriginalFilename,
+		&i.MediaAsset.DeclaredContentType,
+		&i.MediaAsset.DetectedContentType,
+		&i.MediaAsset.ByteSize,
+		&i.MediaAsset.Sha256,
+		&i.MediaAsset.Width,
+		&i.MediaAsset.Height,
+		&i.MediaAsset.ScanStatus,
+		&i.MediaAsset.ScanEngine,
+		&i.MediaAsset.ScannedAt,
+		&i.MediaAsset.MetadataStripped,
+		&i.MediaAsset.RedactionStatus,
+		&i.MediaAsset.RedactionBoxes,
+		&i.MediaAsset.RedactionReviewedBy,
+		&i.MediaAsset.RedactionReviewedAt,
+		&i.MediaAsset.Derivatives,
+		&i.MediaAsset.PlaceholderColor,
+		&i.MediaAsset.AltText,
+		&i.MediaAsset.Caption,
+		&i.MediaAsset.SortOrder,
+		&i.MediaAsset.IsIllustrative,
+		&i.MediaAsset.CreditAuthor,
+		&i.MediaAsset.CreditLicense,
+		&i.MediaAsset.CreditSourceURL,
+		&i.MediaAsset.PurgedAt,
+		&i.MediaAsset.CreatedAt,
+		&i.MediaAsset.UpdatedAt,
+		&i.MediaAsset.PublishedAt,
+		&i.IsUploader,
+	)
+	return i, err
+}
+
+const getAssetForCaller = `-- name: GetAssetForCaller :one
+SELECT m.id, m.owner_user_id, m.listing_id, m.settlement_id, m.purpose, m.visibility, m.category, m.slot, m.status, m.reject_reason, m.removed_reason, m.original_key, m.original_filename, m.declared_content_type, m.detected_content_type, m.byte_size, m.sha256, m.width, m.height, m.scan_status, m.scan_engine, m.scanned_at, m.metadata_stripped, m.redaction_status, m.redaction_boxes, m.redaction_reviewed_by, m.redaction_reviewed_at, m.derivatives, m.placeholder_color, m.alt_text, m.caption, m.sort_order, m.is_illustrative, m.credit_author, m.credit_license, m.credit_source_url, m.purged_at, m.created_at, m.updated_at, m.published_at,
+       l.status    AS listing_status,
+       l.frozen_at AS listing_frozen_at,
+       (m.owner_user_id = $1::uuid)::boolean AS is_uploader,
+       (l.id IS NOT NULL AND (
+          l.seller_user_id = $1::uuid
+          OR EXISTS (SELECT 1 FROM seller_team_members t
+                     WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = $1::uuid)
+       ))::boolean AS on_seller_side
+FROM media_assets m
+LEFT JOIN listings l ON l.id = m.listing_id
+WHERE m.id = $2
+  AND (
+    m.owner_user_id = $1::uuid
+    OR (
+      l.id IS NOT NULL
+      AND (l.seller_user_id = $1::uuid
+           OR EXISTS (SELECT 1 FROM seller_team_members t
+                      WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = $1::uuid))
+      AND NOT EXISTS (SELECT 1 FROM staff_roles sr WHERE sr.user_id = m.owner_user_id)
+    )
+  )
+`
+
+type GetAssetForCallerParams struct {
+	Caller uuid.UUID
+	ID     uuid.UUID
+}
+
+type GetAssetForCallerRow struct {
+	MediaAsset      MediaAsset
+	ListingStatus   *string
+	ListingFrozenAt *time.Time
+	IsUploader      bool
+	OnSellerSide    bool
+}
+
+// The asset as an account may see it: the uploader, and for a file of a listing the
+// seller and the seller's team. A file that staff attached to a listing (an
+// independent inspection report) is the uploader's alone.
+func (q *Queries) GetAssetForCaller(ctx context.Context, arg GetAssetForCallerParams) (GetAssetForCallerRow, error) {
+	row := q.db.QueryRow(ctx, getAssetForCaller, arg.Caller, arg.ID)
+	var i GetAssetForCallerRow
+	err := row.Scan(
+		&i.MediaAsset.ID,
+		&i.MediaAsset.OwnerUserID,
+		&i.MediaAsset.ListingID,
+		&i.MediaAsset.SettlementID,
+		&i.MediaAsset.Purpose,
+		&i.MediaAsset.Visibility,
+		&i.MediaAsset.Category,
+		&i.MediaAsset.Slot,
+		&i.MediaAsset.Status,
+		&i.MediaAsset.RejectReason,
+		&i.MediaAsset.RemovedReason,
+		&i.MediaAsset.OriginalKey,
+		&i.MediaAsset.OriginalFilename,
+		&i.MediaAsset.DeclaredContentType,
+		&i.MediaAsset.DetectedContentType,
+		&i.MediaAsset.ByteSize,
+		&i.MediaAsset.Sha256,
+		&i.MediaAsset.Width,
+		&i.MediaAsset.Height,
+		&i.MediaAsset.ScanStatus,
+		&i.MediaAsset.ScanEngine,
+		&i.MediaAsset.ScannedAt,
+		&i.MediaAsset.MetadataStripped,
+		&i.MediaAsset.RedactionStatus,
+		&i.MediaAsset.RedactionBoxes,
+		&i.MediaAsset.RedactionReviewedBy,
+		&i.MediaAsset.RedactionReviewedAt,
+		&i.MediaAsset.Derivatives,
+		&i.MediaAsset.PlaceholderColor,
+		&i.MediaAsset.AltText,
+		&i.MediaAsset.Caption,
+		&i.MediaAsset.SortOrder,
+		&i.MediaAsset.IsIllustrative,
+		&i.MediaAsset.CreditAuthor,
+		&i.MediaAsset.CreditLicense,
+		&i.MediaAsset.CreditSourceURL,
+		&i.MediaAsset.PurgedAt,
+		&i.MediaAsset.CreatedAt,
+		&i.MediaAsset.UpdatedAt,
+		&i.MediaAsset.PublishedAt,
+		&i.ListingStatus,
+		&i.ListingFrozenAt,
+		&i.IsUploader,
+		&i.OnSellerSide,
+	)
+	return i, err
+}
+
+const getAssetForStaff = `-- name: GetAssetForStaff :one
+SELECT m.id, m.owner_user_id, m.listing_id, m.settlement_id, m.purpose, m.visibility, m.category, m.slot, m.status, m.reject_reason, m.removed_reason, m.original_key, m.original_filename, m.declared_content_type, m.detected_content_type, m.byte_size, m.sha256, m.width, m.height, m.scan_status, m.scan_engine, m.scanned_at, m.metadata_stripped, m.redaction_status, m.redaction_boxes, m.redaction_reviewed_by, m.redaction_reviewed_at, m.derivatives, m.placeholder_color, m.alt_text, m.caption, m.sort_order, m.is_illustrative, m.credit_author, m.credit_license, m.credit_source_url, m.purged_at, m.created_at, m.updated_at, m.published_at,
+       u.display_name AS owner_display_name,
+       u.email::text  AS owner_email,
+       r.display_name AS reviewer_display_name,
+       l.status       AS listing_status,
+       l.frozen_at    AS listing_frozen_at
+FROM media_assets m
+JOIN users u ON u.id = m.owner_user_id
+LEFT JOIN users r ON r.id = m.redaction_reviewed_by
+LEFT JOIN listings l ON l.id = m.listing_id
+WHERE m.id = $1
+`
+
+type GetAssetForStaffRow struct {
+	MediaAsset          MediaAsset
+	OwnerDisplayName    string
+	OwnerEmail          string
+	ReviewerDisplayName *string
+	ListingStatus       *string
+	ListingFrozenAt     *time.Time
+}
+
+// The asset with the names staff are shown beside it.
+func (q *Queries) GetAssetForStaff(ctx context.Context, id uuid.UUID) (GetAssetForStaffRow, error) {
+	row := q.db.QueryRow(ctx, getAssetForStaff, id)
+	var i GetAssetForStaffRow
+	err := row.Scan(
+		&i.MediaAsset.ID,
+		&i.MediaAsset.OwnerUserID,
+		&i.MediaAsset.ListingID,
+		&i.MediaAsset.SettlementID,
+		&i.MediaAsset.Purpose,
+		&i.MediaAsset.Visibility,
+		&i.MediaAsset.Category,
+		&i.MediaAsset.Slot,
+		&i.MediaAsset.Status,
+		&i.MediaAsset.RejectReason,
+		&i.MediaAsset.RemovedReason,
+		&i.MediaAsset.OriginalKey,
+		&i.MediaAsset.OriginalFilename,
+		&i.MediaAsset.DeclaredContentType,
+		&i.MediaAsset.DetectedContentType,
+		&i.MediaAsset.ByteSize,
+		&i.MediaAsset.Sha256,
+		&i.MediaAsset.Width,
+		&i.MediaAsset.Height,
+		&i.MediaAsset.ScanStatus,
+		&i.MediaAsset.ScanEngine,
+		&i.MediaAsset.ScannedAt,
+		&i.MediaAsset.MetadataStripped,
+		&i.MediaAsset.RedactionStatus,
+		&i.MediaAsset.RedactionBoxes,
+		&i.MediaAsset.RedactionReviewedBy,
+		&i.MediaAsset.RedactionReviewedAt,
+		&i.MediaAsset.Derivatives,
+		&i.MediaAsset.PlaceholderColor,
+		&i.MediaAsset.AltText,
+		&i.MediaAsset.Caption,
+		&i.MediaAsset.SortOrder,
+		&i.MediaAsset.IsIllustrative,
+		&i.MediaAsset.CreditAuthor,
+		&i.MediaAsset.CreditLicense,
+		&i.MediaAsset.CreditSourceURL,
+		&i.MediaAsset.PurgedAt,
+		&i.MediaAsset.CreatedAt,
+		&i.MediaAsset.UpdatedAt,
+		&i.MediaAsset.PublishedAt,
+		&i.OwnerDisplayName,
+		&i.OwnerEmail,
+		&i.ReviewerDisplayName,
+		&i.ListingStatus,
+		&i.ListingFrozenAt,
+	)
+	return i, err
+}
+
+const getListingForUpload = `-- name: GetListingForUpload :one
+SELECT l.id, l.seller_user_id, l.status, l.frozen_at,
+       (l.seller_user_id = $1::uuid
+        OR EXISTS (SELECT 1 FROM seller_team_members t
+                   WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = $1::uuid))::boolean AS on_seller_side
+FROM listings l
+WHERE l.id = $2
+  AND (
+    l.seller_user_id = $1::uuid
+    OR EXISTS (SELECT 1 FROM seller_team_members t
+               WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = $1::uuid)
+    OR $3::boolean
+  )
+`
+
+type GetListingForUploadParams struct {
+	Caller     uuid.UUID
+	ID         uuid.UUID
+	AsReviewer bool
+}
+
+type GetListingForUploadRow struct {
+	ID           uuid.UUID
+	SellerUserID uuid.UUID
+	Status       string
+	FrozenAt     *time.Time
+	OnSellerSide bool
+}
+
+// The listing a caller wants to attach a file to. It is found for its seller and
+// the seller's team, and for a reviewer adding an inspection report.
+func (q *Queries) GetListingForUpload(ctx context.Context, arg GetListingForUploadParams) (GetListingForUploadRow, error) {
+	row := q.db.QueryRow(ctx, getListingForUpload, arg.Caller, arg.ID, arg.AsReviewer)
+	var i GetListingForUploadRow
+	err := row.Scan(
+		&i.ID,
+		&i.SellerUserID,
+		&i.Status,
+		&i.FrozenAt,
+		&i.OnSellerSide,
+	)
+	return i, err
+}
+
+const getSettlementForUpload = `-- name: GetSettlementForUpload :one
+SELECT s.id, s.status
+FROM settlements s
+WHERE s.id = $1
+  AND $2::uuid IN (s.buyer_user_id, s.seller_user_id)
+`
+
+type GetSettlementForUploadParams struct {
+	ID     uuid.UUID
+	Caller uuid.UUID
+}
+
+type GetSettlementForUploadRow struct {
+	ID     uuid.UUID
+	Status string
+}
+
+// The settlement a caller wants to attach evidence to: found for its two parties.
+func (q *Queries) GetSettlementForUpload(ctx context.Context, arg GetSettlementForUploadParams) (GetSettlementForUploadRow, error) {
+	row := q.db.QueryRow(ctx, getSettlementForUpload, arg.ID, arg.Caller)
+	var i GetSettlementForUploadRow
+	err := row.Scan(&i.ID, &i.Status)
+	return i, err
+}
+
+const insertReservation = `-- name: InsertReservation :one
+INSERT INTO media_assets (
+  owner_user_id, listing_id, settlement_id, purpose, visibility, category, slot,
+  original_filename, declared_content_type, sort_order)
+VALUES (
+  $1, $2, $3, $4, $5,
+  $6, $7, $8, $9,
+  -- LEAST skips NULL, so the empty case is settled before it.
+  (SELECT LEAST(COALESCE(max(x.sort_order) + 1, 0), 999)
+   FROM media_assets x
+   WHERE x.listing_id = $2::uuid
+     AND x.category IS NOT DISTINCT FROM $6::text
+     AND x.status NOT IN ('rejected', 'removed')))
+RETURNING id, created_at
+`
+
+type InsertReservationParams struct {
+	Owner               uuid.UUID
+	ListingID           *uuid.UUID
+	SettlementID        *uuid.UUID
+	Purpose             string
+	Visibility          string
+	Category            *string
+	Slot                *string
+	OriginalFilename    *string
+	DeclaredContentType *string
+}
+
+type InsertReservationRow struct {
+	ID        uuid.UUID
+	CreatedAt time.Time
+}
+
+// A reserved upload. Within its listing and category it goes to the end.
+func (q *Queries) InsertReservation(ctx context.Context, arg InsertReservationParams) (InsertReservationRow, error) {
+	row := q.db.QueryRow(ctx, insertReservation,
+		arg.Owner,
+		arg.ListingID,
+		arg.SettlementID,
+		arg.Purpose,
+		arg.Visibility,
+		arg.Category,
+		arg.Slot,
+		arg.OriginalFilename,
+		arg.DeclaredContentType,
+	)
+	var i InsertReservationRow
+	err := row.Scan(&i.ID, &i.CreatedAt)
+	return i, err
+}
+
+const listAssetsByID = `-- name: ListAssetsByID :many
+SELECT m.id, m.owner_user_id, m.listing_id, m.settlement_id, m.purpose, m.visibility, m.category, m.slot, m.status, m.reject_reason, m.removed_reason, m.original_key, m.original_filename, m.declared_content_type, m.detected_content_type, m.byte_size, m.sha256, m.width, m.height, m.scan_status, m.scan_engine, m.scanned_at, m.metadata_stripped, m.redaction_status, m.redaction_boxes, m.redaction_reviewed_by, m.redaction_reviewed_at, m.derivatives, m.placeholder_color, m.alt_text, m.caption, m.sort_order, m.is_illustrative, m.credit_author, m.credit_license, m.credit_source_url, m.purged_at, m.created_at, m.updated_at, m.published_at,
+       l.status    AS listing_status,
+       l.frozen_at AS listing_frozen_at
+FROM media_assets m
+LEFT JOIN listings l ON l.id = m.listing_id
+WHERE m.id = ANY($1::uuid[])
+`
+
+type ListAssetsByIDRow struct {
+	MediaAsset      MediaAsset
+	ListingStatus   *string
+	ListingFrozenAt *time.Time
+}
+
+// Several assets at once, for the read models of other domains (the media of a
+// listing, the evidence of a settlement). There is no caller here: the domain that
+// asks has already established in its own query that its caller may see them.
+func (q *Queries) ListAssetsByID(ctx context.Context, ids []uuid.UUID) ([]ListAssetsByIDRow, error) {
+	rows, err := q.db.Query(ctx, listAssetsByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAssetsByIDRow{}
+	for rows.Next() {
+		var i ListAssetsByIDRow
+		if err := rows.Scan(
+			&i.MediaAsset.ID,
+			&i.MediaAsset.OwnerUserID,
+			&i.MediaAsset.ListingID,
+			&i.MediaAsset.SettlementID,
+			&i.MediaAsset.Purpose,
+			&i.MediaAsset.Visibility,
+			&i.MediaAsset.Category,
+			&i.MediaAsset.Slot,
+			&i.MediaAsset.Status,
+			&i.MediaAsset.RejectReason,
+			&i.MediaAsset.RemovedReason,
+			&i.MediaAsset.OriginalKey,
+			&i.MediaAsset.OriginalFilename,
+			&i.MediaAsset.DeclaredContentType,
+			&i.MediaAsset.DetectedContentType,
+			&i.MediaAsset.ByteSize,
+			&i.MediaAsset.Sha256,
+			&i.MediaAsset.Width,
+			&i.MediaAsset.Height,
+			&i.MediaAsset.ScanStatus,
+			&i.MediaAsset.ScanEngine,
+			&i.MediaAsset.ScannedAt,
+			&i.MediaAsset.MetadataStripped,
+			&i.MediaAsset.RedactionStatus,
+			&i.MediaAsset.RedactionBoxes,
+			&i.MediaAsset.RedactionReviewedBy,
+			&i.MediaAsset.RedactionReviewedAt,
+			&i.MediaAsset.Derivatives,
+			&i.MediaAsset.PlaceholderColor,
+			&i.MediaAsset.AltText,
+			&i.MediaAsset.Caption,
+			&i.MediaAsset.SortOrder,
+			&i.MediaAsset.IsIllustrative,
+			&i.MediaAsset.CreditAuthor,
+			&i.MediaAsset.CreditLicense,
+			&i.MediaAsset.CreditSourceURL,
+			&i.MediaAsset.PurgedAt,
+			&i.MediaAsset.CreatedAt,
+			&i.MediaAsset.UpdatedAt,
+			&i.MediaAsset.PublishedAt,
+			&i.ListingStatus,
+			&i.ListingFrozenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAssetsForStaffByID = `-- name: ListAssetsForStaffByID :many
+SELECT m.id, m.owner_user_id, m.listing_id, m.settlement_id, m.purpose, m.visibility, m.category, m.slot, m.status, m.reject_reason, m.removed_reason, m.original_key, m.original_filename, m.declared_content_type, m.detected_content_type, m.byte_size, m.sha256, m.width, m.height, m.scan_status, m.scan_engine, m.scanned_at, m.metadata_stripped, m.redaction_status, m.redaction_boxes, m.redaction_reviewed_by, m.redaction_reviewed_at, m.derivatives, m.placeholder_color, m.alt_text, m.caption, m.sort_order, m.is_illustrative, m.credit_author, m.credit_license, m.credit_source_url, m.purged_at, m.created_at, m.updated_at, m.published_at,
+       u.display_name AS owner_display_name,
+       u.email::text  AS owner_email,
+       r.display_name AS reviewer_display_name,
+       l.status       AS listing_status,
+       l.frozen_at    AS listing_frozen_at
+FROM media_assets m
+JOIN users u ON u.id = m.owner_user_id
+LEFT JOIN users r ON r.id = m.redaction_reviewed_by
+LEFT JOIN listings l ON l.id = m.listing_id
+WHERE m.id = ANY($1::uuid[])
+`
+
+type ListAssetsForStaffByIDRow struct {
+	MediaAsset          MediaAsset
+	OwnerDisplayName    string
+	OwnerEmail          string
+	ReviewerDisplayName *string
+	ListingStatus       *string
+	ListingFrozenAt     *time.Time
+}
+
+// The same for a staff read model, with the names staff are shown.
+func (q *Queries) ListAssetsForStaffByID(ctx context.Context, ids []uuid.UUID) ([]ListAssetsForStaffByIDRow, error) {
+	rows, err := q.db.Query(ctx, listAssetsForStaffByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAssetsForStaffByIDRow{}
+	for rows.Next() {
+		var i ListAssetsForStaffByIDRow
+		if err := rows.Scan(
+			&i.MediaAsset.ID,
+			&i.MediaAsset.OwnerUserID,
+			&i.MediaAsset.ListingID,
+			&i.MediaAsset.SettlementID,
+			&i.MediaAsset.Purpose,
+			&i.MediaAsset.Visibility,
+			&i.MediaAsset.Category,
+			&i.MediaAsset.Slot,
+			&i.MediaAsset.Status,
+			&i.MediaAsset.RejectReason,
+			&i.MediaAsset.RemovedReason,
+			&i.MediaAsset.OriginalKey,
+			&i.MediaAsset.OriginalFilename,
+			&i.MediaAsset.DeclaredContentType,
+			&i.MediaAsset.DetectedContentType,
+			&i.MediaAsset.ByteSize,
+			&i.MediaAsset.Sha256,
+			&i.MediaAsset.Width,
+			&i.MediaAsset.Height,
+			&i.MediaAsset.ScanStatus,
+			&i.MediaAsset.ScanEngine,
+			&i.MediaAsset.ScannedAt,
+			&i.MediaAsset.MetadataStripped,
+			&i.MediaAsset.RedactionStatus,
+			&i.MediaAsset.RedactionBoxes,
+			&i.MediaAsset.RedactionReviewedBy,
+			&i.MediaAsset.RedactionReviewedAt,
+			&i.MediaAsset.Derivatives,
+			&i.MediaAsset.PlaceholderColor,
+			&i.MediaAsset.AltText,
+			&i.MediaAsset.Caption,
+			&i.MediaAsset.SortOrder,
+			&i.MediaAsset.IsIllustrative,
+			&i.MediaAsset.CreditAuthor,
+			&i.MediaAsset.CreditLicense,
+			&i.MediaAsset.CreditSourceURL,
+			&i.MediaAsset.PurgedAt,
+			&i.MediaAsset.CreatedAt,
+			&i.MediaAsset.UpdatedAt,
+			&i.MediaAsset.PublishedAt,
+			&i.OwnerDisplayName,
+			&i.OwnerEmail,
+			&i.ReviewerDisplayName,
+			&i.ListingStatus,
+			&i.ListingFrozenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAssetsWithStaleRenditions = `-- name: ListAssetsWithStaleRenditions :many
+SELECT m.id
+FROM media_assets m
+WHERE m.status <> 'published'
+  AND m.derivatives <> '[]'::jsonb
+  AND m.updated_at < clock_timestamp() - make_interval(secs => $1::float8)
+  AND m.updated_at > clock_timestamp() - interval '7 days'
+ORDER BY m.updated_at
+LIMIT $2
+`
+
+type ListAssetsWithStaleRenditionsParams struct {
+	OlderThanSeconds float64
+	Batch            int32
+}
+
+// Assets that are no longer published and still name public renditions. On a frozen
+// listing the names cannot be cleared, so those are revisited for a week only.
+func (q *Queries) ListAssetsWithStaleRenditions(ctx context.Context, arg ListAssetsWithStaleRenditionsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listAssetsWithStaleRenditions, arg.OlderThanSeconds, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublishableAssets = `-- name: ListPublishableAssets :many
+SELECT m.id
+FROM media_assets m
+JOIN listings l ON l.id = m.listing_id
+WHERE m.listing_id = $1
+  AND l.status = 'approved' AND l.frozen_at IS NULL
+  AND m.visibility = 'public_after_review'
+  AND m.status = 'ready'
+  AND m.scan_status IN ('clean', 'skipped_local')
+  AND m.metadata_stripped
+  AND m.redaction_status IN ('not_required', 'redacted')
+ORDER BY m.sort_order, m.created_at, m.id
+`
+
+// The images of an approved listing that may go public now: processed, scanned,
+// stripped of metadata and with a completed redaction review.
+func (q *Queries) ListPublishableAssets(ctx context.Context, listingID *uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listPublishableAssets, listingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPurgeableOriginals = `-- name: ListPurgeableOriginals :many
+SELECT m.id
+FROM media_assets m
+LEFT JOIN settlements s ON s.id = m.settlement_id
+WHERE m.status IN ('rejected', 'removed')
+  AND m.original_key IS NOT NULL
+  AND m.purged_at IS NULL
+  AND m.published_at IS NULL
+  AND m.updated_at < clock_timestamp() - make_interval(secs => $1::float8)
+  AND (s.id IS NULL OR s.status NOT IN ('disputed', 'default_review'))
+ORDER BY m.updated_at
+LIMIT $2
+`
+
+type ListPurgeableOriginalsParams struct {
+	OlderThanSeconds float64
+	Batch            int32
+}
+
+// Refused and withdrawn uploads whose file is still stored after the retention
+// period. An image that was once published follows the schedule of its auction,
+// and the evidence of a settlement that is disputed or under review is on hold.
+func (q *Queries) ListPurgeableOriginals(ctx context.Context, arg ListPurgeableOriginalsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listPurgeableOriginals, arg.OlderThanSeconds, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStuckAssets = `-- name: ListStuckAssets :many
+SELECT m.id
+FROM media_assets m
+WHERE m.status IN ('quarantined', 'processing')
+  AND m.updated_at < clock_timestamp() - make_interval(secs => $1::float8)
+ORDER BY m.updated_at
+LIMIT $2
+`
+
+type ListStuckAssetsParams struct {
+	OlderThanSeconds float64
+	Batch            int32
+}
+
+// Files that arrived and whose processing has not finished after a while: the
+// scanner was away for longer than a job retries, or a worker was lost.
+func (q *Queries) ListStuckAssets(ctx context.Context, arg ListStuckAssetsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listStuckAssets, arg.OlderThanSeconds, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockAsset = `-- name: LockAsset :one
+SELECT m.id, m.owner_user_id, m.listing_id, m.settlement_id, m.purpose, m.visibility, m.category, m.slot, m.status, m.reject_reason, m.removed_reason, m.original_key, m.original_filename, m.declared_content_type, m.detected_content_type, m.byte_size, m.sha256, m.width, m.height, m.scan_status, m.scan_engine, m.scanned_at, m.metadata_stripped, m.redaction_status, m.redaction_boxes, m.redaction_reviewed_by, m.redaction_reviewed_at, m.derivatives, m.placeholder_color, m.alt_text, m.caption, m.sort_order, m.is_illustrative, m.credit_author, m.credit_license, m.credit_source_url, m.purged_at, m.created_at, m.updated_at, m.published_at,
+       l.status    AS listing_status,
+       l.frozen_at AS listing_frozen_at
+FROM media_assets m
+LEFT JOIN listings l ON l.id = m.listing_id
+WHERE m.id = $1
+FOR UPDATE OF m
+`
+
+type LockAssetRow struct {
+	MediaAsset      MediaAsset
+	ListingStatus   *string
+	ListingFrozenAt *time.Time
+}
+
+// The asset, locked, with what its listing says about it: for a staff decision.
+func (q *Queries) LockAsset(ctx context.Context, id uuid.UUID) (LockAssetRow, error) {
+	row := q.db.QueryRow(ctx, lockAsset, id)
+	var i LockAssetRow
+	err := row.Scan(
+		&i.MediaAsset.ID,
+		&i.MediaAsset.OwnerUserID,
+		&i.MediaAsset.ListingID,
+		&i.MediaAsset.SettlementID,
+		&i.MediaAsset.Purpose,
+		&i.MediaAsset.Visibility,
+		&i.MediaAsset.Category,
+		&i.MediaAsset.Slot,
+		&i.MediaAsset.Status,
+		&i.MediaAsset.RejectReason,
+		&i.MediaAsset.RemovedReason,
+		&i.MediaAsset.OriginalKey,
+		&i.MediaAsset.OriginalFilename,
+		&i.MediaAsset.DeclaredContentType,
+		&i.MediaAsset.DetectedContentType,
+		&i.MediaAsset.ByteSize,
+		&i.MediaAsset.Sha256,
+		&i.MediaAsset.Width,
+		&i.MediaAsset.Height,
+		&i.MediaAsset.ScanStatus,
+		&i.MediaAsset.ScanEngine,
+		&i.MediaAsset.ScannedAt,
+		&i.MediaAsset.MetadataStripped,
+		&i.MediaAsset.RedactionStatus,
+		&i.MediaAsset.RedactionBoxes,
+		&i.MediaAsset.RedactionReviewedBy,
+		&i.MediaAsset.RedactionReviewedAt,
+		&i.MediaAsset.Derivatives,
+		&i.MediaAsset.PlaceholderColor,
+		&i.MediaAsset.AltText,
+		&i.MediaAsset.Caption,
+		&i.MediaAsset.SortOrder,
+		&i.MediaAsset.IsIllustrative,
+		&i.MediaAsset.CreditAuthor,
+		&i.MediaAsset.CreditLicense,
+		&i.MediaAsset.CreditSourceURL,
+		&i.MediaAsset.PurgedAt,
+		&i.MediaAsset.CreatedAt,
+		&i.MediaAsset.UpdatedAt,
+		&i.MediaAsset.PublishedAt,
+		&i.ListingStatus,
+		&i.ListingFrozenAt,
+	)
+	return i, err
+}
+
+const lockAssetForCaller = `-- name: LockAssetForCaller :one
+SELECT m.id, m.owner_user_id, m.listing_id, m.settlement_id, m.purpose, m.visibility, m.category, m.slot, m.status, m.reject_reason, m.removed_reason, m.original_key, m.original_filename, m.declared_content_type, m.detected_content_type, m.byte_size, m.sha256, m.width, m.height, m.scan_status, m.scan_engine, m.scanned_at, m.metadata_stripped, m.redaction_status, m.redaction_boxes, m.redaction_reviewed_by, m.redaction_reviewed_at, m.derivatives, m.placeholder_color, m.alt_text, m.caption, m.sort_order, m.is_illustrative, m.credit_author, m.credit_license, m.credit_source_url, m.purged_at, m.created_at, m.updated_at, m.published_at,
+       l.status    AS listing_status,
+       l.frozen_at AS listing_frozen_at,
+       (m.owner_user_id = $1::uuid)::boolean AS is_uploader,
+       (l.id IS NOT NULL AND (
+          l.seller_user_id = $1::uuid
+          OR EXISTS (SELECT 1 FROM seller_team_members t
+                     WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = $1::uuid)
+       ))::boolean AS on_seller_side
+FROM media_assets m
+LEFT JOIN listings l ON l.id = m.listing_id
+WHERE m.id = $2
+  AND (
+    m.owner_user_id = $1::uuid
+    OR (
+      l.id IS NOT NULL
+      AND (l.seller_user_id = $1::uuid
+           OR EXISTS (SELECT 1 FROM seller_team_members t
+                      WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = $1::uuid))
+      AND NOT EXISTS (SELECT 1 FROM staff_roles sr WHERE sr.user_id = m.owner_user_id)
+    )
+  )
+FOR UPDATE OF m
+`
+
+type LockAssetForCallerParams struct {
+	Caller uuid.UUID
+	ID     uuid.UUID
+}
+
+type LockAssetForCallerRow struct {
+	MediaAsset      MediaAsset
+	ListingStatus   *string
+	ListingFrozenAt *time.Time
+	IsUploader      bool
+	OnSellerSide    bool
+}
+
+// GetAssetForCaller with the row locked, for a change by its owner.
+func (q *Queries) LockAssetForCaller(ctx context.Context, arg LockAssetForCallerParams) (LockAssetForCallerRow, error) {
+	row := q.db.QueryRow(ctx, lockAssetForCaller, arg.Caller, arg.ID)
+	var i LockAssetForCallerRow
+	err := row.Scan(
+		&i.MediaAsset.ID,
+		&i.MediaAsset.OwnerUserID,
+		&i.MediaAsset.ListingID,
+		&i.MediaAsset.SettlementID,
+		&i.MediaAsset.Purpose,
+		&i.MediaAsset.Visibility,
+		&i.MediaAsset.Category,
+		&i.MediaAsset.Slot,
+		&i.MediaAsset.Status,
+		&i.MediaAsset.RejectReason,
+		&i.MediaAsset.RemovedReason,
+		&i.MediaAsset.OriginalKey,
+		&i.MediaAsset.OriginalFilename,
+		&i.MediaAsset.DeclaredContentType,
+		&i.MediaAsset.DetectedContentType,
+		&i.MediaAsset.ByteSize,
+		&i.MediaAsset.Sha256,
+		&i.MediaAsset.Width,
+		&i.MediaAsset.Height,
+		&i.MediaAsset.ScanStatus,
+		&i.MediaAsset.ScanEngine,
+		&i.MediaAsset.ScannedAt,
+		&i.MediaAsset.MetadataStripped,
+		&i.MediaAsset.RedactionStatus,
+		&i.MediaAsset.RedactionBoxes,
+		&i.MediaAsset.RedactionReviewedBy,
+		&i.MediaAsset.RedactionReviewedAt,
+		&i.MediaAsset.Derivatives,
+		&i.MediaAsset.PlaceholderColor,
+		&i.MediaAsset.AltText,
+		&i.MediaAsset.Caption,
+		&i.MediaAsset.SortOrder,
+		&i.MediaAsset.IsIllustrative,
+		&i.MediaAsset.CreditAuthor,
+		&i.MediaAsset.CreditLicense,
+		&i.MediaAsset.CreditSourceURL,
+		&i.MediaAsset.PurgedAt,
+		&i.MediaAsset.CreatedAt,
+		&i.MediaAsset.UpdatedAt,
+		&i.MediaAsset.PublishedAt,
+		&i.ListingStatus,
+		&i.ListingFrozenAt,
+		&i.IsUploader,
+		&i.OnSellerSide,
+	)
+	return i, err
+}
+
+const lockUploadTarget = `-- name: LockUploadTarget :exec
+SELECT pg_advisory_xact_lock(hashtextextended('media.upload-target:' || $1::text, 0))
+`
+
+// Serialises the reservations for one target, so that two of them cannot both
+// count the same free place.
+func (q *Queries) LockUploadTarget(ctx context.Context, target string) error {
+	_, err := q.db.Exec(ctx, lockUploadTarget, target)
+	return err
+}
+
+const markInfected = `-- name: MarkInfected :execrows
+UPDATE media_assets
+SET status        = 'rejected',
+    reject_reason = $1,
+    scan_status   = 'infected',
+    scan_engine   = $2,
+    scanned_at    = clock_timestamp(),
+    original_key  = NULL,
+    sha256        = NULL,
+    purged_at     = clock_timestamp()
+WHERE id = $3 AND status = 'quarantined'
+`
+
+type MarkInfectedParams struct {
+	RejectReason *string
+	ScanEngine   *string
+	ID           uuid.UUID
+}
+
+// The scanner found malware. The file has been deleted, so nothing points at it.
+func (q *Queries) MarkInfected(ctx context.Context, arg MarkInfectedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markInfected, arg.RejectReason, arg.ScanEngine, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const markPublished = `-- name: MarkPublished :execrows
+UPDATE media_assets m
+SET status = 'published', derivatives = $1, published_at = clock_timestamp()
+WHERE m.id = $2
+  AND m.status = 'ready'
+  AND m.updated_at = $3
+  AND m.visibility = 'public_after_review'
+  AND m.scan_status IN ('clean', 'skipped_local')
+  AND m.metadata_stripped
+  AND m.redaction_status IN ('not_required', 'redacted')
+  AND ($4::boolean
+       OR EXISTS (SELECT 1 FROM listings l
+                  WHERE l.id = m.listing_id AND l.status = 'approved' AND l.frozen_at IS NULL))
+`
+
+type MarkPublishedParams struct {
+	Derivatives []byte
+	ID          uuid.UUID
+	SeenAt      time.Time
+	Trusted     bool
+}
+
+// Publication. Every condition is repeated here, beside the CHECK of the table, so
+// that an asset which changed while its renditions were copied is not published.
+// trusted lifts the one condition a demo import does not meet: an approved listing.
+func (q *Queries) MarkPublished(ctx context.Context, arg MarkPublishedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markPublished,
+		arg.Derivatives,
+		arg.ID,
+		arg.SeenAt,
+		arg.Trusted,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const markPurged = `-- name: MarkPurged :execrows
+UPDATE media_assets
+SET purged_at = clock_timestamp(), original_key = NULL, original_filename = NULL, sha256 = NULL
+WHERE id = $1 AND status IN ('rejected', 'removed') AND purged_at IS NULL
+`
+
+// The stored file is gone. The row stays, because media rows cannot be deleted.
+func (q *Queries) MarkPurged(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, markPurged, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const markPurgedOnFrozenListing = `-- name: MarkPurgedOnFrozenListing :execrows
+UPDATE media_assets
+SET purged_at = clock_timestamp()
+WHERE id = $1 AND status IN ('rejected', 'removed') AND purged_at IS NULL
+`
+
+// The same for a public asset of a frozen listing, where purged_at is the only one
+// of these columns the schema lets change.
+func (q *Queries) MarkPurgedOnFrozenListing(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, markPurgedOnFrozenListing, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const markReady = `-- name: MarkReady :execrows
+UPDATE media_assets
+SET status            = 'ready',
+    metadata_stripped = $1,
+    width             = $2,
+    height            = $3,
+    placeholder_color = $4
+WHERE id = $5 AND status = 'processing' AND updated_at = $6
+`
+
+type MarkReadyParams struct {
+	MetadataStripped bool
+	Width            *int32
+	Height           *int32
+	PlaceholderColor *string
+	ID               uuid.UUID
+	SeenAt           time.Time
+}
+
+// Processing is over. seen_at is the row's updated_at when the work began: a row
+// that changed meanwhile (new redaction boxes, a rejection) is left to the job that
+// the change queued.
+func (q *Queries) MarkReady(ctx context.Context, arg MarkReadyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markReady,
+		arg.MetadataStripped,
+		arg.Width,
+		arg.Height,
+		arg.PlaceholderColor,
+		arg.ID,
+		arg.SeenAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const markReceived = `-- name: MarkReceived :one
+UPDATE media_assets
+SET status                = 'quarantined',
+    original_key          = $1,
+    original_filename     = $2,
+    declared_content_type = $3,
+    detected_content_type = $4,
+    byte_size             = $5,
+    sha256                = $6,
+    width                 = $7,
+    height                = $8,
+    scan_status           = 'pending'
+WHERE id = $9
+  AND owner_user_id = $10
+  AND status = 'pending_upload'
+RETURNING id
+`
+
+type MarkReceivedParams struct {
+	OriginalKey         *string
+	OriginalFilename    *string
+	DeclaredContentType *string
+	DetectedContentType *string
+	ByteSize            *int64
+	Sha256              []byte
+	Width               *int32
+	Height              *int32
+	ID                  uuid.UUID
+	Owner               uuid.UUID
+}
+
+// The file of a reservation has arrived in quarantine. Only a reservation that is
+// still waiting, and still the caller's, takes one.
+func (q *Queries) MarkReceived(ctx context.Context, arg MarkReceivedParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, markReceived,
+		arg.OriginalKey,
+		arg.OriginalFilename,
+		arg.DeclaredContentType,
+		arg.DetectedContentType,
+		arg.ByteSize,
+		arg.Sha256,
+		arg.Width,
+		arg.Height,
+		arg.ID,
+		arg.Owner,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const markScanError = `-- name: MarkScanError :exec
+UPDATE media_assets
+SET scan_status = 'error', scan_engine = $1, scanned_at = clock_timestamp()
+WHERE id = $2 AND status = 'quarantined'
+`
+
+type MarkScanErrorParams struct {
+	ScanEngine *string
+	ID         uuid.UUID
+}
+
+// The scanner could not be reached or did not answer. The file stays in quarantine.
+func (q *Queries) MarkScanError(ctx context.Context, arg MarkScanErrorParams) error {
+	_, err := q.db.Exec(ctx, markScanError, arg.ScanEngine, arg.ID)
+	return err
+}
+
+const markScanned = `-- name: MarkScanned :execrows
+UPDATE media_assets
+SET status       = 'processing',
+    scan_status  = $1,
+    scan_engine  = $2,
+    scanned_at   = clock_timestamp(),
+    original_key = $3
+WHERE id = $4 AND status = 'quarantined'
+`
+
+type MarkScannedParams struct {
+	ScanStatus  string
+	ScanEngine  *string
+	OriginalKey *string
+	ID          uuid.UUID
+}
+
+// The scan passed: the file leaves quarantine under its lasting key.
+func (q *Queries) MarkScanned(ctx context.Context, arg MarkScannedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markScanned,
+		arg.ScanStatus,
+		arg.ScanEngine,
+		arg.OriginalKey,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const rejectAsset = `-- name: RejectAsset :exec
+UPDATE media_assets
+SET status = 'rejected', reject_reason = $1
+WHERE id = $2
+`
+
+type RejectAssetParams struct {
+	RejectReason *string
+	ID           uuid.UUID
+}
+
+// Refused by staff, in words meant for the owner.
+func (q *Queries) RejectAsset(ctx context.Context, arg RejectAssetParams) error {
+	_, err := q.db.Exec(ctx, rejectAsset, arg.RejectReason, arg.ID)
+	return err
+}
+
+const rejectDuringProcessing = `-- name: RejectDuringProcessing :execrows
+UPDATE media_assets
+SET status = 'rejected', reject_reason = $1
+WHERE id = $2 AND status IN ('quarantined', 'processing')
+`
+
+type RejectDuringProcessingParams struct {
+	RejectReason *string
+	ID           uuid.UUID
+}
+
+// The file cannot be used: it does not decode, or it is not what it claimed to be.
+func (q *Queries) RejectDuringProcessing(ctx context.Context, arg RejectDuringProcessingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, rejectDuringProcessing, arg.RejectReason, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const removeAsset = `-- name: RemoveAsset :exec
+UPDATE media_assets
+SET status = 'removed', removed_reason = $1
+WHERE id = $2
+`
+
+type RemoveAssetParams struct {
+	RemovedReason *string
+	ID            uuid.UUID
+}
+
+// Withdrawn by its owner or taken down by staff. Only these columns may change on
+// a frozen listing.
+func (q *Queries) RemoveAsset(ctx context.Context, arg RemoveAssetParams) error {
+	_, err := q.db.Exec(ctx, removeAsset, arg.RemovedReason, arg.ID)
+	return err
+}
+
+const setRedaction = `-- name: SetRedaction :exec
+UPDATE media_assets
+SET redaction_status      = $1,
+    redaction_boxes       = $2,
+    redaction_reviewed_by = $3,
+    redaction_reviewed_at = clock_timestamp(),
+    status                = $4
+WHERE id = $5
+`
+
+type SetRedactionParams struct {
+	RedactionStatus string
+	RedactionBoxes  []byte
+	ReviewedBy      *uuid.UUID
+	Status          string
+	ID              uuid.UUID
+}
+
+// The redaction review of a photograph, and the status that follows from it.
+func (q *Queries) SetRedaction(ctx context.Context, arg SetRedactionParams) error {
+	_, err := q.db.Exec(ctx, setRedaction,
+		arg.RedactionStatus,
+		arg.RedactionBoxes,
+		arg.ReviewedBy,
+		arg.Status,
+		arg.ID,
+	)
+	return err
+}
+
+const setTrustedDetails = `-- name: SetTrustedDetails :exec
+UPDATE media_assets
+SET alt_text = $1, caption = $2, sort_order = $3,
+    is_illustrative = $4,
+    credit_author = $5, credit_license = $6,
+    credit_source_url = $7
+WHERE id = $8
+`
+
+type SetTrustedDetailsParams struct {
+	AltText         *string
+	Caption         *string
+	SortOrder       int32
+	IsIllustrative  bool
+	CreditAuthor    *string
+	CreditLicense   *string
+	CreditSourceURL *string
+	ID              uuid.UUID
+}
+
+// What a trusted import knows about its image and an upload cannot say: the
+// attribution its licence requires and whether it is illustrative.
+func (q *Queries) SetTrustedDetails(ctx context.Context, arg SetTrustedDetailsParams) error {
+	_, err := q.db.Exec(ctx, setTrustedDetails,
+		arg.AltText,
+		arg.Caption,
+		arg.SortOrder,
+		arg.IsIllustrative,
+		arg.CreditAuthor,
+		arg.CreditLicense,
+		arg.CreditSourceURL,
+		arg.ID,
+	)
+	return err
+}
+
+const updateAssetDetails = `-- name: UpdateAssetDetails :exec
+UPDATE media_assets
+SET alt_text = $1, caption = $2,
+    sort_order = $3, category = $4
+WHERE id = $5
+`
+
+type UpdateAssetDetailsParams struct {
+	AltText   *string
+	Caption   *string
+	SortOrder int32
+	Category  *string
+	ID        uuid.UUID
+}
+
+// The four properties an owner may change.
+func (q *Queries) UpdateAssetDetails(ctx context.Context, arg UpdateAssetDetailsParams) error {
+	_, err := q.db.Exec(ctx, updateAssetDetails,
+		arg.AltText,
+		arg.Caption,
+		arg.SortOrder,
+		arg.Category,
+		arg.ID,
+	)
+	return err
 }

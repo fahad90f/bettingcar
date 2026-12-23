@@ -70,6 +70,8 @@ type Config struct {
 	S3PrivateBucket    string // S3_PRIVATE_BUCKET
 	S3PublicBucket     string // S3_PUBLIC_BUCKET
 	S3UseTLS           bool   // S3_USE_TLS
+	S3PathStyle        bool   // S3_PATH_STYLE; buckets as a path segment (MinIO, most self-hosted services)
+	S3PresignEndpoint  string // S3_PRESIGN_ENDPOINT; optional, where browsers reach the service
 	MediaPublicBaseURL string // MEDIA_PUBLIC_BASE_URL
 
 	MailDriver   string // MAIL_DRIVER
