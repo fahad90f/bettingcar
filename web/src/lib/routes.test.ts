@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { legalDocuments } from '@/config/market';
 import {
+  adminRecordPath,
   devLotMediaPath,
   legalKindFromSlug,
   legalPath,
@@ -9,6 +10,7 @@ import {
   safeNextPath,
   signInPath,
   withNextPath,
+  withQuery,
 } from './routes';
 
 describe('safeNextPath', () => {
@@ -126,5 +128,24 @@ describe('devLotMediaPath', () => {
 
   it('encodes each part of the path and keeps the separators', () => {
     expect(devLotMediaPath('lot 024/a?b#c.jpg')).toBe('/dev/lot/media/lot%20024/a%3Fb%23c.jpg');
+  });
+});
+
+describe('staff paths', () => {
+  it('names the page of a record', () => {
+    expect(adminRecordPath('case', '3bac3577-dd3e-4881-ae8d-a12f40a50d80')).toBe(
+      '/admin/cases/3bac3577-dd3e-4881-ae8d-a12f40a50d80',
+    );
+    expect(adminRecordPath('user', '../staff')).toBe('/admin/users/..%2Fstaff');
+  });
+
+  it('leaves empty values out of a query', () => {
+    expect(withQuery('/admin/cases', { type: 'report', status: '', page: null })).toBe(
+      '/admin/cases?type=report',
+    );
+    expect(withQuery('/admin/cases', { q: undefined })).toBe('/admin/cases');
+    expect(withQuery('/admin/audit', { before: 412, action: 'auction.published' })).toBe(
+      '/admin/audit?before=412&action=auction.published',
+    );
   });
 });

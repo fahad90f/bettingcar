@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { formatDate, formatDateTime, formatTime, marketYear, toIsoString } from './datetime';
+import {
+  formatDate,
+  formatDateTime,
+  formatTime,
+  fromMarketInput,
+  marketYear,
+  toIsoString,
+  toMarketDateInput,
+  toMarketInput,
+} from './datetime';
 
 describe('formatDateTime', () => {
   it('shows the market time zone with its label', () => {
@@ -91,5 +100,26 @@ describe('marketYear', () => {
   it('is the year in the market time zone, not in UTC', () => {
     expect(marketYear('2026-12-31T18:59:59Z')).toBe(2026);
     expect(marketYear('2026-12-31T19:00:00Z')).toBe(2027);
+  });
+});
+
+describe('times typed into a form', () => {
+  it('are read in the market time zone, whatever zone the browser is in', () => {
+    expect(fromMarketInput('2026-12-28T18:00')).toBe('2026-12-28T13:00:00.000Z');
+    expect(fromMarketInput('2026-12-28T02:30')).toBe('2026-12-27T21:30:00.000Z');
+    expect(fromMarketInput('2026-12-28T18:00:30')).toBe('2026-12-28T13:00:30.000Z');
+  });
+
+  it('are refused when they are not a time', () => {
+    for (const text of ['', '2026-12-28', '2026-02-30T10:00', '2026-13-01T10:00', 'tomorrow']) {
+      expect(fromMarketInput(text), text).toBeNull();
+    }
+    expect(fromMarketInput('2026-12-28T24:00')).toBeNull();
+  });
+
+  it('are shown again exactly as they were typed', () => {
+    expect(toMarketInput('2026-12-28T13:00:00Z')).toBe('2026-12-28T18:00');
+    expect(toMarketInput(fromMarketInput('2027-01-05T00:15')!)).toBe('2027-01-05T00:15');
+    expect(toMarketDateInput('2026-12-31T20:00:00Z')).toBe('2027-01-01');
   });
 });

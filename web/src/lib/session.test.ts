@@ -31,6 +31,7 @@ function body(overrides: Record<string, unknown> = {}) {
     authenticated: true,
     user: { id: 'u1', display_name: 'Ayesha Khan', email: 'ayesha@example.test' },
     roles: [],
+    permissions: [],
     is_staff: false,
     email_verified: true,
     phone_verified: true,
@@ -55,6 +56,7 @@ const buyer = body();
 const reviewer = body({
   user: { id: 'u2', display_name: 'Rabia (Review)', email: 'reviewer@example.test' },
   roles: ['reviewer'],
+  permissions: ['sellers.review', 'listings.review'],
   is_staff: true,
   mfa: { required: true, enrolled: true, verified: true },
   bidder_status: null,
@@ -101,6 +103,7 @@ describe('getSession', () => {
       state: 'signed_in',
       user: { id: 'u1', display_name: 'Ayesha Khan', email: 'ayesha@example.test' },
       roles: [],
+      permissions: [],
       is_staff: false,
       email_verified: true,
       phone_verified: true,
@@ -199,15 +202,12 @@ describe('requireStaff', () => {
     await expect(requireStaff()).rejects.toThrow('NOT_FOUND');
   });
 
-  it('checks for one of the roles asked for, and lets admins through', async () => {
+  it('hides a page from staff whose roles grant none of its permissions', async () => {
     respond(reviewer);
-    await expect(requireStaff(['finance'])).rejects.toThrow('NOT_FOUND');
-    await expect(requireStaff(['finance', 'reviewer'])).resolves.toMatchObject({
+    await expect(requireStaff('settlements.manage')).rejects.toThrow('NOT_FOUND');
+    await expect(requireStaff('settlements.manage', 'listings.review')).resolves.toMatchObject({
       user: { id: 'u2' },
     });
-
-    respond({ ...reviewer, roles: ['admin'] });
-    await expect(requireStaff(['finance'])).resolves.toMatchObject({ user: { id: 'u2' } });
   });
 
   it('sends staff who have not passed a second factor to set one up', async () => {

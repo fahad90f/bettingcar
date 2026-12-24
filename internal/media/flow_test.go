@@ -146,3 +146,38 @@ func TestPhotographFromUploadToPublication(t *testing.T) {
 		t.Error("a second publication rewrote the renditions")
 	}
 }
+
+// A member of staff opens a private document through a short-lived link, and why they
+// did so is on the record.
+func TestStaffOpenADocumentWithAReason(t *testing.T) {
+	t.Parallel()
+	h := testkit.NewApp(t)
+	seller := h.VerifiedSeller(t)
+	listing := h.Listing(t, seller, testkit.ListingOptions{Status: testkit.ListingDraft})
+	document := upload(t, h.SignIn(t, seller), documentInput(listing, "ownership_document"), []byte("%PDF-1.4\n%%EOF\n"))
+	h.RunJobs(t)
+
+	path := "/v1/admin/media/" + document.String() + "/access"
+	reviewer := h.SignIn(t, h.Staff(t, authz.RoleReviewer))
+	reviewer.GET(t, path+"?reason="+strings.Repeat("a", 501)).RequireStatus(t, http.StatusBadRequest)
+	if n := auditEntries(t, h, "document.accessed", document); n != 0 {
+		t.Errorf("%d audit entries for a refused request, want 0", n)
+	}
+	var access struct {
+		URL string `json:"url"`
+	}
+	reviewer.GET(t, path+"?reason=Comparing+the+chassis+number.").RequireStatus(t, http.StatusOK).Decode(t, &access)
+	if !strings.Contains(access.URL, "signature=") {
+		t.Errorf("the link to a private document is not signed: %s", access.URL)
+	}
+	var reason string
+	if err := h.Pool.QueryRow(context.Background(),
+		`SELECT reason FROM audit_log WHERE action = 'document.accessed' AND target_id = $1`, document.String()).Scan(&reason); err != nil {
+		t.Fatal(err)
+	}
+	if reason != "Comparing the chassis number." {
+		t.Errorf("the audit log says %q", reason)
+	}
+	// Finance works with money, not with a seller's papers.
+	h.SignIn(t, h.Staff(t, authz.RoleFinance)).GET(t, path).RequireStatus(t, http.StatusForbidden)
+}

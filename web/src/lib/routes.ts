@@ -45,6 +45,22 @@ export const routes = {
   sellingNewListing: '/selling/listings/new',
 
   admin: '/admin',
+  adminSellers: '/admin/sellers',
+  adminBidders: '/admin/bidders',
+  adminListings: '/admin/listings',
+  adminAuctions: '/admin/auctions',
+  adminNewAuction: '/admin/auctions/new',
+  adminQuestions: '/admin/questions',
+  adminFlags: '/admin/flags',
+  adminCases: '/admin/cases',
+  adminApprovals: '/admin/approvals',
+  adminPayoutDestinations: '/admin/payout-destinations',
+  adminSettlements: '/admin/settlements',
+  adminReconciliation: '/admin/reconciliation',
+  adminUsers: '/admin/users',
+  adminStaff: '/admin/staff',
+  adminSearch: '/admin/search',
+  adminAudit: '/admin/audit',
 
   dev: '/dev',
   devStyleguide: '/dev/styleguide',
@@ -60,6 +76,38 @@ export const PRIVATE_PREFIXES = ['/account', '/selling', '/admin', '/watchlist',
 /** `/lots/024-2022-honda-civic-rs` */
 export function lotPath(slug: string): string {
   return `/lots/${encodeURIComponent(slug)}`;
+}
+
+const adminRecords = {
+  seller: routes.adminSellers,
+  bidder: routes.adminBidders,
+  listing: routes.adminListings,
+  auction: routes.adminAuctions,
+  flag: routes.adminFlags,
+  case: routes.adminCases,
+  approval: routes.adminApprovals,
+  settlement: routes.adminSettlements,
+  user: routes.adminUsers,
+} as const;
+
+export type AdminRecordKind = keyof typeof adminRecords;
+
+/** The staff page of one record: `/admin/cases/3bac3577-…`. */
+export function adminRecordPath(kind: AdminRecordKind, id: string): string {
+  return `${adminRecords[kind]}/${encodeURIComponent(id)}`;
+}
+
+/** A path with a query. Empty values are left out: `withQuery('/admin/cases', { type: 'report' })`. */
+export function withQuery(
+  path: string,
+  query: Readonly<Record<string, string | number | null | undefined>>,
+): string {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    if (value !== null && value !== undefined && value !== '') params.set(name, String(value));
+  }
+  const text = params.toString();
+  return text ? `${path}?${text}` : path;
 }
 
 /**

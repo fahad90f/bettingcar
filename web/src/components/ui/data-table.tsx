@@ -12,6 +12,11 @@ export interface DataTableColumn<Row> {
   numeric?: boolean;
   /** Hide the heading visually (for a column of actions). It is still announced. */
   hideHeader?: boolean;
+  /**
+   * The value that names the row. When rows are stacked on phones it stands first,
+   * without its label, and the other values follow under it.
+   */
+  lead?: boolean;
   /** Classes for the column's header and cells, usually a width from 768px: `md:w-20`. */
   className?: string;
 }
@@ -25,6 +30,8 @@ export interface DataTableProps<Row> {
   rowKey: (row: Row) => string | number;
   /** Shown instead of the table body when there are no rows, usually an `<EmptyState>`. */
   empty?: ReactNode;
+  /** Smaller type and tighter rows, for long ledgers and logs that people scan. */
+  dense?: boolean;
   className?: string;
 }
 
@@ -44,6 +51,7 @@ export function DataTable<Row>({
   rows,
   rowKey,
   empty,
+  dense = false,
   className,
 }: DataTableProps<Row>) {
   if (rows.length === 0 && empty) return <>{empty}</>;
@@ -88,19 +96,23 @@ export function DataTable<Row>({
                 key={column.id}
                 role="cell"
                 className={cn(
-                  'px-3 py-3 align-top text-body text-ink first:pl-0 last:pr-0',
+                  'px-3 align-top text-ink first:pl-0 last:pr-0',
+                  dense ? 'py-2 text-small' : 'py-3 text-body',
                   'max-md:flex max-md:items-baseline max-md:justify-between max-md:gap-4 max-md:px-0 max-md:py-1',
+                  column.lead && 'max-md:pb-2',
                   column.numeric && 'tabular md:text-right',
                   column.className,
                 )}
               >
                 {/* Visual label for the stacked layout; the column header already names the cell. */}
-                {!column.hideHeader && (
+                {!column.hideHeader && !column.lead && (
                   <span aria-hidden="true" className="shrink-0 text-small text-graphite md:hidden">
                     {column.header}
                   </span>
                 )}
-                <span className="min-w-0 max-md:text-right">{column.cell(row)}</span>
+                <span className={cn('min-w-0', !column.lead && 'max-md:text-right')}>
+                  {column.cell(row)}
+                </span>
               </td>
             ))}
           </tr>

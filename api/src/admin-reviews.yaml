@@ -819,9 +819,17 @@ paths:
         file is never served before its scan has passed. `original_available` and
         `scan_status` of the asset say which it is.
 
+        `reason` is stored with the audit entry. The staff console always asks for one.
+
         Permission: as in the table.
       security:
         - sessionCookie: []
+      parameters:
+        - name: reason
+          in: query
+          description: Why the file is being opened, in the caller's own words.
+          schema: { type: string, maxLength: 500 }
+          example: Comparing the chassis number with the registration book.
       responses:
         '200':
           description: A link to the original, and what it points at.
