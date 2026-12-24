@@ -150,7 +150,8 @@ func TestPasswordPolicy(t *testing.T) {
 		"short":                         "too_short",
 		"contortionist":                 "too_common",
 		"CONTORTIONIST":                 "too_common",
-		"contortionist1":                "",
+		"contortionist1":                "too_common", // a listed word with a digit
+		"contortionist river":           "",
 		goodPassword:                    "",
 		strings.Repeat("éàöüñ", 3)[:24]: "", // 12 characters, 24 bytes
 		strings.Repeat("é", 11):         "too_short",
