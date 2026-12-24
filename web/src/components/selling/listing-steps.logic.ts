@@ -196,8 +196,7 @@ export function stepStates(
   };
   return Object.fromEntries(
     listingSteps.map(({ id }): [StepId, StepState] => {
-      const count =
-        id === 'review' ? Object.values(missing).flat().length : missing[id].length;
+      const count = id === 'review' ? Object.values(missing).flat().length : missing[id].length;
       if (count > 0) return [id, { kind: 'missing', count }];
       return [id, { kind: empty[id] ? 'empty' : 'complete' }];
     }),
