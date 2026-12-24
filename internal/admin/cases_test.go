@@ -1,19 +1,14 @@
 package admin_test
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
-	"github.com/fahad90f/bettingcar/internal/platform/apperr"
 	"github.com/fahad90f/bettingcar/internal/platform/authz"
 	"github.com/fahad90f/bettingcar/internal/platform/casework"
 	"github.com/fahad90f/bettingcar/internal/platform/config"
@@ -671,165 +666,6 @@ func TestClosedCaseRefusesChanges(t *testing.T) {
 	if left := items(t, console.GET(t, "/v1/admin/cases?active=true").RequireStatus(t, http.StatusOK)); len(left) != 0 {
 		t.Errorf("%d closed cases are listed as work to do", len(left))
 	}
-}
-
-// TestResolveWithoutAResolver: the outcome of a dispute, a default review, a
-// settlement exception or a suspicious-bidding case is carried out by the domain
-// that owns the type. Where none is connected the case stays open and the caller is
-// told that the outcome cannot take effect.
-func TestResolveWithoutAResolver(t *testing.T) {
-	t.Parallel()
-	h := testkit.NewApp(t)
-	console := h.SignIn(t, h.Staff(t, authz.RoleAdmin))
-
-	outcomes := map[casework.Type]string{
-		casework.TypeDispute:             "uphold_seller_continue",
-		casework.TypeDefaultReview:       "cancel_sale_buyer_default",
-		casework.TypeSettlementException: "retry",
-		casework.TypeSuspiciousBidding:   "no_action",
-	}
-	tested := 0
-	for caseType, code := range outcomes {
-		if !resolverMissing(t, h, caseType) {
-			t.Logf("%s cases have a resolver in this build: its refusals are its owner's to test", caseType)
-			continue
-		}
-		tested++
-		c := openCase(t, h, casework.OpenInput{Type: caseType})
-		path := "/v1/admin/cases/" + c.ID.String() + "/resolve"
-		for _, body := range []map[string]any{
-			{"resolution_code": code, "reason": reason},
-			{"dismiss": true, "reason": reason},
-		} {
-			refused := console.POST(t, path, body)
-			requireProblem(t, refused, http.StatusUnprocessableEntity, "resolution_blocked")
-			if detail, _ := object(t, refused)["detail"].(string); !strings.Contains(detail, "Nothing in this deployment") {
-				t.Errorf("%s: detail = %q, want it to say that nothing can carry the outcome out", caseType, detail)
-			}
-		}
-		if status := scalar[string](t, h, `SELECT status FROM cases WHERE id = $1`, c.ID); status != "open" {
-			t.Errorf("the %s case is %s after a blocked resolution, want open", caseType, status)
-		}
-		if n := scalar[int](t, h, `SELECT count(*) FROM audit_log WHERE target_id = $1`, c.ID.String()); n != 0 {
-			t.Errorf("a blocked resolution of a %s case wrote %d audit entries", caseType, n)
-		}
-	}
-	if tested == 0 {
-		t.Skip("every case type has a resolver in this build")
-	}
-}
-
-// resolverDouble stands in for the resolver of a case type another domain owns.
-type resolverDouble struct {
-	calls  atomic.Int32
-	last   atomic.Pointer[casework.ResolveInput]
-	refuse atomic.Bool
-}
-
-// installResolver registers a stand-in for the type's resolver and reports whether
-// the platform accepted it: it does not when the owning domain registered its own.
-func installResolver(h *testkit.Harness, caseType casework.Type) (*resolverDouble, bool) {
-	double := &resolverDouble{}
-	installed := register(func() {
-		h.Deps.Cases.RegisterResolver(caseType, func(ctx context.Context, tx pgx.Tx, c casework.Case, in casework.ResolveInput) error {
-			double.calls.Add(1)
-			double.last.Store(&in)
-			if double.refuse.Load() {
-				return apperr.Unprocessable("payout_already_released", "The seller's proceeds have already been released.")
-			}
-			// What the real resolver does in its own tables stands or falls with
-			// the case; a marker row in the case's own timeline shows that here.
-			_, err := tx.Exec(ctx, `
-				INSERT INTO case_events (case_id, actor_kind, kind, body)
-				VALUES ($1, 'system', 'evidence', 'The resolver carried the outcome out.')`, c.ID)
-			return err
-		})
-	})
-	return double, installed
-}
-
-// TestResolveThroughTheOwnersResolver drives a resolution end to end through a
-// registered resolver: the outcome is carried out in the same transaction, the
-// resolver's refusal leaves everything as it was, and the new payment deadline of
-// extend_deadline reaches the resolver.
-func TestResolveThroughTheOwnersResolver(t *testing.T) {
-	t.Parallel()
-	h := testkit.NewApp(t)
-	disputes, installedDisputes := installResolver(h, casework.TypeDispute)
-	defaults, installedDefaults := installResolver(h, casework.TypeDefaultReview)
-	if !installedDisputes || !installedDefaults {
-		t.Skip("the settlement domain's resolvers are registered in this build; this test needs stand-ins it can steer")
-	}
-	officer := h.Staff(t, authz.RoleCompliance)
-	compliance := h.SignIn(t, officer)
-	finance := h.SignIn(t, h.Staff(t, authz.RoleFinance))
-
-	t.Run("the outcome is carried out with the decision", func(t *testing.T) {
-		c := openCase(t, h, casework.OpenInput{Type: casework.TypeDispute})
-		got := object(t, compliance.POST(t, "/v1/admin/cases/"+c.ID.String()+"/resolve",
-			map[string]any{"resolution_code": "uphold_seller_continue", "reason": reason}).RequireStatus(t, http.StatusOK))
-		if got["status"] != "resolved" || disputes.calls.Load() != 1 {
-			t.Fatalf("status %v after %d resolver calls, want resolved after exactly one", got["status"], disputes.calls.Load())
-		}
-		if in := disputes.last.Load(); in.Code != "uphold_seller_continue" || in.Reason != reason || in.By != officer.ID || in.Dismiss || in.PaymentDueAt != nil {
-			t.Errorf("the resolver was given %+v", *in)
-		}
-		if n := scalar[int](t, h, `SELECT count(*) FROM case_events WHERE case_id = $1 AND kind = 'evidence'`, c.ID); n != 1 {
-			t.Errorf("the resolver's own change was committed %d times, want once", n)
-		}
-		requireAudit(t, h, "case.resolved", c.ID.String(), officer, reason)
-	})
-
-	t.Run("a refusal by the resolver blocks the resolution and changes nothing", func(t *testing.T) {
-		c := openCase(t, h, casework.OpenInput{Type: casework.TypeDispute})
-		disputes.refuse.Store(true)
-		defer disputes.refuse.Store(false)
-		refused := compliance.POST(t, "/v1/admin/cases/"+c.ID.String()+"/resolve",
-			map[string]any{"resolution_code": "uphold_buyer_refund", "reason": reason})
-		requireProblem(t, refused, http.StatusUnprocessableEntity, "resolution_blocked")
-		if detail, _ := object(t, refused)["detail"].(string); detail != "The seller's proceeds have already been released." {
-			t.Errorf("detail = %q, want the resolver's own words", detail)
-		}
-		if status := scalar[string](t, h, `SELECT status FROM cases WHERE id = $1`, c.ID); status != "open" {
-			t.Errorf("the case is %s after a refused outcome, want open", status)
-		}
-		if n := scalar[int](t, h, `SELECT count(*) FROM case_events WHERE case_id = $1`, c.ID); n != 1 {
-			t.Errorf("the case has %d events after a refused outcome, want only the opening", n)
-		}
-		if n := len(auditEntries(t, h, "case.resolved", c.ID.String())); n != 0 {
-			t.Errorf("a refused outcome was audited as resolved")
-		}
-	})
-
-	t.Run("extend_deadline carries the new deadline to the resolver", func(t *testing.T) {
-		c := openCase(t, h, casework.OpenInput{Type: casework.TypeDefaultReview})
-		path := "/v1/admin/cases/" + c.ID.String() + "/resolve"
-		requireProblem(t, finance.POST(t, path, map[string]any{"resolution_code": "extend_deadline", "reason": reason}),
-			http.StatusBadRequest, "validation_failed")
-		requireProblem(t, finance.POST(t, path, map[string]any{
-			"resolution_code": "extend_deadline", "reason": reason, "payment_due_at": "tomorrow"}),
-			http.StatusBadRequest, "validation_failed")
-		past := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
-		requireProblem(t, finance.POST(t, path, map[string]any{
-			"resolution_code": "extend_deadline", "reason": reason, "payment_due_at": past}),
-			http.StatusBadRequest, "validation_failed")
-		if defaults.calls.Load() != 0 {
-			t.Fatalf("the resolver ran %d times for invalid requests", defaults.calls.Load())
-		}
-
-		due := time.Now().Add(72 * time.Hour).UTC().Truncate(time.Second)
-		finance.POST(t, path, map[string]any{
-			"resolution_code": "extend_deadline", "reason": reason, "payment_due_at": due.Format(time.RFC3339),
-		}).RequireStatus(t, http.StatusOK)
-		in := defaults.last.Load()
-		if in == nil || in.PaymentDueAt == nil || !in.PaymentDueAt.Equal(due) || in.Code != "extend_deadline" {
-			t.Fatalf("the resolver was given %+v, want the deadline %s", in, due)
-		}
-		entries := auditEntries(t, h, "case.resolved", c.ID.String())
-		if len(entries) != 1 || entries[0].Metadata["payment_due_at"] != due.Format(time.RFC3339) {
-			t.Errorf("audit entries = %+v, want one with the new deadline", entries)
-		}
-	})
 }
 
 // TestConcurrentResolutionsCloseACaseOnce: several members of staff decide the same

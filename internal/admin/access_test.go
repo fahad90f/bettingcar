@@ -133,7 +133,6 @@ var adminOperations = map[string]func(t *testing.T, h *testkit.Harness) attempt{
 func TestEveryAdminOperationIsGuarded(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)
-	installExecutors(t, h)
 
 	documented := operationsTagged(t, "admin")
 	for _, id := range documented {
@@ -262,7 +261,6 @@ func repositoryRoot(t *testing.T) string {
 func TestAStaffRoleNeedsThePermissionOfTheRecord(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)
-	installExecutors(t, h)
 
 	dispute := openCase(t, h, casework.OpenInput{Type: casework.TypeDispute})
 	support := h.SignIn(t, h.Staff(t, authz.RoleSupport))

@@ -12,8 +12,11 @@ Application Security Verification Standard, version 5.0.0.
   Nothing is deployed, so everything that belongs to a deployment is open.
 - **Not a certificate.** The reviewer did not write the application but repaired it during the review (section 6).
   The bidding engine and the settlement were attacked by others, and are judged here only where a
-  requirement asks for them. The seller and staff pages of the web application did not exist yet and
-  have to be reviewed when they do.
+  requirement asks for them.
+- **Not seen by the reviewer:** the seller and staff pages of the web application, which were added afterwards.
+  Their authors tested who gets in (`web/e2e/admin.spec.ts`), that each role is sent no private value
+  (`web/e2e/private-values.spec.ts`) and that the files of a listing are closed to the seller's team
+  (`internal/media/upload_test.go`). An independent review of these pages is still open.
 
 ## 1. Summary
 

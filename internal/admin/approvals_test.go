@@ -32,7 +32,6 @@ var decisionBody = map[string]any{"reason": reason}
 func TestListAndGetApprovals(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)
-	installExecutors(t, h)
 
 	// A seller who is already paid to one account asks to be paid to another.
 	seller := h.VerifiedSeller(t, testkit.WithPayoutDestination())
@@ -158,7 +157,6 @@ func TestListAndGetApprovals(t *testing.T) {
 func TestApproveCarriesTheActionOut(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)
-	doubles := installExecutors(t, h)
 	officer := h.Staff(t, authz.RoleCompliance)
 	compliance := h.SignIn(t, officer)
 
@@ -174,9 +172,7 @@ func TestApproveCarriesTheActionOut(t *testing.T) {
 		if by, _ := got["decided_by"].(map[string]any); by["id"] != officer.ID.String() {
 			t.Errorf("decided_by = %v, want the compliance officer", got["decided_by"])
 		}
-		if doubles.cancelInstalled && doubles.cancelCalls.Load() != 1 {
-			t.Errorf("the executor ran %d times, want exactly once", doubles.cancelCalls.Load())
-		}
+		requireCancellations(t, h, approval, 1)
 		entry := requireAudit(t, h, "approval.approved", approval.ID.String(), officer, reason)
 		if entry.Metadata["action"] != "cancel_live_auction" || entry.Metadata["target_id"] != approval.TargetID.String() ||
 			entry.Metadata["requested_by"] != manager.ID.String() || entry.Metadata["requester_notice"] != "captured" {
@@ -239,7 +235,6 @@ func TestApproveCarriesTheActionOut(t *testing.T) {
 func TestApprovalNeedsTwoPeople(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)
-	doubles := installExecutors(t, h)
 
 	admin := h.Staff(t, authz.RoleAdmin)
 	both := h.Staff(t, authz.RoleAuctionManager, authz.RoleCompliance)
@@ -250,7 +245,6 @@ func TestApprovalNeedsTwoPeople(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			approval := requestApproval(t, h, dualcontrol.ActionCancelLiveAuction, liveAuction(t, h).ID, requester)
 			client := h.SignIn(t, requester)
-			calls := doubles.cancelCalls.Load()
 
 			requireProblem(t, client.POST(t, approvalPath(approval, "approve"), decisionBody), http.StatusConflict, "same_person_approval")
 			requireProblem(t, client.POST(t, approvalPath(approval, "reject"), decisionBody), http.StatusConflict, "same_person_approval")
@@ -260,9 +254,7 @@ func TestApprovalNeedsTwoPeople(t *testing.T) {
 			if status := approvalStatus(t, h, approval); status != "pending" {
 				t.Errorf("the request is %s, want it still pending", status)
 			}
-			if doubles.cancelCalls.Load() != calls {
-				t.Errorf("the executor ran for an approval by the requester")
-			}
+			requireCancellations(t, h, approval, 0)
 			if n := len(auditEntries(t, h, "approval.approved", approval.ID.String())); n != 0 {
 				t.Errorf("an approval by the requester was audited as given")
 			}
@@ -292,21 +284,22 @@ func TestApprovalNeedsTwoPeople(t *testing.T) {
 func TestApproveNeedsFreshVerification(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)
-	doubles := installExecutors(t, h)
 	officer := h.Staff(t, authz.RoleCompliance)
 	approval, _ := cancellationRequest(t, h)
 
 	stale := h.SignIn(t, officer)
 	staleVerification(t, h, officer)
 	requireProblem(t, stale.POST(t, approvalPath(approval, "approve"), decisionBody), http.StatusForbidden, "reauth_required")
-	if status := approvalStatus(t, h, approval); status != "pending" || doubles.cancelCalls.Load() != 0 {
-		t.Fatalf("the request is %s after %d executor runs, want pending and none", status, doubles.cancelCalls.Load())
+	if status := approvalStatus(t, h, approval); status != "pending" {
+		t.Fatalf("the request is %s, want it still pending", status)
 	}
+	requireCancellations(t, h, approval, 0)
 	// Reading and rejecting change nothing that needs the proof.
 	stale.GET(t, approvalPath(approval, "")).RequireStatus(t, http.StatusOK)
 
 	// Having proved who they are again, the same person approves.
 	h.SignIn(t, officer).POST(t, approvalPath(approval, "approve"), decisionBody).RequireStatus(t, http.StatusOK)
+	requireCancellations(t, h, approval, 1)
 
 	other, _ := cancellationRequest(t, h)
 	stale.POST(t, approvalPath(other, "reject"), decisionBody).RequireStatus(t, http.StatusOK)
@@ -315,7 +308,6 @@ func TestApproveNeedsFreshVerification(t *testing.T) {
 func TestExpiredApprovalCannotBeDecided(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)
-	doubles := installExecutors(t, h)
 	compliance := h.SignIn(t, h.Staff(t, authz.RoleCompliance))
 	approval, manager := cancellationRequest(t, h)
 	// Nobody decided in time, and the sweeper has not come round yet.
@@ -337,9 +329,7 @@ func TestExpiredApprovalCannotBeDecided(t *testing.T) {
 	if status := approvalStatus(t, h, approval); status != "expired" {
 		t.Errorf("the request is stored as %s after the refused approval, want expired", status)
 	}
-	if doubles.cancelCalls.Load() != 0 {
-		t.Errorf("the executor ran for an expired request")
-	}
+	requireCancellations(t, h, approval, 0)
 	expiries := auditEntries(t, h, "approval.expired", approval.ID.String())
 	if len(expiries) != 1 || expiries[0].ActorKind != "system" || expiries[0].Metadata["requested_by"] != manager.ID.String() {
 		t.Errorf("audit entries of the expiry = %+v, want one by the system", expiries)
@@ -362,7 +352,6 @@ func TestExpiredApprovalCannotBeDecided(t *testing.T) {
 func TestRejectAndWithdrawApprovals(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)
-	doubles := installExecutors(t, h)
 	officer := h.Staff(t, authz.RoleCompliance)
 	compliance := h.SignIn(t, officer)
 
@@ -387,9 +376,10 @@ func TestRejectAndWithdrawApprovals(t *testing.T) {
 		requireProblem(t, later.POST(t, approvalPath(approval, "approve"), decisionBody), http.StatusConflict, "approval_not_pending")
 		requireProblem(t, later.POST(t, approvalPath(approval, "reject"), decisionBody), http.StatusConflict, "approval_not_pending")
 		requireProblem(t, h.SignIn(t, manager).POST(t, approvalPath(approval, "withdraw"), decisionBody), http.StatusConflict, "approval_not_pending")
-		if doubles.cancelCalls.Load() != 0 || approvalStatus(t, h, approval) != "rejected" {
-			t.Errorf("the rejected request is %s after %d executor runs", approvalStatus(t, h, approval), doubles.cancelCalls.Load())
+		if status := approvalStatus(t, h, approval); status != "rejected" {
+			t.Errorf("the request is %s, want it still rejected", status)
 		}
+		requireCancellations(t, h, approval, 0)
 		if n := len(auditEntries(t, h, "approval.approved", approval.ID.String())); n != 0 {
 			t.Errorf("a rejected request was audited as approved")
 		}
@@ -425,7 +415,6 @@ func TestRejectAndWithdrawApprovals(t *testing.T) {
 func TestConcurrentApprovalsRunTheActionOnce(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)
-	doubles := installExecutors(t, h)
 
 	const rounds = 8
 	for round := range rounds {
@@ -435,7 +424,6 @@ func TestConcurrentApprovalsRunTheActionOnce(t *testing.T) {
 			h.SignIn(t, h.Staff(t, authz.RoleAdmin)),
 			h.SignIn(t, h.Staff(t, authz.RoleCompliance)),
 		}
-		calls := doubles.cancelCalls.Load()
 
 		responses := make([]*testkit.Response, len(approvers))
 		start := make(chan struct{})
@@ -462,11 +450,7 @@ func TestConcurrentApprovalsRunTheActionOnce(t *testing.T) {
 		if approved != 1 {
 			t.Fatalf("round %d: %d approvals succeeded, want exactly one", round, approved)
 		}
-		if doubles.cancelInstalled {
-			if ran := doubles.cancelCalls.Load() - calls; ran != 1 {
-				t.Fatalf("round %d: the executor ran %d times, want exactly once", round, ran)
-			}
-		}
+		requireCancellations(t, h, approval, 1)
 		if n := len(auditEntries(t, h, "approval.approved", approval.ID.String())); n != 1 {
 			t.Fatalf("round %d: %d audit entries of the approval, want exactly one", round, n)
 		}
@@ -474,63 +458,4 @@ func TestConcurrentApprovalsRunTheActionOnce(t *testing.T) {
 			t.Fatalf("round %d: the requester was told %d times, want once", round, n)
 		}
 	}
-}
-
-// TestApprovalThatCannotBeCarriedOut: when the action is no longer possible the
-// approval is not recorded either. The request stays pending, to be rejected.
-func TestApprovalThatCannotBeCarriedOut(t *testing.T) {
-	t.Parallel()
-
-	t.Run("the executor declines", func(t *testing.T) {
-		h := testkit.NewApp(t)
-		doubles := installExecutors(t, h)
-		if !doubles.cancelInstalled {
-			t.Skip("the bidding domain's executor is registered in this build; this test needs a stand-in it can steer")
-		}
-		officer := h.Staff(t, authz.RoleCompliance)
-		compliance := h.SignIn(t, officer)
-		approval, _ := cancellationRequest(t, h)
-
-		doubles.refuseCancel.Store(true)
-		refused := compliance.POST(t, approvalPath(approval, "approve"), decisionBody)
-		requireProblem(t, refused, http.StatusConflict, "approval_not_executable")
-		if detail, _ := object(t, refused)["detail"].(string); !strings.Contains(detail, "The auction has already closed.") {
-			t.Errorf("detail = %q, want the executor's own words", detail)
-		}
-		var decidedBy *uuid.UUID
-		if err := h.Pool.QueryRow(testContext(t), `SELECT decided_by FROM dual_approvals WHERE id = $1`, approval.ID).Scan(&decidedBy); err != nil {
-			t.Fatal(err)
-		}
-		if status := approvalStatus(t, h, approval); status != "pending" || decidedBy != nil {
-			t.Errorf("the request is %s (decided by %v) after the executor declined, want pending and undecided", status, decidedBy)
-		}
-		if n := len(auditEntries(t, h, "approval.approved", approval.ID.String())); n != 0 {
-			t.Errorf("an approval that was not carried out was audited as given")
-		}
-		if n := scalar[int](t, h, `SELECT count(*) FROM email_messages WHERE dedupe_key = $1`, "approval_decided:"+approval.ID.String()); n != 0 {
-			t.Errorf("the requester was told of an approval that did not happen")
-		}
-
-		// Still pending: it can be rejected, as the contract advises.
-		compliance.POST(t, approvalPath(approval, "reject"), decisionBody).RequireStatus(t, http.StatusOK)
-	})
-
-	t.Run("nothing is registered to carry the action out", func(t *testing.T) {
-		h := testkit.NewApp(t)
-		if !executorMissing(t, h, dualcontrol.ActionCancelLiveAuction) {
-			t.Skip("the bidding domain's executor is registered in this build")
-		}
-		manager := h.Staff(t, authz.RoleAuctionManager)
-		id := uuid.New()
-		exec(t, h, `
-			INSERT INTO dual_approvals (id, action, target_type, target_id, reason, requested_by, expires_at)
-			VALUES ($1, 'cancel_live_auction', 'auction', $2, 'The seller reports collision damage.', $3, now() + interval '1 day')`,
-			id, liveAuction(t, h).ID, manager.ID)
-		compliance := h.SignIn(t, h.Staff(t, authz.RoleCompliance))
-		refused := compliance.POST(t, "/v1/admin/approvals/"+id.String()+"/approve", decisionBody)
-		requireProblem(t, refused, http.StatusConflict, "approval_not_executable")
-		if status := scalar[string](t, h, `SELECT status FROM dual_approvals WHERE id = $1`, id); status != "pending" {
-			t.Errorf("the request is %s, want it still pending", status)
-		}
-	})
 }

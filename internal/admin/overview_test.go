@@ -47,7 +47,6 @@ func count(t *testing.T, counts map[string]any, name string) int64 {
 func TestOverviewCountsFollowTheQueues(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)
-	installExecutors(t, h)
 	ctx := testContext(t)
 
 	admin := h.Staff(t, authz.RoleAdmin)
@@ -198,7 +197,6 @@ func closedByOwner(t *testing.T, h *testkit.Harness, caseType casework.Type, by 
 func TestOverviewWithholdsWhatARoleCannotWork(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)
-	installExecutors(t, h)
 
 	// One cancellation request and one payout request are pending, and one more
 	// destination waits for its first seat.
@@ -273,7 +271,6 @@ func TestOverviewWithholdsWhatARoleCannotWork(t *testing.T) {
 func TestOverviewHealthSignals(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)
-	installExecutors(t, h)
 	console := h.SignIn(t, h.Staff(t, authz.RoleSupport))
 
 	signal := func(name string) int64 {

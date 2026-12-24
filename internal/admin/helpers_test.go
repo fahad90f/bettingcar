@@ -3,17 +3,14 @@ package admin_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/fahad90f/bettingcar/internal/platform/apperr"
 	"github.com/fahad90f/bettingcar/internal/platform/authz"
 	"github.com/fahad90f/bettingcar/internal/platform/casework"
 	"github.com/fahad90f/bettingcar/internal/platform/dualcontrol"
@@ -255,64 +252,15 @@ func pendingPayoutDestination(t testing.TB, h *testkit.Harness, seller testkit.U
 	return pendingPayout(t, h, seller).ID
 }
 
-// executors are the stand-ins for the two-person actions' executors, which the
-// bidding and vehicles domains own. They are installed only where the owning
-// domain has not registered the real one: the platform accepts one executor per
-// action.
-type executors struct {
-	// cancelInstalled and payoutInstalled say whether the stand-in is in place.
-	cancelInstalled bool
-	payoutInstalled bool
-	// cancelCalls counts the runs of the cancellation stand-in.
-	cancelCalls atomic.Int32
-	// refuseCancel makes the cancellation stand-in decline, as the real one does
-	// for an auction that has closed in the meantime.
-	refuseCancel atomic.Bool
-}
-
-// installExecutors registers the stand-ins on the harness's approvals service.
-func installExecutors(t testing.TB, h *testkit.Harness) *executors {
+// requireCancellations fails unless the lot a request is about was cancelled that
+// many times, which is once or never.
+func requireCancellations(t testing.TB, h *testkit.Harness, approval dualcontrol.Approval, want int) {
 	t.Helper()
-	doubles := &executors{}
-	doubles.cancelInstalled = register(func() {
-		h.Deps.Approvals.Register(dualcontrol.ActionCancelLiveAuction,
-			func(ctx context.Context, tx pgx.Tx, approval dualcontrol.Approval) error {
-				doubles.cancelCalls.Add(1)
-				if doubles.refuseCancel.Load() {
-					return apperr.Conflict("auction_not_live", "The auction has already closed.")
-				}
-				return nil
-			})
-	})
-	doubles.payoutInstalled = register(func() {
-		h.Deps.Approvals.Register(dualcontrol.ActionChangePayoutDestination,
-			func(ctx context.Context, tx pgx.Tx, approval dualcontrol.Approval) error {
-				if _, err := tx.Exec(ctx, `
-					UPDATE payout_destinations SET status = 'superseded'
-					WHERE status = 'active'
-					  AND seller_user_id = (SELECT seller_user_id FROM payout_destinations WHERE id = $1)`,
-					approval.TargetID); err != nil {
-					return err
-				}
-				_, err := tx.Exec(ctx, `
-					UPDATE payout_destinations SET status = 'active', approval_id = $2, activated_at = now()
-					WHERE id = $1`, approval.TargetID, approval.ID)
-				return err
-			})
-	})
-	return doubles
-}
-
-// register runs a registration and reports whether the platform accepted it. It
-// refuses, by panicking, when the owning domain's own registration came first.
-func register(registration func()) (accepted bool) {
-	defer func() {
-		if recover() != nil {
-			accepted = false
-		}
-	}()
-	registration()
-	return true
+	done := len(auditEntries(t, h, "auction.cancelled", approval.TargetID.String()))
+	status := scalar[string](t, h, `SELECT status FROM auctions WHERE id = $1`, approval.TargetID)
+	if done != want || (status == "cancelled") != (want > 0) {
+		t.Fatalf("the lot is %s after %d cancellations, want %d", status, done, want)
+	}
 }
 
 // requestApproval files a two-person request the way the owning domain's endpoint
@@ -342,26 +290,6 @@ func cancellationRequest(t testing.TB, h *testkit.Harness) (dualcontrol.Approval
 	t.Helper()
 	requester := h.Staff(t, authz.RoleAuctionManager)
 	return requestApproval(t, h, dualcontrol.ActionCancelLiveAuction, liveAuction(t, h).ID, requester), requester
-}
-
-// resolverMissing reports whether nothing is registered to resolve cases of the
-// type. It tries a resolution on a scratch case inside a transaction that is rolled
-// back, so it leaves nothing behind whichever way it goes.
-func resolverMissing(t testing.TB, h *testkit.Harness, caseType casework.Type) bool {
-	t.Helper()
-	ctx := testContext(t)
-	by := h.Staff(t, authz.RoleAdmin)
-	tx, err := h.Pool.Begin(ctx)
-	if err != nil {
-		t.Fatalf("resolverMissing: %v", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	scratch, _, err := h.Deps.Cases.Open(ctx, tx, casework.OpenInput{Type: caseType, Title: "Probe: is a resolver registered?"})
-	if err != nil {
-		t.Fatalf("resolverMissing: %v", err)
-	}
-	_, err = h.Deps.Cases.Resolve(ctx, tx, scratch.ID, casework.ResolveInput{By: by.ID, Reason: "Probing for a resolver."})
-	return errors.Is(err, casework.ErrNoResolver)
 }
 
 // sale is a lot that sold, with the settlement opened for it.
@@ -394,21 +322,4 @@ func soldLot(t testing.TB, h *testkit.Harness) sale {
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $9, 0, $9, now() + interval '3 days')`,
 		settlement, auction.ID, listing.ID, buyer.ID, seller.ID, bid.ID, auction.FeeScheduleID, auction.Currency, bid.AmountMinor)
 	return sale{SettlementID: settlement, Auction: h.LoadAuction(t, auction.ID), Listing: listing, Buyer: buyer, Seller: seller}
-}
-
-// executorMissing reports whether nothing is registered to carry the action out. It
-// files a request inside a transaction that is rolled back.
-func executorMissing(t testing.TB, h *testkit.Harness, action dualcontrol.Action) bool {
-	t.Helper()
-	ctx := testContext(t)
-	requester := h.Staff(t, authz.RoleAdmin)
-	tx, err := h.Pool.Begin(ctx)
-	if err != nil {
-		t.Fatalf("executorMissing: %v", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	_, err = h.Deps.Approvals.Request(ctx, tx, dualcontrol.RequestInput{
-		Action: action, TargetID: uuid.New(), Reason: "Probing for an executor.", RequestedBy: requester.ID,
-	})
-	return errors.Is(err, dualcontrol.ErrNoExecutor)
 }
