@@ -3,7 +3,7 @@ import { fuelTypeLabels, transmissionLabels } from '@/components/lot/labels';
 import { VehicleTitle } from '@/components/lot/vehicle-title';
 import { DateTime } from '@/components/ui/date-time';
 import { Money } from '@/components/ui/money';
-import { StatusLabel } from '@/components/ui/status-label';
+import { StatusLabel, type StatusTone } from '@/components/ui/status-label';
 import { VehicleImage } from '@/components/ui/vehicle-image';
 import { cn } from '@/lib/cn';
 import { formatCount, formatDistance, formatLot, lotPath } from '@/lib/format';
@@ -20,6 +20,8 @@ export interface LotCardProps {
   /** Load the photograph eagerly: the first row only. */
   priority?: boolean;
   headingLevel?: 2 | 3;
+  /** Where the person stands on this lot; shown in place of its status. */
+  standing?: { tone: StatusTone; label: string };
   className?: string;
 }
 
@@ -33,10 +35,11 @@ export function LotCard({
   returnTo,
   priority = false,
   headingLevel = 3,
+  standing,
   className,
 }: LotCardProps) {
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
-  const status = lotStatus(lot);
+  const status = standing ?? lotStatus(lot);
   const timing = lotTiming(lot);
   const reserve = reserveNote(lot);
 

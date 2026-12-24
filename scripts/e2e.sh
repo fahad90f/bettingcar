@@ -3,12 +3,15 @@
 # Runs the end-to-end suite (Playwright) against a stack this script starts and
 # stops: the API with its workers in one process, and the production build of the
 # web application. PostgreSQL must already be running and .env must exist
-# (`make env`); the database is migrated, bootstrapped and seeded first.
+# (`make env`). The suite bids, pays and signs people up, so it has a database and a
+# file store of its own, recreated with fresh demo data at every run. The development
+# database is not touched.
 #
 #   scripts/e2e.sh                    the whole suite
 #   scripts/e2e.sh e2e/home.spec.ts   arguments go to Playwright
 #
-#   E2E_SKIP_SEED=1       do not run `alder seed` (for specs that need no demo data)
+#   E2E_DATABASE_URL      the database to recreate
+#                         (default: alder_e2e on the local server)
 #   WEB_DIR               the web application (default: web)
 #   API_URL               where the API will listen (default: http://127.0.0.1:8080)
 #   PLAYWRIGHT_BASE_URL   where the web application will listen
@@ -22,6 +25,8 @@ api_url="${API_URL:-http://127.0.0.1:8080}"
 web_url="${PLAYWRIGHT_BASE_URL:-http://localhost:3000}"
 logs=var/e2e
 alder=bin/alder
+export DATABASE_URL="${E2E_DATABASE_URL:-postgres://alder:alder_local_only@127.0.0.1:5432/alder_e2e?sslmode=disable}"
+export STORAGE_FS_ROOT="$PWD/$logs/storage"
 
 if [[ ! -f "$web_dir/package.json" ]]; then
   echo "e2e: there is no web application in $web_dir/" >&2
@@ -70,11 +75,7 @@ echo "e2e: building the API"
 go build -o "$alder" ./cmd/alder
 
 echo "e2e: preparing the database"
-"$alder" migrate up >"$logs/migrate.log"
-"$alder" bootstrap >>"$logs/migrate.log"
-if [[ "${E2E_SKIP_SEED:-}" != 1 ]]; then
-  "$alder" seed
-fi
+"$alder" seed -reset >"$logs/seed.log"
 
 echo "e2e: starting the API at $api_url"
 RUN_WORKERS_IN_API=true "$alder" api 2>"$logs/api.log" &

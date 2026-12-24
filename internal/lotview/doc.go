@@ -177,7 +177,7 @@
 // sort_order. The cover is the published photograph of the slot CoverSlot; for a lot
 // shown in drawings the drawing of DrawingCoverSlot, because no drawing is a
 // three-quarter view; failing both, the first exterior image, or null. Cards and lot
-// pages apply the same rule.
+// pages apply the same rule, and the cover comes first in its category.
 //
 // # Condition
 //

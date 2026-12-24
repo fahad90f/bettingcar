@@ -120,12 +120,18 @@ func (r *Reader) ImageFromAsset(a Asset) (image MediaImage, ok bool) {
 // their fixed order, empty ones left out, each keeping the order of images. The
 // cover is the photograph of the cover slot, or the drawing of the car's side where
 // the lot is shown in drawings, or, failing both, the first exterior image.
+//
+// The cover comes first in its category, so that a gallery opens on it.
 func GroupMedia(images []MediaImage) LotMedia {
-	media := LotMedia{Groups: []MediaGroup{}}
+	media := LotMedia{Groups: []MediaGroup{}, Cover: coverOf(images)}
 	for _, category := range mediaCategories {
 		group := MediaGroup{Category: category.code, Label: category.label}
 		for _, image := range images {
-			if image.Category == category.code {
+			switch {
+			case image.Category != category.code:
+			case media.Cover != nil && image.ID == media.Cover.ID:
+				group.Images = slices.Insert(group.Images, 0, image)
+			default:
 				group.Images = append(group.Images, image)
 			}
 		}
@@ -134,7 +140,6 @@ func GroupMedia(images []MediaImage) LotMedia {
 			media.Total += len(group.Images)
 		}
 	}
-	media.Cover = coverOf(images)
 	return media
 }
 

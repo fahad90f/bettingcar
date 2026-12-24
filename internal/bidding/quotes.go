@@ -1,11 +1,13 @@
 package bidding
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,8 +28,8 @@ var termsVersionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`
 
 // bidQuoteInput is the contract's BidQuoteInput.
 type bidQuoteInput struct {
-	Amount             string  `json:"amount"`
-	AcceptTermsVersion *string `json:"accept_terms_version"`
+	Amount             string           `json:"amount"`
+	AcceptTermsVersion optional[string] `json:"accept_terms_version"`
 }
 
 // costLine is the contract's CostLine.
@@ -89,7 +91,8 @@ func (m *Module) createBidQuote(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.DecodeJSON(w, r, &in, maxBodyBytes); err != nil {
 		return err
 	}
-	if in.AcceptTermsVersion != nil && !termsVersionPattern.MatchString(*in.AcceptTermsVersion) {
+	accepting := in.AcceptTermsVersion.Set
+	if accepting && !termsVersionPattern.MatchString(in.AcceptTermsVersion.Value) {
 		return apperr.Validation(apperr.Field("accept_terms_version", "invalid_value", "This is not a terms version."))
 	}
 	ctx := r.Context()
@@ -136,28 +139,12 @@ func (m *Module) createBidQuote(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		switch {
-		case in.AcceptTermsVersion != nil && *in.AcceptTermsVersion != terms.Version:
+		case accepting && in.AcceptTermsVersion.Value != terms.Version:
 			return apperr.Unprocessable(codeTermsVersionMismatch,
 				fmt.Sprintf("Bids on this lot are bound by %s version %s. Read and accept that version.", terms.Title, terms.Version))
-		case in.AcceptTermsVersion == nil && !bidder.TermsAccepted:
+		case !accepting && !bidder.TermsAccepted:
 			return apperr.Unprocessable(codeTermsAcceptanceRequired,
 				fmt.Sprintf("Bids on this lot are bound by %s version %s, which you have not accepted yet.", terms.Title, terms.Version))
-		case in.AcceptTermsVersion != nil:
-			var agent *string
-			if from.userAgent != "" {
-				truncated := truncateUserAgent(from.userAgent)
-				agent = &truncated
-			}
-			var ip = from.ip
-			params := store.RecordTermsAcceptanceParams{
-				UserID: p.UserID, TermsVersionID: terms.ID, AcceptedAt: at, UserAgent: agent,
-			}
-			if ip.IsValid() {
-				params.IP = &ip
-			}
-			if err := q.RecordTermsAcceptance(ctx, params); err != nil {
-				return fmt.Errorf("bidding: recording the terms acceptance: %w", err)
-			}
 		}
 
 		breakdown, err := fees.Buyer(schedule, amount)
@@ -188,6 +175,13 @@ func (m *Module) createBidQuote(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return fmt.Errorf("bidding: storing the quote: %w", err)
 		}
+		// After the quote, whose row refers to the auction: a lock on the account
+		// is never followed by one on an auction.
+		if accepting {
+			if err := recordTermsAcceptance(ctx, q, p.UserID, terms.ID, at, from); err != nil {
+				return err
+			}
+		}
 		lot, err := m.lots.Ref(ctx, tx, auctionID)
 		if err != nil {
 			return err
@@ -216,6 +210,22 @@ func (m *Module) createBidQuote(w http.ResponseWriter, r *http.Request) error {
 	return writeNoStore(w, http.StatusCreated, quote)
 }
 
+// recordTermsAcceptance records who accepted which version, when and from where.
+func recordTermsAcceptance(ctx context.Context, q *store.Queries, userID, termsID uuid.UUID, at time.Time, from origin) error {
+	params := store.RecordTermsAcceptanceParams{UserID: userID, TermsVersionID: termsID, AcceptedAt: at}
+	if from.userAgent != "" {
+		agent := cleanUserAgent(from.userAgent)
+		params.UserAgent = &agent
+	}
+	if from.ip.IsValid() {
+		params.IP = &from.ip
+	}
+	if err := q.RecordTermsAcceptance(ctx, params); err != nil {
+		return fmt.Errorf("bidding: recording the terms acceptance: %w", err)
+	}
+	return nil
+}
+
 // costLines turns the calculator's lines into the contract's.
 func costLines(lines []fees.Line, currency string) []costLine {
 	out := make([]costLine, 0, len(lines))
@@ -240,16 +250,17 @@ func costLines(lines []fees.Line, currency string) []costLine {
 // length the session store keeps, so the two can be compared.
 const maxUserAgentBytes = 512
 
-// truncateUserAgent cuts s to maxUserAgentBytes without splitting a character.
-func truncateUserAgent(s string) string {
-	if len(s) <= maxUserAgentBytes {
-		return s
+// cleanUserAgent cuts s to maxUserAgentBytes without splitting a character, and
+// replaces what is not UTF-8: a header may carry any byte, a text column may not.
+func cleanUserAgent(s string) string {
+	if len(s) > maxUserAgentBytes {
+		n := maxUserAgentBytes
+		for n > 0 && s[n]&0xC0 == 0x80 {
+			n--
+		}
+		s = s[:n]
 	}
-	n := maxUserAgentBytes
-	for n > 0 && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n]
+	return strings.ToValidUTF8(s, "\uFFFD")
 }
 
 // termsStanding is the "terms" member of the contract's MyAuctionStatus.

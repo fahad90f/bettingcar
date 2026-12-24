@@ -198,10 +198,16 @@ func requestHash(cmd Command) []byte {
 //     stored outcome whatever has happened to the auction since, and the same key
 //     with another request is refused, both before any state is looked at;
 //  2. locks the auction row;
-//  3. samples the database clock, which is the decision time;
-//  4. decides (Decide), from rows read under the lock;
-//  5. writes the bid, the auction row, the command outcome, the event, the jobs
+//  3. holds the bidder's account and approval, so that a suspension is either
+//     seen by the decision or waits for it;
+//  4. samples the database clock, which is the decision time;
+//  5. decides (Decide), from rows read under the locks;
+//  6. writes the bid, the auction row, the command outcome, the event, the jobs
 //     and the notifications, or for a rejection the command outcome alone.
+//
+// Locks are taken in one order everywhere in this package: the auction, then
+// accounts, by id when there are several. A transaction that locks accounts first
+// must not touch an auction afterwards.
 //
 // It returns after the commit. The caller answers from what was stored.
 func (m *Module) decideBid(r *http.Request, cmd Command, key string) (storedOutcome, error) {
@@ -240,6 +246,9 @@ func (m *Module) decideBid(r *http.Request, cmd Command, key string) (storedOutc
 		}
 		if err != nil {
 			return fmt.Errorf("bidding: locking auction %s: %w", cmd.AuctionID, err)
+		}
+		if _, err := q.HoldBidder(ctx, cmd.UserID); err != nil {
+			return fmt.Errorf("bidding: holding the bidder's account: %w", err)
 		}
 		at, err := pg.ClockNow(ctx, tx)
 		if err != nil {
@@ -695,7 +704,7 @@ func (m *Module) deviceHash(userAgent string) []byte {
 	if userAgent == "" {
 		return nil
 	}
-	return m.deps.Keyring.BlindIndex(purposeBidDevice, truncateUserAgent(userAgent))
+	return m.deps.Keyring.BlindIndex(purposeBidDevice, cleanUserAgent(userAgent))
 }
 
 // lotNaming is what names a lot in a notification.

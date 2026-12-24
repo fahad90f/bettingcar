@@ -172,10 +172,13 @@ terms version the request must carry `accept_terms_version`; the acceptance is r
 `POST /v1/auctions/{id}/bids` with header `Idempotency-Key` and body `{quote_id, amount}`.
 One PostgreSQL transaction:
 
-1. `SELECT ... FROM auctions WHERE id = $1 FOR UPDATE`.
-2. Look up `bid_commands (user_id, idempotency_key)`. If found and the request hash
-   matches, return the stored status and body unchanged. If found with a different hash,
-   reject with `idempotency_key_reused` (422). This happens before any state check.
+1. Look up `bid_commands (user_id, idempotency_key)` under a lock on the key. If found and
+   the request hash matches, return the stored status and body unchanged. If found with a
+   different hash, reject with `idempotency_key_reused` (422). This happens before any
+   state check.
+2. `SELECT ... FROM auctions WHERE id = $1 FOR UPDATE`, then the bidder's account and
+   approval `FOR SHARE`, so that a suspension is either seen or waits. Every transaction
+   that needs both locks the auction first, then the accounts of its parties, by id.
 3. `SELECT clock_timestamp()` -> `decision_time`.
 4. Auction state: status in (`scheduled`,`live`) and `starts_at <= decision_time < ends_at`,
    else `auction_not_started` / `auction_closed` / `auction_cancelled`.
@@ -222,6 +225,8 @@ Workers poll (about every 500 ms) and are idempotent:
   `closed`, enqueue outcome notifications. A bid that extended the deadline while the
   closer waited simply leaves the auction open. Overdue auctions are recovered at start-up
   by the same loop.
+- A lot whose row stays locked for two seconds, or that fails to close, is left for the
+  next pass and never holds up the others.
 
 ### 5.4 Live updates
 

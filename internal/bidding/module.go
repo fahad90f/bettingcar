@@ -81,6 +81,9 @@ type Module struct {
 	schedules sync.Map
 	terms     sync.Map
 
+	// batch is lifecycleBatch; the tests make it small.
+	batch int32
+
 	feed *liveFeed
 }
 
@@ -93,7 +96,7 @@ var (
 
 // New builds the domain from the platform dependencies.
 func New(deps platform.Deps) *Module {
-	m := &Module{deps: deps, lots: lotview.New(deps)}
+	m := &Module{deps: deps, lots: lotview.New(deps), batch: lifecycleBatch}
 	m.feed = newLiveFeed(m)
 	return m
 }
