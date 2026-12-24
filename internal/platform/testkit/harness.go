@@ -94,6 +94,7 @@ func NewApp(t testing.TB, opts ...Option) *Harness {
 	for _, adjust := range o.adjust {
 		adjust(&cfg)
 	}
+	cfg.DatabaseURL = pooledURL(cfg.DatabaseURL)
 
 	platformOptions := []platform.Option{
 		platform.WithLogger(newTestLogger(t)),

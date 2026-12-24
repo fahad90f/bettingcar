@@ -1,3 +1,4 @@
+import { Email } from '@/components/admin/email';
 import { declarationLabels } from '@/components/admin/labels';
 import { RecordSection } from '@/components/admin/record-section';
 import { RecordStatus } from '@/components/admin/record-status';
@@ -39,7 +40,7 @@ export function SellerAndAuthority({
   return (
     <RecordSection id="authority" title="Seller and authority">
       <DescriptionList>
-        <DescriptionItem label="Seller" note={seller.user.email}>
+        <DescriptionItem label="Seller" note={<Email address={seller.user.email} />}>
           {linkSeller ? (
             <TextLink href={adminRecordPath('seller', seller.user.id)}>
               {seller.business_name ?? seller.legal_name ?? seller.user.display_name}

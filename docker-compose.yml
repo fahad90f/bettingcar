@@ -15,6 +15,9 @@ name: alder
 services:
   postgres:
     image: postgres:16
+    # The Go tests run side by side, each with a database and a pool of its own, and
+    # have been seen to use 140 connections at once. The default is 100.
+    command: ["postgres", "-c", "max_connections=300"]
     environment:
       POSTGRES_USER: alder
       POSTGRES_PASSWORD: alder_local_only

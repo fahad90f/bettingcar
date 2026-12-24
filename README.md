@@ -29,7 +29,8 @@ PostgreSQL and, if you want to try the production drivers, MinIO, Mailpit, Redis
    ```
 
    Or use your own server: create a role `alder` with password `alder_local_only` that owns a
-   database `alder_dev`, or change `DATABASE_URL` in `.env`.
+   database `alder_dev`, or change `DATABASE_URL` in `.env`. The tests also need the role to
+   create databases (`CREATEDB`) and a server with `max_connections` of at least 200.
 
 3. Create the schema and publish the fee schedule and legal drafts:
 

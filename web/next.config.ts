@@ -18,6 +18,10 @@ const nextConfig: NextConfig = {
   // Server-Sent Events pass through the /api rewrite. They are marked no-transform, which
   // keeps the compression from holding them back (e2e/marketplace.spec.ts depends on it).
   compress: true,
+  // Titles and descriptions are sent with the page's first bytes, to everyone. Streamed
+  // after it, they are taken out and put back when a page refreshes in place, which left a
+  // page without a title for up to 0.7 s on a slow phone.
+  htmlLimitedBots: /.*/,
   turbopack: { root: repositoryRoot },
   outputFileTracingRoot: repositoryRoot,
   async headers() {

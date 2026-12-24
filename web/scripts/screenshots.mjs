@@ -32,12 +32,20 @@ async function loadImages(page) {
       await new Promise((resolve) => setTimeout(resolve, 60));
     }
     scrollTo(0, 0);
-    const pending = [...document.images].filter((image) => !image.complete);
+    // Loaded is not painted: decode() resolves when a picture can be drawn.
+    const shown = [...document.images].filter((image) => image.getClientRects().length > 0);
     await Promise.race([
-      Promise.all(pending.map((image) => image.decode().catch(() => undefined))),
-      new Promise((resolve) => setTimeout(resolve, 5000)),
+      Promise.all(shown.map((image) => image.decode().catch(() => undefined))),
+      new Promise((resolve) => setTimeout(resolve, 8000)),
     ]);
   });
+}
+
+/** A bar fixed to the bottom of the window belongs at the end of a full-page picture. */
+async function fitWindow(page, width) {
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(400);
 }
 
 async function signIn(page, name, next) {
@@ -88,8 +96,9 @@ const wanted = shots.filter((shot) => only.length === 0 || only.includes(shot.na
 const browser = await chromium.launch();
 for (const width of [1440, 390]) {
   const phone = width === 390;
-  await Promise.all(
-    wanted.map(async (shot) => {
+  const waiting = [...wanted];
+  const takeNext = async () => {
+    for (let shot = waiting.shift(); shot; shot = waiting.shift()) {
       const context = await browser.newContext({
         viewport: { width, height: phone ? 844 : 900 },
         deviceScaleFactor: 2,
@@ -113,7 +122,10 @@ for (const width of [1440, 390]) {
         if (await page.getByRole('heading', { name: /not found|went wrong/i }).count()) {
           throw new Error(`${page.url()} is an error page`);
         }
-        if (!shot.viewport) await loadImages(page);
+        if (!shot.viewport) {
+          await loadImages(page);
+          if (phone) await fitWindow(page, width);
+        }
         const file = `${shot.name}-${width}.jpg`;
         await page.screenshot({
           path: path.join(out, file),
@@ -128,7 +140,9 @@ for (const width of [1440, 390]) {
       } finally {
         await context.close();
       }
-    }),
-  );
+    }
+  };
+  // A few at a time: more would take each other's processor time and catch pages half drawn.
+  await Promise.all([takeNext(), takeNext(), takeNext()]);
 }
 await browser.close();

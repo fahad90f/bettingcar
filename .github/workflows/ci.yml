@@ -53,6 +53,15 @@ jobs:
         run: go run ./tools/apibundle -check
       - name: Build
         run: go build ./...
+      - name: Room for the tests' connections
+        # They have been seen to use 140 at once; the server's default is 100. A service
+        # container takes no arguments, so the setting is changed and the server restarted.
+        run: |
+          docker exec "$POSTGRES" psql -U alder -d alder_dev -c 'ALTER SYSTEM SET max_connections = 300'
+          docker restart "$POSTGRES"
+          timeout 60 sh -c 'until docker exec "$POSTGRES" pg_isready -h 127.0.0.1 -U alder; do sleep 1; done'
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
       - name: Tests (real PostgreSQL, race detector)
         run: go test -race -count=1 ./...
       - name: Known vulnerabilities

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -61,13 +62,24 @@ func NewDB(t testing.TB) *DB {
 	db := createDatabase(t)
 	ctx, cancel := context.WithTimeout(context.Background(), setupTimeout)
 	defer cancel()
-	pool, err := pg.Connect(ctx, db.URL, pg.WithApplicationName("alder-testkit"))
+	pool, err := pg.Connect(ctx, pooledURL(db.URL), pg.WithApplicationName("alder-testkit"))
 	if err != nil {
 		t.Fatalf("testkit: %v", err)
 	}
 	t.Cleanup(pool.Close)
 	db.Pool = pool
 	return db
+}
+
+// pooledURL is the address for a connection pool. Packages and tests run side by side,
+// each with a pool of its own, and a server admits 100 connections by default: a pool
+// gives back what it does not use within seconds, not after the service's half hour.
+func pooledURL(databaseURL string) string {
+	separator := "?"
+	if strings.Contains(databaseURL, "?") {
+		separator = "&"
+	}
+	return databaseURL + separator + "pool_max_conn_idle_time=1s&pool_health_check_period=1s"
 }
 
 // createDatabase clones the template and registers the drop. The caller supplies
