@@ -21,6 +21,7 @@ import (
 	"github.com/fahad90f/bettingcar/internal/platform/casework"
 	"github.com/fahad90f/bettingcar/internal/platform/config"
 	"github.com/fahad90f/bettingcar/internal/platform/httpx"
+	"github.com/fahad90f/bettingcar/internal/platform/jobs"
 	"github.com/fahad90f/bettingcar/internal/platform/money"
 	"github.com/fahad90f/bettingcar/internal/platform/notify"
 	"github.com/fahad90f/bettingcar/internal/platform/pg"
@@ -314,6 +315,9 @@ func adminReason(reason *string) (string, error) {
 	if n := utf8.RuneCountInString(trimmed); n < 10 || n > 1000 {
 		return "", invalidField("reason", "invalid", "The reason must be between 10 and 1000 characters.")
 	}
+	if !storable(trimmed) {
+		return "", unstorable("reason")
+	}
 	return trimmed, nil
 }
 
@@ -347,6 +351,9 @@ func (m *Module) listAdminSettlements(w http.ResponseWriter, r *http.Request) er
 	if q := httpx.QueryString(r, "q"); q != "" {
 		if utf8.RuneCountInString(q) > 80 {
 			return invalidField("q", "invalid", "Search for at most 80 characters.")
+		}
+		if !storable(q) {
+			return unstorable("q")
 		}
 		pattern := "%" + escapeLike(q) + "%"
 		params.Pattern = &pattern
@@ -680,6 +687,19 @@ func adminPickup(ctx context.Context, db pg.DBTX, st store.Settlement, private b
 	return view, nil
 }
 
+// refuseOwnSale keeps a member of staff from deciding about the money of a sale they
+// are a party to.
+func refuseOwnSale(ctx context.Context, tx pgx.Tx, settlementID, userID uuid.UUID) error {
+	own, err := store.New(tx).HasStakeInSale(ctx, store.HasStakeInSaleParams{SettlementID: settlementID, UserID: userID})
+	if err != nil {
+		return err
+	}
+	if own {
+		return errOwnSale
+	}
+	return nil
+}
+
 type payoutInput struct {
 	Action    *string `json:"action"`
 	Reference *string `json:"reference"`
@@ -720,6 +740,9 @@ func (m *Module) decideAdminSettlementPayout(w http.ResponseWriter, r *http.Requ
 		if n := utf8.RuneCountInString(reference); n < 3 || n > 80 {
 			return invalidField("reference", "invalid", "The reference must be between 3 and 80 characters.")
 		}
+		if !storable(reference) {
+			return unstorable("reference")
+		}
 	case in.Reference != nil:
 		return invalidField("reference", "invalid", "A hold takes no reference.")
 	}
@@ -727,6 +750,14 @@ func (m *Module) decideAdminSettlementPayout(w http.ResponseWriter, r *http.Requ
 	ctx := r.Context()
 	err = pg.InTx(ctx, m.deps.Pool, func(tx pgx.Tx) error {
 		q := store.New(tx)
+		if release {
+			// The buyer's money cannot go back to the buyer and out to the seller: a
+			// refund the provider is carrying out right now is waited for, and what
+			// is read below already knows of it.
+			if err := q.AwaitRefundsInFlight(ctx, id); err != nil {
+				return err
+			}
+		}
 		st, err := q.LockSettlement(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errNotFound
@@ -734,10 +765,16 @@ func (m *Module) decideAdminSettlementPayout(w http.ResponseWriter, r *http.Requ
 		if err != nil {
 			return err
 		}
+		if err := refuseOwnSale(ctx, tx, st.ID, p.UserID); err != nil {
+			return err
+		}
 		if st.PayoutStatus == payoutReleased {
 			return errPayoutAlreadyReleased
 		}
 		if !release {
+			if closedForGood(st.Status) {
+				return errPayoutNotDue // a sale that was undone has no proceeds to hold
+			}
 			if err := q.HoldSettlementPayout(ctx, st.ID); err != nil {
 				return err
 			}
@@ -815,10 +852,31 @@ type refundInput struct {
 	Reason *string `json:"reason"`
 }
 
+// refundTimeout is how long the provider has to answer a refund, and
+// refundRecordTimeout how long recording what it answered, or that it did not, may
+// take after that.
+const (
+	refundTimeout       = 30 * time.Second
+	refundRecordTimeout = 10 * time.Second
+)
+
+// refundFollowUp is how long after a refund was asked for the order is read back
+// from the provider, whatever became of the request.
+const refundFollowUp = 2 * time.Minute
+
 // refundAdminSettlement answers POST /v1/admin/settlements/{id}/refund. This is
 // the only place a refund is issued, and it is issued by the payment provider:
 // the order's refunded amount grows by what the provider confirms and by nothing
 // else.
+//
+// It works in three steps, because the provider is never called while a
+// transaction is open. First, under the settlement's lock, everything that could
+// refuse the refund is checked and the request is written to the audit log with
+// who asked and why: no money is sent back that the log does not know of. Then the
+// provider is asked. Then its answer is recorded. Once the first step is committed
+// the rest no longer depends on the browser that asked: a connection that breaks
+// half way must not leave us ignorant of money that has gone. Should the process
+// itself die, the order is read back from the provider shortly afterwards.
 func (m *Module) refundAdminSettlement(w http.ResponseWriter, r *http.Request) error {
 	p, err := principal(r)
 	if err != nil {
@@ -853,75 +911,40 @@ func (m *Module) refundAdminSettlement(w http.ResponseWriter, r *http.Request) e
 	if err != nil || amount <= 0 {
 		return invalidField("amount", "invalid", "The amount must be a decimal number greater than zero, in "+st.Currency+".")
 	}
-	order, err := q.GetRefundablePaymentOrder(ctx, st.ID)
+	asked, err := q.GetRefundablePaymentOrder(ctx, st.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errNoRefundablePayment
 	}
 	if err != nil {
 		return err
 	}
-	switch {
-	case st.PayoutStatus == payoutReleased:
-		return errPayoutAlreadyReleased
-	case !m.paymentsUsable() || order.Provider != m.provider.Key() || order.ProviderRef == nil:
-		return errPaymentsUnavailable
-	case onHold(st.Status):
-		// Money does not move while a case about the sale is undecided.
-		return errSettlementOnHold
-	case amount > order.AmountMinor-order.RefundedMinor:
-		return errRefundExceedsPayment
-	}
-
-	// The request is named by the order, what had been refunded before it and the
-	// amount: sent twice, it is one refund; a second refund of the same amount
+	// The request is named by the order, what had been refunded when it was made and
+	// the amount: sent twice, it is one refund; a second refund of the same amount
 	// afterwards is another.
-	record, err := m.provider.Refund(ctx, payments.RefundRequest{
-		ProviderRef: *order.ProviderRef, AmountMinor: amount, Currency: order.Currency,
-		IdempotencyKey: fmt.Sprintf("%s:%d:%d", order.ID, order.RefundedMinor, amount),
-	})
-	switch {
-	case errors.Is(err, payments.ErrUnavailable):
-		return errPaymentsUnavailable
-	case errors.Is(err, payments.ErrPaymentNotFound):
-		return errNoRefundablePayment.Wrap(err)
-	case errors.Is(err, payments.ErrRefundRefused):
-		return errRefundExceedsPayment.Wrap(err)
-	case err != nil:
-		return fmt.Errorf("settlement: refunding order %s: %w", order.ID, err)
+	key := fmt.Sprintf("%s:%d:%d", asked.ID, asked.RefundedMinor, amount)
+
+	done, err := m.blockReleaseDuringRefund(ctx, st.ID)
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	order, err := m.requestRefund(ctx, p, st.ID, asked.ID, amount, reason)
+	if err != nil {
+		return err
 	}
 
-	err = pg.InTx(ctx, m.deps.Pool, func(tx pgx.Tx) error {
-		tq := store.New(tx)
-		locked, err := tq.LockSettlement(ctx, st.ID)
-		if err != nil {
-			return err
-		}
-		lockedOrder, err := tq.LockPaymentOrder(ctx, order.ID)
-		if err != nil {
-			return err
-		}
-		now, err := pg.ClockNow(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if err := audit.Record(ctx, tx, staffEntry(ctx, p, "payment.refund_requested", audit.TargetPaymentOrder, order.ID.String(), reason,
-			map[string]any{
-				"settlement_id": st.ID, "amount_minor": amount, "currency": order.Currency,
-				"provider": order.Provider, "provider_status": record.ProviderStatus,
-				"provider_refunded_minor": record.RefundedMinor,
-			})); err != nil {
-			return err
-		}
-		// Only what the provider's answer confirms is recorded. A refund it is still
-		// processing arrives later, by its event or by reconciliation.
-		if record.MerchantOrder != lockedOrder.ID || record.RefundedMinor <= lockedOrder.RefundedMinor {
-			return nil
-		}
-		from := staffOrigin(ctx, p, reason)
-		from.source, from.providerStatus, from.reconciledAt = sourceRefund, record.ProviderStatus, &now
-		return m.markOrderRefunded(ctx, tx, locked, lockedOrder, record.RefundedMinor, from)
+	sending, answered := context.WithTimeout(context.WithoutCancel(ctx), refundTimeout)
+	defer answered()
+	record, err := m.provider.Refund(sending, payments.RefundRequest{
+		ProviderRef: *order.ProviderRef, AmountMinor: amount, Currency: order.Currency, IdempotencyKey: key,
 	})
+	recording, recorded := context.WithTimeout(context.WithoutCancel(ctx), refundRecordTimeout)
+	defer recorded()
 	if err != nil {
+		return m.refundNotCarriedOut(recording, p, order, amount, reason, err)
+	}
+	if err := m.recordRefundAnswer(recording, p, order, record, reason); err != nil {
 		return err
 	}
 	view, err := m.adminDetail(ctx, id, p)
@@ -929,6 +952,118 @@ func (m *Module) refundAdminSettlement(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, view)
+}
+
+// blockReleaseDuringRefund keeps the settlement's proceeds from being released
+// until the returned function is called. The lock is held by a connection of its
+// own, because it outlives the transactions of the refund and must not be handed
+// to another request with a pooled connection; it ends with the connection even
+// when the process does.
+func (m *Module) blockReleaseDuringRefund(ctx context.Context, settlementID uuid.UUID) (func(), error) {
+	conn, err := pgx.ConnectConfig(ctx, m.deps.Pool.Config().ConnConfig)
+	if err != nil {
+		return nil, fmt.Errorf("settlement: a connection for the refund of settlement %s: %w", settlementID, err)
+	}
+	done := func() {
+		closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = conn.Close(closing)
+	}
+	if err := store.New(conn).HoldReleaseDuringRefund(ctx, settlementID); err != nil {
+		done()
+		return nil, fmt.Errorf("settlement: the refund lock of settlement %s: %w", settlementID, err)
+	}
+	return done, nil
+}
+
+// requestRefund decides under the settlement's lock whether the refund may be
+// asked for and records that it was. It returns the order as it stood then.
+func (m *Module) requestRefund(ctx context.Context, p authn.Principal, settlementID, orderID uuid.UUID, amount int64, reason string) (store.PaymentOrder, error) {
+	var order store.PaymentOrder
+	err := pg.InTx(ctx, m.deps.Pool, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		st, err := q.LockSettlement(ctx, settlementID)
+		if err != nil {
+			return err
+		}
+		if order, err = q.LockPaymentOrder(ctx, orderID); err != nil {
+			return err
+		}
+		if err := refuseOwnSale(ctx, tx, st.ID, p.UserID); err != nil {
+			return err
+		}
+		switch {
+		case order.Status != orderSucceeded && order.Status != orderPartiallyRefunded:
+			return errNoRefundablePayment
+		case st.PayoutStatus == payoutReleased:
+			return errPayoutAlreadyReleased
+		case !m.paymentsUsable() || order.Provider != m.provider.Key() || order.ProviderRef == nil:
+			return errPaymentsUnavailable
+		case onHold(st.Status):
+			// Money does not move while a case about the sale is undecided.
+			return errSettlementOnHold
+		case amount > order.AmountMinor-order.RefundedMinor:
+			return errRefundExceedsPayment
+		}
+		now, err := pg.ClockNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if _, err := jobs.Enqueue(ctx, tx, kindReconcileOrder, reconcileOrderPayload{OrderID: order.ID}, jobs.RunAt(now.Add(refundFollowUp))); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, staffEntry(ctx, p, "payment.refund_requested", audit.TargetPaymentOrder, order.ID.String(), reason,
+			map[string]any{
+				"settlement_id": st.ID, "amount_minor": amount, "currency": order.Currency,
+				"provider": order.Provider, "refunded_before_minor": order.RefundedMinor,
+			}))
+	})
+	return order, err
+}
+
+// refundNotCarriedOut records that the provider refused a refund, or did not
+// answer, beside the request for it, and says which to the caller.
+func (m *Module) refundNotCarriedOut(ctx context.Context, p authn.Principal, order store.PaymentOrder, amount int64, reason string, cause error) error {
+	action, answer := "payment.refund_unanswered", fmt.Errorf("settlement: refunding order %s: %w", order.ID, cause)
+	switch {
+	case errors.Is(cause, payments.ErrUnavailable):
+		action, answer = "payment.refund_refused", errPaymentsUnavailable
+	case errors.Is(cause, payments.ErrPaymentNotFound):
+		action, answer = "payment.refund_refused", errNoRefundablePayment.Wrap(cause)
+	case errors.Is(cause, payments.ErrRefundRefused):
+		action, answer = "payment.refund_refused", errRefundExceedsPayment.Wrap(cause)
+	}
+	if err := audit.Record(ctx, m.deps.Pool, staffEntry(ctx, p, action, audit.TargetPaymentOrder, order.ID.String(), reason,
+		map[string]any{"settlement_id": order.SettlementID, "amount_minor": amount, "currency": order.Currency, "provider": order.Provider})); err != nil {
+		return errors.Join(answer, err)
+	}
+	return answer
+}
+
+// recordRefundAnswer applies what the provider's answer confirms. A refund it is
+// still processing arrives later, by its event or by reconciliation.
+func (m *Module) recordRefundAnswer(ctx context.Context, p authn.Principal, order store.PaymentOrder, record payments.Payment, reason string) error {
+	return pg.InTx(ctx, m.deps.Pool, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		st, err := q.LockSettlement(ctx, order.SettlementID)
+		if err != nil {
+			return err
+		}
+		locked, err := q.LockPaymentOrder(ctx, order.ID)
+		if err != nil {
+			return err
+		}
+		if record.MerchantOrder != locked.ID || record.RefundedMinor <= locked.RefundedMinor {
+			return nil
+		}
+		now, err := pg.ClockNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		from := staffOrigin(ctx, p, reason)
+		from.source, from.providerStatus, from.reconciledAt = sourceRefund, record.ProviderStatus, &now
+		return m.markOrderRefunded(ctx, tx, st, locked, record.RefundedMinor, from)
+	})
 }
 
 type reasonInput struct {

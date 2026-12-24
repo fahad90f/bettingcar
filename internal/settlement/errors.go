@@ -2,6 +2,8 @@ package settlement
 
 import (
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/fahad90f/bettingcar/internal/platform/apperr"
 )
@@ -34,6 +36,7 @@ var (
 	errPayloadTooLarge  = apperr.New("payload_too_large", http.StatusRequestEntityTooLarge, "The request is too large.")
 
 	// Staff operations.
+	errOwnSale                  = apperr.Forbidden(apperr.CodeForbidden, "You are a party to this sale, so another member of staff has to decide about it.")
 	errPaymentNotConfirmed      = apperr.Unprocessable("payment_not_confirmed", "The buyer's payment has not been confirmed.")
 	errPayoutDestinationMissing = apperr.Unprocessable("payout_destination_missing", "The seller has no active payout destination.")
 	errPayoutNotDue             = apperr.Conflict("payout_not_due", "The proceeds are not due: the handover is not complete.")
@@ -56,4 +59,16 @@ func resolutionBlocked(detail string) *apperr.Error {
 // invalidField is a validation failure on one property of the request.
 func invalidField(field, code, message string) *apperr.Error {
 	return apperr.Validation(apperr.Field(field, code, message))
+}
+
+// storable reports whether text can be kept in the database as it is: valid UTF-8
+// without a NUL character. It is checked with the rest of the input, before
+// anything is done: text that only the audit log refuses would fail a request
+// whose effect may already have happened elsewhere.
+func storable(text string) bool {
+	return utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+}
+
+func unstorable(field string) *apperr.Error {
+	return invalidField(field, "invalid", "The text contains a character that cannot be stored.")
 }

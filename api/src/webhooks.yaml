@@ -53,17 +53,19 @@ paths:
         6. **Matching.** `data.merchant_order` must be one of our payment orders,
            `data.payment_ref` the provider's reference for it, and `data.amount` and
            `data.currency` exactly what the order asks for. An event that names no
-           known order is recorded as `unknown_order`. One that disagrees with its
-           order is recorded as `mismatch`, changes nothing and opens a
-           `settlement_exception` case for staff.
+           known order is recorded as `unknown_order` and changes nothing. When the
+           provider's own record then says that it holds money for that order, staff get
+           one `settlement_exception` case about the payment, without a settlement. An
+           event that disagrees with its order is recorded as `mismatch`, changes
+           nothing and opens a `settlement_exception` case.
         7. **Reconciliation.** Before an event marks an order as paid or refunded, the
            server reads the payment from the provider's own API and applies only what
            the provider confirms there. The same reconciliation runs on a schedule for
            orders that have received no event.
 
         Only an event that passes every step changes a payment order. `outcome` in the
-        answer says what was done with the event, and finance staff can read every
-        stored event with its outcome.
+        answer says what was done with the event, and finance staff can read the events
+        of an order with their outcomes in `getAdminSettlement`.
 
         **A browser redirect is never proof of payment.** When a buyer comes back from
         the provider's payment page, the return address tells the web application

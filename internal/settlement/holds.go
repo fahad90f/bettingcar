@@ -58,17 +58,23 @@ const (
 )
 
 // disputeOutcomeText says what a closed dispute decided, in words for both
-// parties. The member of staff's reason follows it.
-func disputeOutcomeText(status string, code *string) string {
+// parties. The member of staff's reason follows it. A dispute can be raised before
+// anything was paid, and a sale can end by another way while its dispute is open:
+// the words claim neither a payment nor a sale that is not there.
+func disputeOutcomeText(status string, code *string, saleStatus string) string {
+	continues := " and the sale continues"
+	if closedForGood(saleStatus) {
+		continues = ""
+	}
 	if status == string(casework.StatusDismissed) {
-		return "The dispute was closed without a decision and the sale continues."
+		return "The dispute was closed without a decision" + continues + "."
 	}
 	if code != nil {
 		switch *code {
 		case outcomeUpholdBuyerRefund:
-			return "The buyer's complaint was upheld. The sale is cancelled and the buyer's payment is to be refunded through the payment provider."
+			return "The buyer's complaint was upheld and the sale is cancelled. Any payment the buyer has made is to be refunded through the payment provider."
 		case outcomeUpholdSellerContinue:
-			return "The complaint was not upheld and the sale continues."
+			return "The complaint was not upheld" + continues + "."
 		case outcomeMutualCancel:
 			return "The sale was cancelled by agreement of both parties. Any payment is to be refunded through the payment provider."
 		}
@@ -168,7 +174,7 @@ func (m *Module) openDefaultReview(ctx context.Context, tx pgx.Tx, id uuid.UUID)
 		return err
 	}
 	return m.notifyHandover(ctx, tx, st, roleSeller, stepPayment, "blocked",
-		"The buyer's payment was not confirmed by the deadline. Our team is reviewing the sale and will be in touch. Nobody has been charged.",
+		"The buyer's payment was not confirmed by the deadline. Our team is reviewing the sale and will be in touch. Nobody is charged for this.",
 		"overdue:"+occurrence)
 }
 
@@ -239,6 +245,11 @@ func (m *Module) begin(ctx context.Context, tx pgx.Tx, c casework.Case, in casew
 	q := store.New(tx)
 	st, err := q.LockSettlement(ctx, *c.SettlementID)
 	if err != nil {
+		return decision{}, err
+	}
+	if err := refuseOwnSale(ctx, tx, st.ID, in.By); errors.Is(err, errOwnSale) {
+		return decision{}, resolutionBlocked(errOwnSale.Message)
+	} else if err != nil {
 		return decision{}, err
 	}
 	roles, err := q.ListStaffRoles(ctx, in.By)
@@ -389,12 +400,14 @@ func (m *Module) resolveDispute(ctx context.Context, tx pgx.Tx, c casework.Case,
 	if in.PaymentDueAt != nil {
 		return resolutionBlocked("A payment deadline can only be set when extending the deadline of a default review.")
 	}
+	saleStatus := statusCancelled
 	switch {
 	case in.Dismiss, in.Code == outcomeUpholdSellerContinue:
 		status, err := m.releaseHold(ctx, tx, d)
 		if err != nil {
 			return err
 		}
+		saleStatus = status
 		if err := d.audit(ctx, tx, "settlement.hold_released", map[string]any{"status": status}); err != nil {
 			return err
 		}
@@ -417,7 +430,7 @@ func (m *Module) resolveDispute(ctx context.Context, tx pgx.Tx, c casework.Case,
 	} else {
 		code = &in.Code
 	}
-	outcome := disputeOutcomeText(string(status), code)
+	outcome := disputeOutcomeText(string(status), code, saleStatus)
 	title := m.lotTitle(ctx, tx, d.st.AuctionID)
 	for _, to := range []struct {
 		user uuid.UUID
@@ -457,6 +470,9 @@ func (m *Module) resolveDefaultReview(ctx context.Context, tx pgx.Tx, c casework
 		}
 		if err := d.audit(ctx, tx, "settlement.hold_released", map[string]any{"status": status}); err != nil {
 			return err
+		}
+		if closedForGood(status) {
+			return m.tellBoth(ctx, tx, d, "blocked", "The review of the late payment has been closed. The sale stays "+status+".")
 		}
 		return m.tellBoth(ctx, tx, d, "pending", "The review of the late payment has been closed and the sale continues.")
 
@@ -506,11 +522,14 @@ func (m *Module) resolveDefaultReview(ctx context.Context, tx pgx.Tx, c casework
 		if d.st.PaidAt != nil {
 			return resolutionBlocked("The buyer's payment has been confirmed, so the sale cannot be cancelled for non-payment. Dismiss the case instead.")
 		}
+		if closedForGood(d.st.Status) {
+			return resolutionBlocked("The sale is already " + d.st.Status + ". Dismiss the case instead.")
+		}
 		if _, err := m.cancelSale(ctx, tx, d, "The sale was cancelled because payment was not received by the deadline."); err != nil {
 			return err
 		}
 		return m.tellBoth(ctx, tx, d, "blocked",
-			"The sale has been cancelled because payment was not received by the deadline. Nobody has been charged.")
+			"The sale has been cancelled because payment was not received by the deadline. Nobody is charged for this.")
 	}
 	return errResolutionNotApplicable
 }
@@ -523,6 +542,15 @@ type exceptionDetails struct {
 
 // resolveSettlementException carries out the decision on a payment exception.
 func (m *Module) resolveSettlementException(ctx context.Context, tx pgx.Tx, c casework.Case, in casework.ResolveInput) error {
+	if c.SettlementID == nil {
+		// Money the provider received for an order we do not have (see
+		// openUnmatchedPayment). There is no sale to act on: finance staff settle it
+		// with the provider and close the case.
+		if in.PaymentDueAt == nil && (in.Dismiss || in.Code == outcomeManualReconcile) {
+			return nil
+		}
+		return resolutionBlocked("This payment belongs to no sale on record, so there is nothing here to retry or to cancel. Settle it with the provider and close the case as reconciled.")
+	}
 	d, err := m.begin(ctx, tx, c, in)
 	if err != nil {
 		return err
@@ -537,10 +565,9 @@ func (m *Module) resolveSettlementException(ctx context.Context, tx pgx.Tx, c ca
 
 	switch {
 	case in.Dismiss:
-		// The finding needed no decision; it stops being listed.
-		if _, err := q.ClearPaymentDiscrepanciesForCase(ctx, &c.ID); err != nil {
-			return err
-		}
+		// The case needed no decision. A finding behind it stays on the list, without
+		// a new case, until the two records agree: clearing it here would only have
+		// the next reconciliation find it again.
 		if err := d.audit(ctx, tx, "settlement.exception_dismissed", nil); err != nil {
 			return err
 		}
@@ -562,6 +589,11 @@ func (m *Module) resolveSettlementException(ctx context.Context, tx pgx.Tx, c ca
 				return err
 			}
 			queued++
+		}
+		// Should the two still disagree afterwards, the finding needs a case that is
+		// open: this one closes now.
+		if _, err := q.DetachPaymentDiscrepancies(ctx, &c.ID); err != nil {
+			return err
 		}
 		if err := d.audit(ctx, tx, "settlement.reconciliation_queued", map[string]any{"orders": queued}); err != nil {
 			return err

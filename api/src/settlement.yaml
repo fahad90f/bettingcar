@@ -890,9 +890,10 @@ components:
     PayoutStatus:
       type: string
       description: |
-        `not_due`: the handover is not complete. `due`: ready for finance staff to release.
-        `held`: withheld during a dispute or review. `released`: sent to the seller's
-        active payout destination.
+        `not_due`: the handover is not complete, or the sale was cancelled or refunded and
+        there are no proceeds. `due`: ready for finance staff to release. `held`: withheld
+        during a dispute or review. `released`: finance staff have recorded the transfer to
+        the seller's active payout destination.
       enum: [not_due, due, held, released]
     InvoiceKind:
       type: string
