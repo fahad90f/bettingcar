@@ -2,6 +2,7 @@
 
 import { useId, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import type { MediaAsset } from '@/components/uploads/upload';
+import { findingNumber } from '@/components/lot/condition-index.logic';
 import { FindingBadge } from '@/components/lot/finding-badge';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/typography';
@@ -62,7 +63,7 @@ export function MarkerEditor({
         {marker && (
           <button
             type="button"
-            aria-label={`Marker of fault ${seq}, ${describePoint(marker)}`}
+            aria-label={`Marker of fault ${findingNumber(seq)}, ${describePoint(marker)}`}
             aria-describedby={`${id}-help`}
             // Runtime position on the picture.
             style={{ left: percentStyle(marker.x), top: percentStyle(marker.y) }}

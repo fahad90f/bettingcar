@@ -46,7 +46,8 @@ export function UploadButton({
 }: UploadButtonProps) {
   const { draft, state } = useDraft();
   const input = useRef<HTMLInputElement>(null);
-  const busy = state.uploads.some((upload) => upload.place === place && upload.error === null);
+  const waiting =
+    !multiple && state.uploads.some((upload) => upload.place === place && upload.error === null);
 
   async function send(file: File) {
     const asset = await draft.upload(file, target, place, { replaces });
@@ -75,8 +76,10 @@ export function UploadButton({
         variant={variant}
         size={size}
         iconStart={<Icon icon={Upload} size="sm" />}
-        disabled={busy && !multiple}
-        onClick={() => input.current?.click()}
+        // Not `disabled`: while the file is sent the button keeps the keyboard focus.
+        aria-disabled={waiting || undefined}
+        className={waiting ? 'cursor-progress opacity-50' : undefined}
+        onClick={() => !waiting && input.current?.click()}
       >
         {children}
         <span className="sr-only">: {subject}</span>

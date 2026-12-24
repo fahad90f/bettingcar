@@ -19,6 +19,9 @@ type Role = Schema<'SellerTeamRole'>;
 
 const roles: Record<Role, string> = { agent: 'Agent', staff: 'Dealership staff' };
 
+/** Refusals that belong to the address that was entered. */
+const ABOUT_THE_ADDRESS = ['team_member_not_found', 'cannot_add_self', 'team_member_exists'];
+
 /** The accounts linked to the seller, each with the way to unlink it. */
 export function TeamMembers({ members }: { members: readonly Schema<'SellerTeamMember'>[] }) {
   const router = useRouter();
@@ -69,8 +72,13 @@ export function AddTeamMember() {
       form.reject({ email: 'Enter the email address of their account.' });
       return;
     }
-    const member = await form.run(() =>
-      unwrap(api.POST('/v1/seller/team', { body: { email: address, role } })),
+    const member = await form.run(
+      () => unwrap(api.POST('/v1/seller/team', { body: { email: address, role } })),
+      (error) => {
+        if (!ABOUT_THE_ADDRESS.includes(error.code) || !error.detail) return undefined;
+        form.reject({ email: error.detail });
+        return 'Check the email address.';
+      },
     );
     if (!member) return;
     announce(`${member.email} is in your team`);
