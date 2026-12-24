@@ -142,7 +142,9 @@ export default async function ViewingRequestsPage({
               </TextLink>
               .
             </>
-          ) : lot ? (
+          ) : !listing ? (
+            'Requests to see this car appear here.'
+          ) : listing.auction ? (
             'New requests arrive here, and we notify you of each.'
           ) : (
             'Approved bidders can ask once the auction is published.'

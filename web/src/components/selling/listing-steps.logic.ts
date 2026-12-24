@@ -79,6 +79,16 @@ export function neighbours(id: StepId): { previous?: ListingStep; next?: Listing
   return { previous: listingSteps[index - 1], next: listingSteps[index + 1] };
 }
 
+/**
+ * What a step is called. In a listing that is closed to changes there is nothing left to
+ * submit: the last step is the record of the submission.
+ */
+export function stepWords(step: ListingStep, closed: boolean): { label: string; lead: string } {
+  return closed && step.id === 'review'
+    ? { label: 'Submission', lead: 'When you sent it to staff, and the terms you accepted.' }
+    : { label: step.label, lead: step.lead };
+}
+
 /** The step that holds the field which a missing item, or a validation error, names. */
 export function stepOf(section: string, field: string): StepId {
   switch (section) {

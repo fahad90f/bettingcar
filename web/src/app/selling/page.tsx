@@ -85,9 +85,15 @@ export default async function SellingPage() {
         title="Selling"
         lead="Your cars, from the first draft to the handover."
         actions={
-          <LinkButton href={routes.sellingNewListing} variant={newcomer ? 'secondary' : 'primary'}>
-            List a car
-          </LinkButton>
+          // Somebody without a listing finds this button among the first steps.
+          recent.page.total > 0 && (
+            <LinkButton
+              href={routes.sellingNewListing}
+              variant={newcomer ? 'secondary' : 'primary'}
+            >
+              List a car
+            </LinkButton>
+          )
         }
       />
       <div className="flex flex-col gap-12">

@@ -6,7 +6,7 @@
 import { nextStepLine, settlementStatus } from '@/components/settlement/settlement-words';
 import type { ChecklistState } from '@/components/ui/checklist';
 import type { Schema } from '@/lib/api/types';
-import { formatCount } from '@/lib/format';
+import { bidsSoFar } from './listing-status.logic';
 
 export type TimelineListing = Pick<
   Schema<'SellerListing'>,
@@ -138,7 +138,7 @@ function auctionEntries(listing: TimelineListing, sale: TimelineSale | null): Ti
             id: 'live',
             title: 'Bidding ends',
             at: lot.ends_at,
-            text: `${formatCount(lot.bid_count, 'bid')} so far.`,
+            text: bidsSoFar(lot.bid_count),
           },
           'Live',
         ),
