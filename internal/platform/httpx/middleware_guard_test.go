@@ -325,6 +325,54 @@ func TestRequestsFromOurOwnProxiesAreNotLimitedByAddress(t *testing.T) {
 	}
 }
 
+// An IPv6 customer is handed a /64 or more and can use a new address for every
+// request, so the network is what counts.
+func TestRateLimitKeyOfAnIPv6ClientIsItsNetwork(t *testing.T) {
+	logger, _ := newLogger()
+	r := NewRouter(RouterOptions{Logger: logger, TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}})
+	var byIP, stream string
+	r.Handle("GET /keys", func(w http.ResponseWriter, req *http.Request) error {
+		byIP, stream = KeyByIP(req), ClientKey(req.Context())
+		return NoContent(w)
+	})
+	keyOf := func(address string) string {
+		serve(r, "GET", "/keys", "", header("X-Forwarded-For", address))
+		if byIP != stream {
+			t.Errorf("KeyByIP = %q but ClientKey = %q for %s", byIP, stream, address)
+		}
+		return byIP
+	}
+	one, other := keyOf("2001:db8:1:2::1"), keyOf("2001:db8:1:2:ffff:eeee:dddd:cccc")
+	if one != other {
+		t.Errorf("two addresses of one network have the keys %q and %q, want one bucket", one, other)
+	}
+	if neighbour := keyOf("2001:db8:1:3::1"); neighbour == one {
+		t.Errorf("another network shares the bucket %q", neighbour)
+	}
+	if a, b := keyOf("203.0.113.50"), keyOf("203.0.113.51"); a == b {
+		t.Errorf("two IPv4 clients share the bucket %q", a)
+	}
+}
+
+// Only a request that carries no address at all is our own. One that carries an
+// address nobody can read must not escape the limit by it.
+func TestAMalformedForwardedAddressIsStillLimited(t *testing.T) {
+	limiter := ratelimit.NewMemory(ratelimit.MemoryOptions{})
+	strict := ratelimit.Policy{Name: "strict", Limit: 1, Window: time.Hour}
+	logger, _ := newLogger()
+	r := NewRouter(RouterOptions{Logger: logger, TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}})
+	r.Handle("GET /x", ok, RateLimit(limiter, strict, KeyByIP))
+
+	// Counted against the web server itself, and against the proxy of ours named.
+	serve(r, "GET", "/x", "", header("X-Forwarded-For", "unknown"))
+	serve(r, "GET", "/x", "", header("X-Forwarded-For", "garbage, 192.0.2.7"))
+	for _, value := range []string{"unknown", "", "203.0.113.50, garbage", "garbage, 192.0.2.7"} {
+		if rec := serve(r, "GET", "/x", "", header("X-Forwarded-For", value)); rec.Code != http.StatusTooManyRequests {
+			t.Errorf("X-Forwarded-For %q escaped the limit: %d", value, rec.Code)
+		}
+	}
+}
+
 func TestRateLimitExemptsAnEmptyKey(t *testing.T) {
 	limiter := ratelimit.NewMemory(ratelimit.MemoryOptions{})
 	policy := ratelimit.Policy{Name: "strict", Limit: 1, Window: time.Hour}

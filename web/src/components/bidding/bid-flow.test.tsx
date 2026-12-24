@@ -661,7 +661,7 @@ describe('live changes', () => {
     expect(amountField()).toHaveValue('');
   });
 
-  it('updates the price for a visitor without announcing other people’s bids', async () => {
+  it('shows a visitor the new price, and reads out only the latest of several', async () => {
     const harness = renderBidding({ viewer: visitor });
     const panel = within(screen.getByRole('region', { name: 'Bidding on Lot 024' }));
     await panel.findByText('PKR 84,750');
@@ -669,8 +669,20 @@ describe('live changes', () => {
 
     expect(await panel.findByText('15 bids')).toBeInTheDocument();
     expect(panel.getByText('Current bid').nextElementSibling).toHaveTextContent('PKR 8,475,000');
-    await settle();
+    harness.server.rivalBid(harness.auctionId);
+    expect(await panel.findByText('16 bids')).toBeInTheDocument();
+    // The first of the two prices was replaced before it was read out.
     expect(harness.announced()).toBe('');
+    await waitFor(
+      () => expect(harness.announced()).toBe('New bid. The current bid is PKR 8,500,000.'),
+      { timeout: 2_000 },
+    );
+
+    // A bid straight after it waits: the price is not read out bid by bid.
+    harness.server.rivalBid(harness.auctionId);
+    expect(await panel.findByText('17 bids')).toBeInTheDocument();
+    await settle(900);
+    expect(harness.announced()).toBe('New bid. The current bid is PKR 8,500,000.');
   });
 
   it('shows and announces an extension once', async () => {

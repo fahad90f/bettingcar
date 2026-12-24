@@ -78,6 +78,36 @@ func (q *Queries) GetCaseSupportRequest(ctx context.Context, caseID *uuid.UUID) 
 	return i, err
 }
 
+const hasStakeInCase = `-- name: HasStakeInCase :one
+SELECT EXISTS (
+  SELECT 1 FROM cases c
+  LEFT JOIN auctions a ON a.id = c.auction_id
+  LEFT JOIN listings l ON l.id = c.listing_id
+  WHERE c.id = $1
+    AND (c.subject_user_id = $2::uuid
+         OR a.seller_user_id = $2::uuid
+         OR l.seller_user_id = $2::uuid
+         OR EXISTS (SELECT 1 FROM seller_team_members t
+                    WHERE t.member_user_id = $2::uuid
+                      AND t.seller_user_id IN (a.seller_user_id, l.seller_user_id))
+         OR EXISTS (SELECT 1 FROM bidding_flags f
+                    WHERE f.case_id = c.id AND $2::uuid = ANY (f.subject_user_ids))))
+`
+
+type HasStakeInCaseParams struct {
+	CaseID uuid.UUID
+	Staff  uuid.UUID
+}
+
+// Whether a member of staff is somebody the case is about, or is on the seller's side
+// of the lot it is about.
+func (q *Queries) HasStakeInCase(ctx context.Context, arg HasStakeInCaseParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasStakeInCase, arg.CaseID, arg.Staff)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listCaseFlagSubjects = `-- name: ListCaseFlagSubjects :many
 SELECT f.id AS flag_id, u.id AS user_id, u.display_name, u.email, ab.alias_no
 FROM bidding_flags f

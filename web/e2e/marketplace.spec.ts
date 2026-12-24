@@ -140,6 +140,113 @@ test.describe('two people on one lot', () => {
   });
 });
 
+test.describe('without a mouse, without motion, without sight', () => {
+  test('a bid can be prepared and abandoned with the keyboard alone', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Phones have no Tab key; the desktop run covers it');
+    const { path, bids } = await lotState(page, 33);
+    await signInAs(page, 'Omar Farooq', path);
+    await visit(page, path);
+    // The first stop is the way past the navigation.
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();
+    await page.keyboard.press('Enter');
+
+    const field = panel(page).getByRole('textbox', { name: /Your bid/ });
+    for (let stops = 0; stops < 60; stops += 1) {
+      await page.keyboard.press('Tab');
+      if (await field.evaluate((element) => element === document.activeElement)) break;
+    }
+    await expect(field).toBeFocused();
+    const outline = await field.evaluate((element) => {
+      const holder = element.parentElement!;
+      return [getComputedStyle(element), getComputedStyle(holder)].some(
+        (style) => style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) >= 2,
+      );
+    });
+    expect(outline, 'The focused field has a visible outline').toBe(true);
+
+    await page.keyboard.press('Tab');
+    await expect(panel(page).getByRole('button', { name: 'Use minimum' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    const reviewButton = panel(page).getByRole('button', { name: 'Review bid' });
+    for (let stops = 0; stops < 5; stops += 1) {
+      if (await reviewButton.evaluate((element) => element === document.activeElement)) break;
+      await page.keyboard.press('Tab');
+    }
+    await expect(reviewButton).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toBeVisible();
+    // Focus is inside the dialog, stays there, and comes back.
+    for (let stops = 0; stops < 12; stops += 1) {
+      await page.keyboard.press('Tab');
+      expect(
+        await dialog(page).evaluate((element) => element.contains(document.activeElement)),
+      ).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(reviewButton).toBeFocused();
+    expect((await lotState(page, 33)).bids).toBe(bids);
+  });
+
+  test('nothing moves when reduced motion is asked for', async ({ page, isMobile }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await visit(page, '/auctions');
+    if (isMobile) {
+      await page.getByRole('button', { name: /^Filters/ }).click();
+      await expect(dialog(page)).toBeVisible();
+    }
+    const moving = await page.evaluate(() =>
+      [...document.querySelectorAll('*')]
+        .map((element) => getComputedStyle(element))
+        .flatMap((style) => [
+          ...style.transitionDuration.split(','),
+          ...style.animationDuration.split(','),
+        ])
+        .map((value) => (value.trim().endsWith('ms') ? 0.001 : 1) * Number.parseFloat(value))
+        .filter((seconds) => seconds > 0.02),
+    );
+    expect(moving).toEqual([]);
+  });
+
+  test('a new bid is read out once, and the countdown never is', async ({
+    page,
+    browser,
+    isMobile,
+  }) => {
+    const lotNumber = isMobile ? 38 : 37;
+    const before = await lotState(page, lotNumber);
+    await visit(page, before.path);
+    await page.evaluate(() => {
+      const heard: string[] = [];
+      (window as unknown as { heard: string[] }).heard = heard;
+      const regions = '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"]';
+      new MutationObserver((changes) => {
+        for (const change of changes) {
+          const element =
+            change.target instanceof Element ? change.target : change.target.parentElement;
+          const text = element?.closest(regions)?.textContent?.trim();
+          if (text && heard.at(-1) !== text) heard.push(text);
+        }
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    const heard = () => page.evaluate(() => (window as unknown as { heard: string[] }).heard);
+    // Several seconds pass on the countdown.
+    await page.waitForTimeout(3_500);
+    expect(await heard()).toEqual([]);
+
+    const rival = await (await browser.newContext()).newPage();
+    await signInAs(rival, 'Zainab Malik', before.path);
+    await (await review(rival, isMobile, before.minimum)).click();
+    await expect(panel(page).getByText(pkr(before.minimum), { exact: true }).first()).toBeVisible();
+    await expect.poll(heard).toHaveLength(1);
+    expect((await heard())[0]).toContain(before.minimum.toLocaleString('en-US'));
+  });
+});
+
 test.describe('the catalogue', () => {
   test('filters are shareable, removable and survive a visit to a lot', async ({
     page,

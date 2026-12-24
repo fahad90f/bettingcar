@@ -88,9 +88,11 @@ func (a *App) ready(w http.ResponseWriter, r *http.Request) error {
 // that the previous release keeps working until it is replaced.
 func (a *App) checkMigrations(ctx context.Context) error {
 	var applied int
+	// Asked through a function because the runtime role may not read the history
+	// itself (migration 00012).
 	err := a.deps.Pool.QueryRow(ctx,
-		`SELECT count(DISTINCT version_id) FROM `+goose.DefaultTablename+`
-		 WHERE is_applied AND version_id = ANY($1::bigint[])`, a.migrations).Scan(&applied)
+		`SELECT count(*) FROM alder_applied_migrations() AS version WHERE version = ANY($1::bigint[])`,
+		a.migrations).Scan(&applied)
 	if err != nil {
 		return fmt.Errorf("reading the migration history (has `alder migrate up` been run?): %w", err)
 	}

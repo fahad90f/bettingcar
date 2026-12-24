@@ -56,7 +56,10 @@ func TestReadinessFollowsTheSchema(t *testing.T) {
 	}
 
 	// A database one migration behind this build is not ready for it.
-	if _, err := h.Pool.Exec(ctx, `DELETE FROM goose_db_version WHERE version_id = (SELECT max(version_id) FROM goose_db_version)`); err != nil {
+	var latest int64
+	if err := h.Pool.QueryRow(ctx, `
+		DELETE FROM goose_db_version WHERE version_id = (SELECT max(version_id) FROM goose_db_version)
+		RETURNING version_id`).Scan(&latest); err != nil {
 		t.Fatal(err)
 	}
 	behind := h.GET(t, "/readyz").RequireStatus(t, http.StatusServiceUnavailable)
@@ -70,9 +73,7 @@ func TestReadinessFollowsTheSchema(t *testing.T) {
 
 	// A database a newer release has migrated further is still current.
 	if _, err := h.Pool.Exec(ctx, `
-		INSERT INTO goose_db_version (version_id, is_applied)
-		SELECT v, true FROM (SELECT max(version_id) + 1 FROM goose_db_version
-		                     UNION ALL SELECT max(version_id) + 2 FROM goose_db_version) AS next(v)`); err != nil {
+		INSERT INTO goose_db_version (version_id, is_applied) VALUES ($1, true), ($1 + 1, true)`, latest); err != nil {
 		t.Fatal(err)
 	}
 	if got := readiness(t, h.GET(t, "/readyz")); got != "ready database=ok migrations=ok" {

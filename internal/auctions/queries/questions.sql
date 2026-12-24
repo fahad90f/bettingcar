@@ -164,7 +164,11 @@ WHERE q.id = sqlc.arg(question_id);
 -- name: LockQuestionForModeration :one
 -- The question under decision, locked so that two moderators cannot both decide
 -- it. seller_user_id is who is asked to answer once the question is published.
-SELECT q.id, q.auction_id, q.status, q.answer_status, q.asker_user_id, a.seller_user_id, a.listing_id
+-- is_party says that the moderator asked it or is on the seller's side.
+SELECT q.id, q.auction_id, q.status, q.answer_status, q.asker_user_id, a.seller_user_id, a.listing_id,
+       (sqlc.arg(moderator)::uuid IN (q.asker_user_id, a.seller_user_id)
+        OR EXISTS (SELECT 1 FROM seller_team_members t
+                   WHERE t.seller_user_id = a.seller_user_id AND t.member_user_id = sqlc.arg(moderator)::uuid))::boolean AS is_party
 FROM lot_questions q
 JOIN auctions a ON a.id = q.auction_id
 WHERE q.id = sqlc.arg(question_id)

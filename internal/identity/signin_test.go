@@ -335,6 +335,48 @@ func TestSignInRateLimits(t *testing.T) {
 	}
 }
 
+// Somebody who knows a bidder's address must not be able to keep them out of an
+// auction by failing to sign in as them: a network the account has been used from
+// is counted by itself.
+func TestFailuresFromElsewhereDoNotLockTheHolderOut(t *testing.T) {
+	t.Parallel()
+	h := testkit.NewApp(t, testkit.WithRealRateLimits())
+	m := signUp(t, h)
+	home, in := signIn(t, h, m.Email, m.Password)
+	in.RequireStatus(t, http.StatusOK)
+	attempt := func(c *testkit.Client, password string) *testkit.Response {
+		return c.POST(t, "/v1/auth/sign-in", map[string]any{"email": m.Email, "password": password})
+	}
+
+	for i := 0; ; i++ {
+		_, miss := signIn(t, h, m.Email, "guessing from elsewhere")
+		if miss.Status == http.StatusTooManyRequests {
+			break
+		}
+		want(t, miss, http.StatusUnauthorized, "invalid_credentials")
+		if i > identity.LockoutThreshold {
+			t.Fatal("guessing from ever new addresses is never refused")
+		}
+	}
+	// The account stays closed to a new address, and open to the one it knows.
+	_, elsewhere := signIn(t, h, m.Email, m.Password)
+	want(t, elsewhere, http.StatusTooManyRequests, "rate_limited")
+	attempt(home, m.Password).RequireStatus(t, http.StatusOK)
+
+	// Knowing the account is no licence to guess: the same limit applies there.
+	for i := 0; ; i++ {
+		miss := attempt(home, "guessing from home")
+		if miss.Status == http.StatusTooManyRequests {
+			break
+		}
+		want(t, miss, http.StatusUnauthorized, "invalid_credentials")
+		if i > identity.LockoutThreshold {
+			t.Fatal("guessing from a known address is never refused")
+		}
+	}
+	want(t, attempt(home, m.Password), http.StatusTooManyRequests, "rate_limited")
+}
+
 // withTOTP returns a member with a confirmed authenticator.
 func withTOTP(t *testing.T, h *testkit.Harness) (m member, secret string, recoveryCodes []string) {
 	t.Helper()

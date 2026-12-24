@@ -425,6 +425,14 @@ func TestDeployedEnvironmentsRefuseLocalConveniences(t *testing.T) {
 			"WEBAUTHN_RP_ORIGINS must use https when APP_ENV is %s"},
 		{"workers inside the API", map[string]string{"RUN_WORKERS_IN_API": "true"},
 			"RUN_WORKERS_IN_API must be false when APP_ENV is %s: run `alder worker` as its own process"},
+		{"mail in clear text", map[string]string{"SMTP_STARTTLS": "false"},
+			"SMTP_STARTTLS must be true when APP_ENV is %s, unless the relay is on this machine: password links would travel in clear text"},
+		{"every IPv4 address a trusted proxy", map[string]string{"TRUSTED_PROXY_CIDRS": "10.0.0.0/8,0.0.0.0/0"},
+			"TRUSTED_PROXY_CIDRS must not contain 0.0.0.0/0 when APP_ENV is %s: any caller could choose the address it is counted under"},
+		{"every IPv6 address a trusted proxy", map[string]string{"TRUSTED_PROXY_CIDRS": "::/0"},
+			"TRUSTED_PROXY_CIDRS must not contain ::/0 when APP_ENV is %s: any caller could choose the address it is counted under"},
+		{"photographs over plain HTTP", map[string]string{"MEDIA_PUBLIC_BASE_URL": "http://media.alder.example"},
+			"MEDIA_PUBLIC_BASE_URL must use https when APP_ENV is %s"},
 	}
 	for _, env := range []string{"staging", "production"} {
 		for _, tt := range tests {
@@ -445,6 +453,16 @@ func TestLocalConveniencesAreAllowedLocally(t *testing.T) {
 		vars := with(localVars(), map[string]string{"APP_ENV": env, "RUN_WORKERS_IN_API": "true"})
 		if err := parse(vars, false).Validate(); err != nil {
 			t.Errorf("%s: %v", env, err)
+		}
+	}
+}
+
+// A relay on the same machine takes the mail over the loopback interface.
+func TestADeployedServiceMayUseALocalRelayInClearText(t *testing.T) {
+	for _, host := range []string{"localhost", "127.0.0.1", "::1"} {
+		vars := with(productionVars(), map[string]string{"SMTP_HOST": host, "SMTP_STARTTLS": "false"})
+		if err := parse(vars, false).Validate(); err != nil {
+			t.Errorf("%s: %v", host, err)
 		}
 	}
 }

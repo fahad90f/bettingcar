@@ -342,9 +342,11 @@ func (j *journey) approvedListing(seller, reviewer *person) string {
 	}, http.StatusCreated)
 	approved := reviewer.send(http.MethodPost, review+"/review", map[string]any{"decision": "approved", "reason": journeyReason}, http.StatusOK)
 	j.want("status after the review", approved["status"], "approved")
-	j.eventually("publishing the photographs", 20*time.Second, func() bool {
-		return seller.get("/v1/media/" + photos[0].String())["status"] == "published"
-	})
+	for _, photo := range photos {
+		j.eventually("publishing the photographs", 20*time.Second, func() bool {
+			return seller.get("/v1/media/" + photo.String())["status"] == "published"
+		})
+	}
 	return id
 }
 
@@ -365,7 +367,12 @@ func (j *journey) publishedAuction(manager *person, listing string, openFor, ext
 		j.t.Fatal(err)
 	}
 	published := manager.send(http.MethodPost, "/v1/admin/auctions/"+id+"/publish", map[string]any{"reason": journeyReason}, http.StatusOK)
-	j.eventually("the start of the auction", 10*time.Second, func() bool { return j.state(id)["phase"] == "live" })
+	// The phase follows the clock; the status follows the worker, whose change also
+	// makes quotes issued before it stale.
+	j.eventually("the start of the auction", 10*time.Second, func() bool {
+		state := j.state(id)
+		return state["phase"] == "live" && state["status"] == "live"
+	})
 	return id, published["lot_number"]
 }
 

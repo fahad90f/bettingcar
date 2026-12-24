@@ -2,8 +2,10 @@ package migrate_test
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -98,13 +100,17 @@ func TestStatusOnAFreshDatabase(t *testing.T) {
 	if len(status) != embeddedMigrations(t) {
 		t.Fatalf("Status lists %d migrations, want %d", len(status), embeddedMigrations(t))
 	}
+	previous := int64(0)
 	for i, m := range status {
 		if m.Applied || !m.AppliedAt.IsZero() {
 			t.Errorf("%s reported as applied on an empty database", m.Name)
 		}
-		if m.Version != int64(i+1) {
-			t.Errorf("status[%d].Version = %d, want migrations in order", i, m.Version)
+		// Numbers are handed out before the work is merged, so one may be missing;
+		// the order and the match with the file name are what the runner relies on.
+		if m.Version <= previous || !strings.HasPrefix(m.Name, fmt.Sprintf("%05d_", m.Version)) {
+			t.Errorf("status[%d] = %s with version %d after %d, want migrations in order", i, m.Name, m.Version, previous)
 		}
+		previous = m.Version
 	}
 	if status[0].Name != "00001_foundation.sql" {
 		t.Errorf("first migration = %q", status[0].Name)

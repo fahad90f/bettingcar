@@ -270,6 +270,20 @@ func metaOf(r *http.Request) requestMeta {
 	return requestMeta{ip: httpx.ClientIPFrom(r.Context()), userAgent: r.UserAgent()}
 }
 
+// network is the part of the address that stays with one customer: all of an IPv4
+// address, and the /64 of an IPv6 one.
+func (rm requestMeta) network() (netip.Prefix, bool) {
+	addr := rm.ipPtr()
+	if addr == nil {
+		return netip.Prefix{}, false
+	}
+	bits := 32
+	if addr.Is6() {
+		bits = 64
+	}
+	return netip.PrefixFrom(*addr, bits).Masked(), true
+}
+
 func (rm requestMeta) ipPtr() *netip.Addr {
 	if !rm.ip.IsValid() {
 		return nil

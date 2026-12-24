@@ -292,6 +292,29 @@ func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (GetUserRow, error)
 	return i, err
 }
 
+const hasSignedInFrom = `-- name: HasSignedInFrom :one
+SELECT EXISTS (
+  SELECT 1 FROM auth_events e
+  WHERE e.email = $1::citext
+    AND e.kind = 'login_succeeded'
+    AND e.ip <<= $2::cidr
+    AND e.occurred_at > clock_timestamp() - $3::interval)
+`
+
+type HasSignedInFromParams struct {
+	Email    string
+	Network  netip.Prefix
+	Lookback time.Duration
+}
+
+// Whether the account behind an address has been signed in to from a network lately.
+func (q *Queries) HasSignedInFrom(ctx context.Context, arg HasSignedInFromParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSignedInFrom, arg.Email, arg.Network, arg.Lookback)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const markEmailVerified = `-- name: MarkEmailVerified :execrows
 UPDATE users SET email_verified_at = COALESCE(email_verified_at, clock_timestamp())
 WHERE id = $1 AND email = $2::citext AND status = 'active'
@@ -348,18 +371,20 @@ FROM (
   FROM auth_events e
   WHERE e.email = $2::citext
     AND e.kind = 'login_failed'
+    AND ($3::cidr IS NULL OR e.ip <<= $3::cidr)
     AND e.occurred_at > clock_timestamp() - $1::interval
     AND e.occurred_at > COALESCE((SELECT max(s.occurred_at) FROM auth_events s
                                   WHERE s.email = $2::citext
                                     AND s.kind IN ('login_succeeded', 'password_reset_completed')), '-infinity')
   ORDER BY e.occurred_at DESC
-  LIMIT $3
+  LIMIT $4
 ) f
 `
 
 type RecentLoginFailuresParams struct {
 	Lookback    time.Duration
 	Email       string
+	Network     *netip.Prefix
 	MaxFailures int32
 }
 
@@ -371,9 +396,14 @@ type RecentLoginFailuresRow struct {
 // The most recent failed sign-ins for an address since its last success, at most
 // max_failures of them, and how long the oldest still counts. It reads
 // auth_events by address, so an address without an account is throttled exactly
-// like one with.
+// like one with. With a network, only failures from that network count.
 func (q *Queries) RecentLoginFailures(ctx context.Context, arg RecentLoginFailuresParams) (RecentLoginFailuresRow, error) {
-	row := q.db.QueryRow(ctx, recentLoginFailures, arg.Lookback, arg.Email, arg.MaxFailures)
+	row := q.db.QueryRow(ctx, recentLoginFailures,
+		arg.Lookback,
+		arg.Email,
+		arg.Network,
+		arg.MaxFailures,
+	)
 	var i RecentLoginFailuresRow
 	err := row.Scan(&i.Failures, &i.RemainingSeconds)
 	return i, err

@@ -131,7 +131,9 @@ func hasBody(r *http.Request) bool {
 // request from the limit.
 type KeyFunc func(r *http.Request) string
 
-// KeyByIP buckets requests by client address (see ClientIPFrom).
+// KeyByIP buckets requests by client address (see ClientIPFrom), and those from
+// IPv6 by /64 network: a customer is handed at least that much and can use a new
+// address in it for every request.
 //
 // A request whose client address is one of the router's trusted proxies is exempt.
 // Such a request was made by our own infrastructure without a browser address: a
@@ -150,10 +152,17 @@ func KeyByIP(r *http.Request) string {
 	return ipKey(st.clientIP)
 }
 
+// ClientKey names the client of a request for anything else counted per client, such
+// as open event streams. It is the bucket of KeyByIP, without its exemption.
+func ClientKey(ctx context.Context) string { return ipKey(ClientIPFrom(ctx)) }
+
 func ipKey(addr netip.Addr) string {
 	if !addr.IsValid() {
 		// An unknown peer still shares one bucket rather than escaping the limit.
 		return "ip:unknown"
+	}
+	if addr.Is6() && !addr.Is4In6() {
+		return "ip:" + netip.PrefixFrom(addr.WithZone(""), 64).Masked().String()
 	}
 	return "ip:" + addr.String()
 }

@@ -20,6 +20,15 @@ const nextConfig: NextConfig = {
   compress: true,
   turbopack: { root: repositoryRoot },
   outputFileTracingRoot: repositoryRoot,
+  async headers() {
+    // The build assets are the only answers src/proxy.ts does not see.
+    return [
+      {
+        source: '/_next/:path*',
+        headers: [{ key: 'X-Content-Type-Options', value: 'nosniff' }],
+      },
+    ];
+  },
   async rewrites() {
     // Keeps the browser same-origin with the API. Resolved when the app is built.
     return [{ source: '/api/:path*', destination: `${apiInternalUrl}/:path*` }];
