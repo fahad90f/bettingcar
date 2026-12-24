@@ -398,7 +398,9 @@ func TestNothingConfidentialLeavesInANotification(t *testing.T) {
 				t.Errorf("%s contains %s (%q)", where, what, value)
 			}
 		}
-		prose := urlInText.ReplaceAllString(text, "")
+		// The recipient's own name and address are random here and may look like a
+		// number; they are theirs to read.
+		prose := strings.NewReplacer(user.Email, "", user.DisplayName, "").Replace(urlInText.ReplaceAllString(text, ""))
 		if found := uuidPattern.FindString(prose); found != "" {
 			t.Errorf("%s shows an identifier: %s", where, found)
 		}

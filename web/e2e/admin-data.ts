@@ -18,7 +18,8 @@ export type StaffRole =
 
 type Json = Record<string, unknown>;
 
-const PASSWORD = 'correct-horse-battery-9';
+/** The password of every account made here. */
+export const PASSWORD = 'correct-horse-battery-9';
 const REASON = 'Checked against the documents provided.';
 const MEDIA = path.join(import.meta.dirname, '../../seed/demo/media');
 const PDF = Buffer.from(

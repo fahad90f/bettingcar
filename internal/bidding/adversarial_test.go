@@ -539,11 +539,14 @@ func TestSuspensionMeetsAClose(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)
 	engine := newEngineWithSettlement(h)
-	auction, seller := overdueLot(t, h, 0)
 	// The sale refers to the winner first and the seller second; the accounts are
-	// locked by id. The two orders differ when the winner has the higher id.
+	// locked by id. The two orders differ when the winner has the higher id, which is
+	// so for every second pair: both are drawn again, because a seller with a very
+	// high id would otherwise need thousands of winners.
+	auction, seller := overdueLot(t, h, 0)
 	winner := h.ApprovedBidder(t)
 	for bytes.Compare(winner.ID[:], seller.ID[:]) < 0 {
+		auction, seller = overdueLot(t, h, 0)
 		winner = h.ApprovedBidder(t)
 	}
 	h.AcceptTerms(t, winner, auction)

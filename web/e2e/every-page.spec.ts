@@ -1,6 +1,6 @@
-import type { Page } from '@playwright/test';
 import { expect, expectAccessible, expectNoHorizontalOverflow, test, visit } from './fixtures';
 import { signInAs } from './support/demo';
+import { kindOf, linksOf } from './support/walk';
 
 /*
  * Walks the application as one kind of person after another, following every link they
@@ -8,24 +8,6 @@ import { signInAs } from './support/demo';
  * WCAG 2.2 AA as far as axe can tell, it fits the narrowest screen and it logs no
  * errors. Nothing on the pages is pressed, so the walk changes nothing.
  */
-
-/** Pages that differ only by a record or a query are one kind of page. */
-function kindOf(url: URL): string {
-  return url.pathname
-    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, ':id')
-    .replace(/^\/lots\/[^/]+/, '/lots/:slug')
-    .replace(/^\/legal\/([^/]+)\/[^/]+/, '/legal/$1/:version');
-}
-
-async function linksOf(page: Page): Promise<URL[]> {
-  const origin = new URL(page.url()).origin;
-  const addresses = await page
-    .locator('a[href]')
-    .evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href));
-  return addresses
-    .map((address) => new URL(address))
-    .filter((url) => url.origin === origin && !/^\/(api|media|dev)\b/.test(url.pathname));
-}
 
 const people = [
   { who: 'a visitor', start: ['/', '/photo-credits', '/recover'], atLeast: 20 },
