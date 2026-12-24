@@ -4,6 +4,7 @@
  *   const session = await getSession();          // never throws, never redirects
  *   const session = await requireUser();         // or redirects to /sign-in?next=...
  *   const session = await requireStaff();        // or 404 for everyone else
+ *   const session = await requireStaff('listings.review');   // or 404 without it
  *
  * These helpers decide what to render. They are not the access control: the API
  * authorises every request on its own.
@@ -18,6 +19,7 @@ import { apiErrorFromFailure } from '@/lib/api/errors';
 import { forwardedHeaders } from '@/lib/api/server';
 import type { Schema } from '@/lib/api/types';
 import { apiInternalUrl } from '@/lib/env';
+import { can, type StaffPermission } from '@/lib/permissions';
 import { routes, safeNextPath, signInPath } from '@/lib/routes';
 
 /*
@@ -37,6 +39,8 @@ const sessionSchema = z.object({
     .nullable(),
   /** Staff roles held by the account. Empty for buyers and sellers. */
   roles: z.array(z.string()),
+  /** Everything the roles grant together, such as `listings.review`. Empty for others. */
+  permissions: z.array(z.string()),
   is_staff: z.boolean(),
   email_verified: z.boolean(),
   phone_verified: z.boolean(),
@@ -54,12 +58,6 @@ type SessionData = z.infer<typeof sessionSchema>;
 // type no longer provides a field that the schema above reads.
 type AssertTrue<T extends true> = T;
 type _SessionFollowsContract = AssertTrue<Schema<'Session'> extends SessionData ? true : false>;
-
-/** A staff role, as the contract names them. */
-export type StaffRole = Schema<'StaffRole'>;
-
-/** Holds every staff permission (docs/ARCHITECTURE.md, "Staff roles and permissions"). */
-const ADMIN_ROLE: StaffRole = 'admin';
 
 export type SessionUser = NonNullable<SessionData['user']>;
 
@@ -125,24 +123,17 @@ export async function requireUser(returnTo?: string): Promise<SignedInSession> {
   redirect(signInPath(returnTo ? safeNextPath(returnTo) : await currentPath()));
 }
 
-function holdsAnyRole(session: SignedInSession, roles: readonly StaffRole[]): boolean {
-  const accepted = new Set<string>([ADMIN_ROLE, ...roles]);
-  return session.roles.some((role) => accepted.has(role));
-}
-
 /**
  * Returns the session of a signed-in member of staff. Visitors are sent to sign in.
- * Signed-in accounts without a staff role (or without one of `roles`) get the
- * not-found page, so the staff area does not reveal itself. Staff who have not yet
- * passed a second factor, which every staff route requires, are sent to set one up.
+ * Signed-in accounts without a staff role get the not-found page, so the staff area does
+ * not reveal itself, and so does staff whose roles grant none of the permissions the
+ * page asks for. Staff who have not yet passed a second factor, which every staff route
+ * requires, are sent to set one up.
  */
-export async function requireStaff(
-  roles?: readonly StaffRole[],
-  returnTo?: string,
-): Promise<SignedInSession> {
-  const session = await requireUser(returnTo);
-  const allowed = roles ? holdsAnyRole(session, roles) : session.is_staff;
-  if (!allowed) notFound();
+export async function requireStaff(...anyOf: readonly StaffPermission[]): Promise<SignedInSession> {
+  const session = await requireUser();
+  if (!session.is_staff) notFound();
   if (session.mfa.required && !session.mfa.verified) redirect(routes.accountSecurity);
+  if (anyOf.length > 0 && !can(session, ...anyOf)) notFound();
   return session;
 }

@@ -284,20 +284,28 @@ Public: `/`, `/auctions` (live), `/auctions/upcoming`, `/results`, `/lots/[slug]
 Auth: `/sign-in`, `/sign-up`, `/recover`, `/recover/reset`, `/verify/email`, `/verify/contact`.
 
 Buyer: `/watchlist`, `/account`, `/account/bids`, `/account/saved-searches`,
-`/account/wins`, `/account/wins/[id]`, `/account/invoices/[id]`, `/account/notifications`,
-`/account/settings`, `/account/security`, `/account/bidder-approval`.
+`/account/wins`, `/account/wins/[id]`, `/account/invoices/[id]`, `/account/viewings`,
+`/account/notifications`, `/account/settings`, `/account/security`,
+`/account/bidder-approval`.
 
-Seller: `/selling`, `/selling/profile`, `/selling/payout`, `/selling/listings/new`,
-`/selling/listings/[id]`, `/selling/listings/[id]/edit/[step]`, `/selling/sales/[id]`,
+Seller: `/selling`, `/selling/profile`, `/selling/team`, `/selling/payout`,
+`/selling/listings`, `/selling/listings/new`, `/selling/listings/[id]`,
+`/selling/listings/[id]/edit/[step]`, `/selling/listings/[id]/questions`,
+`/selling/listings/[id]/viewing-requests`, `/selling/sales`, `/selling/sales/[id]`,
 `/selling/statements/[id]`.
 
-Staff: `/admin`, `/admin/reviews/sellers`, `/admin/reviews/bidders`,
-`/admin/reviews/listings`, `/admin/reviews/listings/[id]`, `/admin/auctions`,
-`/admin/auctions/[id]`, `/admin/questions`, `/admin/cases`, `/admin/cases/[id]`,
-`/admin/settlements`, `/admin/settlements/[id]`, `/admin/approvals`, `/admin/records`,
-`/admin/users/[id]`, `/admin/audit`, `/admin/staff`.
+Staff: `/admin`, `/admin/sellers`, `/admin/bidders`, `/admin/listings`, `/admin/auctions`,
+`/admin/auctions/new`, `/admin/questions`, `/admin/flags`, `/admin/cases`,
+`/admin/approvals`, `/admin/payout-destinations`, `/admin/settlements`,
+`/admin/reconciliation`, `/admin/search`, `/admin/users`, `/admin/staff`, `/admin/audit`.
+A queue whose records have a page of their own keeps it below the queue
+(`/admin/cases/[id]`).
 
-Local only: `/dev`, `/dev/mailbox`, `/dev/accounts`, `/dev/styleguide`.
+Local only: `/dev`, `/dev/accounts`, `/dev/mailbox`, `/dev/sandbox-payments/[token]`,
+`/dev/styleguide`, `/dev/lot`, `/dev/bidding`. They answer 404 anywhere else.
+
+`web/e2e/every-page.spec.ts` follows every link each kind of person is shown and checks the
+pages it reaches.
 
 ### Display rules
 

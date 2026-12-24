@@ -77,7 +77,11 @@ export function useFreshAuth(): {
   };
 }
 
-function FreshAuthForm({ onVerified }: { onVerified: () => void }) {
+/**
+ * Asks for the password or a passkey, inside a dialog whose title and description say
+ * why. "Cancel" closes that dialog.
+ */
+export function FreshAuthForm({ onVerified }: { onVerified: () => void }) {
   const form = useSubmission();
   const passkeys = usePasskeySupport();
   const [needsCode, setNeedsCode] = useState(false);

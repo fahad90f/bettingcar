@@ -30,13 +30,15 @@ to do the thing or marks it as a draft or a sample.
 | 16 | **Support hours and response times** for disputes and overdue payments. | Not stated anywhere |
 | 17 | **Closing an account.** Terms 18.5 promise it; there is no self-service for it yet. | By support request |
 | 18 | **Monitoring and on-call.** Where logs and metrics go and who is woken. | JSON logs, health endpoints and the signals on `/admin` |
+| 19 | **Lots that end during an outage.** Deadlines are fixed. A lot whose deadline passes while the service is down closes with the bids it had as soon as a worker runs, and staff cannot hold it or give it a new deadline. Decide what is fair, put it in the auction rules, then build it with two-person approval. | Closes on the recorded bids; `docs/security/backup-and-restore.md`, section 5 |
+| 20 | **High bids.** From which amount a bidder proves again who they are, how recent that has to be, and whether a second factor or a deposit is required as well. | Password or passkey from PKR 10,000,000, at most an hour old: `bidding.high_bid` in `config/market.json` |
 
 ## Needs an independent review
 
 - A penetration test of the deployed system, including the edge configuration.
 - The auction engine and settlement by somebody who did not build them.
 - The legal drafts, the privacy notice and the retention schedule by counsel in Pakistan.
-- Accessibility with people who use assistive technology; automated checks find perhaps a
-  third of what matters.
+- Accessibility with people who use assistive technology. The automated checks and keyboard
+  tests here find only part of what matters.
 - Load at the scale you expect: the tests prove correctness under contention on one machine,
   not capacity.

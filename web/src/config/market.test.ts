@@ -49,6 +49,10 @@ const schema = z.object({
     extension_seconds: z.number().int().positive(),
     bid_unit_minor: minor,
     quote_ttl_seconds: z.number().int().positive(),
+    high_bid: z.object({
+      from_minor: z.number().int().positive(),
+      verified_within_seconds: z.number().int().positive(),
+    }),
     default_increment_ladder: z.array(
       z.object({ up_to_minor: minor.nullable(), increment_minor: minor }),
     ),

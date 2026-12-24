@@ -69,7 +69,7 @@ type searchResult struct {
 // routes are listed in docs/ARCHITECTURE.md).
 var consolePages = map[string]string{
 	searchUser:       "/admin/users/",
-	searchListing:    "/admin/reviews/listings/",
+	searchListing:    "/admin/listings/",
 	searchAuction:    "/admin/auctions/",
 	searchSettlement: "/admin/settlements/",
 	searchCase:       "/admin/cases/",

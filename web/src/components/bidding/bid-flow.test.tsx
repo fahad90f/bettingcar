@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { priceBid } from '@/test/fake-auction-server';
+import { priceBid, SIMULATED_PASSWORD } from '@/test/fake-auction-server';
 import { blockers, lot024Estimate, UNMET_RESERVE, visitor } from '@/test/fixtures/bidding';
 import { renderBidding, resetBidding, settle } from '@/test/bidding-harness';
 import { BidBar } from './bid-bar';
@@ -244,6 +244,58 @@ describe('the buyer terms', () => {
     await waitFor(() => expect(dialog()).toHaveAccessibleName('Accept the buyer terms'));
     expect(harness.quoteRequests()).toBe(1);
     expect(screen.queryByRole('button', { name: /^Place bid of/ })).toBeNull();
+  });
+});
+
+describe('a high bid', () => {
+  const HIGH = '10,000,000';
+
+  async function askForReview(options: Parameters<typeof renderBidding>[0] = {}) {
+    const harness = renderBidding({ viewer: { verified: false }, ...options });
+    await harness.user.type(amountField(), HIGH);
+    await harness.user.click(reviewBid());
+    await screen.findByRole('dialog', { name: 'Confirm it is you' });
+    return harness;
+  }
+
+  it('asks who is bidding before the costs are shown, and still needs the final button', async () => {
+    const harness = await askForReview();
+    expect(dialog()).toHaveAccessibleDescription(/nothing has been placed/);
+    expect(screen.queryByRole('button', { name: /^Place bid of/ })).toBeNull();
+
+    await harness.user.type(screen.getByLabelText('Password'), 'not my password');
+    await harness.user.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('The password is not correct.')).toBeInTheDocument();
+    expect(harness.quoteRequests()).toBe(1);
+
+    await harness.user.clear(screen.getByLabelText('Password'));
+    await harness.user.type(screen.getByLabelText('Password'), SIMULATED_PASSWORD);
+    await harness.user.click(screen.getByRole('button', { name: 'Confirm' }));
+    const place = await finalButton(`Place bid of PKR ${HIGH}`);
+    expect(harness.quoteRequests()).toBe(2);
+    expect(harness.bidRequests()).toHaveLength(0);
+
+    await settle(60);
+    await harness.user.click(place);
+    expect(await screen.findByRole('dialog', { name: 'Bid accepted' })).toBeInTheDocument();
+    expect(harness.bidRequests()).toHaveLength(1);
+  });
+
+  it('keeps the amount and places nothing when the person changes their mind', async () => {
+    const harness = await askForReview();
+    await harness.user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(amountField()).toHaveValue(HIGH);
+    expect(harness.bidRequests()).toHaveLength(0);
+  });
+
+  it('stops asking when bidding ends in the meantime', async () => {
+    const harness = await askForReview({ endsInMs: 1_200, timings: { pollIntervalMs: 100 } });
+    expect(
+      await screen.findByRole('dialog', { name: 'Bidding has closed' }, { timeout: 3_000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    expect(harness.bidRequests()).toHaveLength(0);
   });
 });
 

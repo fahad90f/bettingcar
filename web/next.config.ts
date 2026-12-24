@@ -21,11 +21,24 @@ const nextConfig: NextConfig = {
   turbopack: { root: repositoryRoot },
   outputFileTracingRoot: repositoryRoot,
   async headers() {
-    // The build assets are the only answers src/proxy.ts does not see.
+    // The build assets are the only answers src/proxy.ts does not see. Browsers ignore
+    // Strict-Transport-Security on a plain HTTP answer, so local use is not affected.
     return [
       {
         source: '/_next/:path*',
-        headers: [{ key: 'X-Content-Type-Options', value: 'nosniff' }],
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
+        ],
+      },
+      {
+        source: '/_next/static/:path*',
+        headers: [
+          {
+            key: 'Content-Security-Policy',
+            value: "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+          },
+        ],
       },
     ];
   },

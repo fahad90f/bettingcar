@@ -240,6 +240,7 @@ export const approvedBidder: SimulatedViewer = {
   blockers: [],
   termsAccepted: true,
   bidLimit: null,
+  verified: true,
   alias: null,
 };
 
@@ -248,6 +249,7 @@ export const visitor: SimulatedViewer = {
   blockers: [],
   termsAccepted: false,
   bidLimit: null,
+  verified: true,
   alias: null,
 };
 

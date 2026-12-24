@@ -1245,6 +1245,8 @@ export interface paths {
          *     file is never served before its scan has passed. `original_available` and
          *     `scan_status` of the asset say which it is.
          *
+         *     `reason` is stored with the audit entry. The staff console always asks for one.
+         *
          *     Permission: as in the table.
          */
         get: operations["getAdminMediaAccess"];
@@ -2131,6 +2133,7 @@ export interface paths {
          *     | `invalid_amount` | 422 | The amount is not a whole multiple of the auction's `bid_unit`. |
          *     | `terms_acceptance_required` | 422 | The caller has not accepted the auction's buyer terms and sent no `accept_terms_version`. |
          *     | `terms_version_mismatch` | 422 | `accept_terms_version` is not the version the auction was published with. |
+         *     | `reauth_required` | 403 | The amount is high (`bidding.high_bid` in the market configuration) and the caller has not proved who they are recently. Call `POST /v1/auth/reauth`, then ask again. |
          */
         post: operations["createBidQuote"];
         delete?: never;
@@ -16711,6 +16714,12 @@ export interface operations {
             query?: {
                 type?: components["schemas"]["AdminCaseType"];
                 status?: components["schemas"]["CaseStatus"];
+                /**
+                 * @description With `true`, only cases that still need work: `open`, `in_review` and
+                 *     `awaiting_approval`, as the queues of `getAdminOverview` count them. It cannot
+                 *     be combined with `status`.
+                 */
+                active?: boolean;
                 /** @description Only cases assigned to this member of staff. */
                 assigned_to?: string;
                 /** @description With `true`, only cases assigned to nobody. It cannot be combined with `assigned_to`. */
@@ -17289,7 +17298,13 @@ export interface operations {
     };
     getAdminMediaAccess: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Why the file is being opened, in the caller's own words.
+                 * @example Comparing the chassis number with the registration book.
+                 */
+                reason?: string;
+            };
             header?: never;
             path: {
                 /** @description Identifier of the media asset. */
@@ -18241,7 +18256,8 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             /**
              * @description A bid rejection (`not_eligible`, `deposit_required`, `bid_limit_exceeded`), or a
-             *     refusal that concerns the session rather than the bid, such as `csrf_invalid`.
+             *     refusal that concerns the session rather than the bid, such as `reauth_required`
+             *     or `csrf_invalid`.
              */
             403: {
                 headers: {

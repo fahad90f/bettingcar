@@ -647,29 +647,33 @@ func (m *Module) sellerListingOf(ctx context.Context, q pg.DBTX, l store.Listing
 	return doc, nil
 }
 
-// coverOf is the lead photograph of a listing in the seller's own list: the front
-// three-quarter view once it is processed, otherwise the first processed
-// photograph.
+// coverOf is the lead photograph of a listing in the seller's own list, by the rule
+// of the public pages (lotview.GroupMedia): the front three-quarter photograph, the
+// side view of a vehicle shown in drawings, otherwise the first that can be shown.
 func (m *Module) coverOf(ctx context.Context, rel *related) *lotview.MediaImage {
-	var first *store.MediaAsset
-	for _, row := range rel.assets {
-		asset := row.MediaAsset
-		if asset.Purpose != purposeListingPhoto || !assetUsable(asset) {
-			continue
+	rank := func(a store.MediaAsset) int {
+		switch {
+		case a.Slot == nil:
+			return 2
+		case *a.Slot == lotview.CoverSlot && !a.IsIllustrative:
+			return 0
+		case *a.Slot == lotview.DrawingCoverSlot && a.IsIllustrative:
+			return 1
 		}
-		if asset.Slot != nil && *asset.Slot == lotview.CoverSlot {
+		return 2
+	}
+	for wanted := range 3 {
+		for _, row := range rel.assets {
+			asset := row.MediaAsset
+			if asset.Purpose != purposeListingPhoto || !assetUsable(asset) || rank(asset) != wanted {
+				continue
+			}
 			if image := m.previewOf(ctx, asset); image != nil {
 				return image
 			}
 		}
-		if first == nil {
-			first = &asset
-		}
 	}
-	if first == nil {
-		return nil
-	}
-	return m.previewOf(ctx, *first)
+	return nil
 }
 
 // openChangeRequests counts the itemised requests of the latest review while the

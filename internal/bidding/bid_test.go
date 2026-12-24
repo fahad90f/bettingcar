@@ -216,6 +216,40 @@ func TestStaleAndExpiredQuotes(t *testing.T) {
 	chand.mustBid(t, auction.ID, openingMinor+incrementMinor)
 }
 
+// A borrowed session must not be able to commit its owner to an expensive car: from
+// the configured amount on, the costs are prepared only for somebody who has proved
+// who they are recently, and without the costs there is nothing to confirm.
+func TestHighBidsNeedARecentVerification(t *testing.T) {
+	t.Parallel()
+	h := testkit.NewApp(t)
+	high := h.Market.Bidding.HighBid
+	auction, _ := liveLot(t, h, testkit.AuctionOptions{})
+	alice := newBuyer(t, h, auction)
+	path := auctionPath(auction.ID, "/bid-quotes")
+	verified := func(ago time.Duration) {
+		t.Helper()
+		if _, err := h.Pool.Exec(testCtx, `UPDATE sessions SET reauthenticated_at = now() - $2 * interval '1 second' WHERE user_id = $1`,
+			alice.ID, int(ago.Seconds())); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	verified(high.VerifiedWithin() + time.Minute)
+	below := high.FromMinor - h.Market.Bidding.BidUnitMinor
+	alice.quote(t, auction.ID, below)
+	requireCode(t, alice.client.POST(t, path, map[string]any{"amount": amount(high.FromMinor)}),
+		http.StatusForbidden, "reauth_required")
+	if n := count(t, h, `SELECT count(*) FROM bid_quotes WHERE user_id = $1 AND amount_minor >= $2`, alice.ID, high.FromMinor); n != 0 {
+		t.Fatalf("%d quotes stored for a bid that needs a verification first", n)
+	}
+	// A quote for less does not carry a higher bid either.
+	requireCode(t, alice.confirm(t, auction.ID, alice.quote(t, auction.ID, below), high.FromMinor, newKey()),
+		http.StatusUnprocessableEntity, "quote_mismatch")
+
+	verified(high.VerifiedWithin() - time.Minute)
+	alice.mustBid(t, auction.ID, high.FromMinor)
+}
+
 func TestQuoteIsBoundToWhatTheBuyerReviewed(t *testing.T) {
 	t.Parallel()
 	h := testkit.NewApp(t)

@@ -24,6 +24,22 @@ async function ready(page) {
   await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => undefined);
 }
 
+/** Images further down load when they are scrolled to, which a full-page shot does not do. */
+async function loadImages(page) {
+  await page.evaluate(async () => {
+    for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight / 2) {
+      scrollTo(0, y);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    scrollTo(0, 0);
+    const pending = [...document.images].filter((image) => !image.complete);
+    await Promise.race([
+      Promise.all(pending.map((image) => image.decode().catch(() => undefined))),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]);
+  });
+}
+
 async function signIn(page, name, next) {
   await page.goto(`${base}/dev/accounts?next=${encodeURIComponent(next)}`);
   await ready(page);
@@ -59,9 +75,11 @@ const shots = [
   { name: 'lot', path: lot },
   { name: 'bid-confirmation', path: lot, as: 'Ayesha Khan', viewport: true, before: reviewBid },
   { name: 'buyer-sale', path: '/account/wins', as: 'Bilal Ahmed', open: /Honda City/ },
-  { name: 'seller-listings', path: '/selling', as: 'Sana Javed' },
-  { name: 'seller-draft', path: '/selling/listings', as: 'Sana Javed', open: /./ },
-  { name: 'admin-queue', path: '/admin/reviews', as: 'Rabia (Review)' },
+  { name: 'seller-overview', path: '/selling', as: 'Sana Javed' },
+  { name: 'seller-listings', path: '/selling/listings', as: 'Sana Javed' },
+  { name: 'seller-new-listing', path: '/selling/listings/new', as: 'Sana Javed' },
+  { name: 'admin-queue', path: '/admin/listings', as: 'Rabia (Review)' },
+  { name: 'admin-review', path: '/admin/listings', as: 'Rabia (Review)', open: /^20\d\d / },
   { name: 'admin-overview', path: '/admin', as: 'Farah (Admin)' },
 ];
 
@@ -92,6 +110,10 @@ for (const width of [1440, 390]) {
           await ready(page);
         }
         await shot.before?.(page, phone);
+        if (await page.getByRole('heading', { name: /not found|went wrong/i }).count()) {
+          throw new Error(`${page.url()} is an error page`);
+        }
+        if (!shot.viewport) await loadImages(page);
         const file = `${shot.name}-${width}.jpg`;
         await page.screenshot({
           path: path.join(out, file),

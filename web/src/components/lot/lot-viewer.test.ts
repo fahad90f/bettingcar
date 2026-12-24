@@ -6,6 +6,7 @@ const signedIn = (emailVerified: boolean): SignedInSession => ({
   state: 'signed_in',
   user: { id: 'u1', display_name: 'Ayesha', email: 'ayesha@demo.example' },
   roles: [],
+  permissions: [],
   is_staff: false,
   email_verified: emailVerified,
   phone_verified: false,

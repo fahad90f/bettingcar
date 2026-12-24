@@ -48,9 +48,11 @@ const (
 // platform's (package authn); they are repeated here for the routes that accept
 // any one of several permissions, which authn.RequireStaff cannot express.
 var (
-	errForbidden   = apperr.Forbidden(apperr.CodeForbidden, "You do not have permission to do this.")
-	errOwnLot      = apperr.Forbidden(apperr.CodeForbidden, "You sell this lot, act for its seller or have bid on it. Two other members of staff have to decide.")
-	errMFARequired = apperr.Forbidden("mfa_required", "Verify your second factor to use the staff console.")
+	errForbidden = apperr.Forbidden(apperr.CodeForbidden, "You do not have permission to do this.")
+	errOwnLot    = apperr.Forbidden(apperr.CodeForbidden, "You sell this lot, act for its seller or have bid on it. Two other members of staff have to decide.")
+	// The same code as authn's guard for sensitive changes, so that clients handle both alike.
+	errHighBidNeedsVerification = apperr.Forbidden("reauth_required", "For a bid of this size we check again that it is you. Confirm it, then review your bid.")
+	errMFARequired              = apperr.Forbidden("mfa_required", "Verify your second factor to use the staff console.")
 )
 
 // requireAnyStaff admits staff whose roles grant at least one of the permissions

@@ -87,6 +87,16 @@ func TestPhotographFromUploadToPublication(t *testing.T) {
 
 	// Reviewed by staff, then published when the listing is approved.
 	staff := h.SignIn(t, h.Staff(t, authz.RoleReviewer))
+	// Both sides see the same picture where they look at the whole listing.
+	for where, read := range map[string]*testkit.Response{
+		"the seller's media list":  owner.GET(t, "/v1/seller/listings/"+listing.ID.String()+"/media"),
+		"the listing under review": staff.GET(t, "/v1/admin/listings/"+listing.ID.String()),
+	} {
+		body := string(read.RequireStatus(t, http.StatusOK).Body)
+		if !strings.Contains(body, tk.AssetID.String()+"/1280.jpg") || !strings.Contains(body, "signature=") {
+			t.Errorf("%s has no signed preview of an unpublished photograph: %s", where, body)
+		}
+	}
 	if got := review(t, staff, tk.AssetID, "not_required"); got.Status != "ready" || got.RedactionStatus != "not_required" {
 		t.Fatalf("after the review the asset is %+v", got)
 	}
@@ -145,4 +155,39 @@ func TestPhotographFromUploadToPublication(t *testing.T) {
 	if after := derivatives(t, h, tk.AssetID); after[0].Key != list[0].Key {
 		t.Error("a second publication rewrote the renditions")
 	}
+}
+
+// A member of staff opens a private document through a short-lived link, and why they
+// did so is on the record.
+func TestStaffOpenADocumentWithAReason(t *testing.T) {
+	t.Parallel()
+	h := testkit.NewApp(t)
+	seller := h.VerifiedSeller(t)
+	listing := h.Listing(t, seller, testkit.ListingOptions{Status: testkit.ListingDraft})
+	document := upload(t, h.SignIn(t, seller), documentInput(listing, "ownership_document"), []byte("%PDF-1.4\n%%EOF\n"))
+	h.RunJobs(t)
+
+	path := "/v1/admin/media/" + document.String() + "/access"
+	reviewer := h.SignIn(t, h.Staff(t, authz.RoleReviewer))
+	reviewer.GET(t, path+"?reason="+strings.Repeat("a", 501)).RequireStatus(t, http.StatusBadRequest)
+	if n := auditEntries(t, h, "document.accessed", document); n != 0 {
+		t.Errorf("%d audit entries for a refused request, want 0", n)
+	}
+	var access struct {
+		URL string `json:"url"`
+	}
+	reviewer.GET(t, path+"?reason=Comparing+the+chassis+number.").RequireStatus(t, http.StatusOK).Decode(t, &access)
+	if !strings.Contains(access.URL, "signature=") {
+		t.Errorf("the link to a private document is not signed: %s", access.URL)
+	}
+	var reason string
+	if err := h.Pool.QueryRow(context.Background(),
+		`SELECT reason FROM audit_log WHERE action = 'document.accessed' AND target_id = $1`, document.String()).Scan(&reason); err != nil {
+		t.Fatal(err)
+	}
+	if reason != "Comparing the chassis number." {
+		t.Errorf("the audit log says %q", reason)
+	}
+	// Finance works with money, not with a seller's papers.
+	h.SignIn(t, h.Staff(t, authz.RoleFinance)).GET(t, path).RequireStatus(t, http.StatusForbidden)
 }

@@ -186,7 +186,7 @@ func TestSearchRecords(t *testing.T) {
 				t.Fatalf("%q finds %v, want the lot's listing, auction and settlement in that order", q, got)
 			}
 			pages := []string{
-				"/admin/reviews/listings/" + w.sold.Listing.ID.String(),
+				"/admin/listings/" + w.sold.Listing.ID.String(),
 				"/admin/auctions/" + w.sold.Auction.ID.String(),
 				"/admin/settlements/" + w.sold.SettlementID.String(),
 			}

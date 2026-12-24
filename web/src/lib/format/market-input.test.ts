@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fromMarketInput, toMarketInput } from './market-input';
+import { fromMarketInput, toMarketDateInput, toMarketInput } from './market-input';
 
 describe('typed times mean the market’s time', () => {
   it('converts both ways', () => {
@@ -8,9 +8,15 @@ describe('typed times mean the market’s time', () => {
     expect(toMarketInput('2026-12-31T20:30:00Z')).toBe('2027-01-01T01:30');
   });
 
+  it('gives the calendar date in the market', () => {
+    expect(toMarketDateInput('2026-12-31T20:00:00Z')).toBe('2027-01-01');
+  });
+
   it('refuses what is not a time', () => {
     expect(fromMarketInput('')).toBeNull();
     expect(fromMarketInput('2026-13-40T99:00')).toBeNull();
+    expect(fromMarketInput('2026-02-30T10:00')).toBeNull();
+    expect(fromMarketInput('2026-12-28T24:00')).toBeNull();
     expect(fromMarketInput('tomorrow')).toBeNull();
   });
 });

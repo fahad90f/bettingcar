@@ -98,6 +98,9 @@ func TestListCases(t *testing.T) {
 			{"type=report", []int{report.Number}},
 			{"status=in_review", []int{support.Number}},
 			{"status=resolved", nil},
+			{"active=true&type=support_request", []int{support.Number}}, // in review still needs work
+			{"active=true", []int{dispute.Number, report.Number, support.Number, flagged.Number}},
+			{"active=false", []int{dispute.Number, report.Number, support.Number, flagged.Number}},
 			{"assigned_to=" + supporter.ID.String(), []int{support.Number}},
 			{"assigned_to=" + admin.ID.String(), nil},
 			{"unassigned=true", []int{dispute.Number, report.Number, flagged.Number}},
@@ -144,6 +147,7 @@ func TestListCases(t *testing.T) {
 	t.Run("invalid filters are refused, not guessed at", func(t *testing.T) {
 		for _, query := range []string{
 			"type=complaint", "status=closed", "assigned_to=someone", "unassigned=yes",
+			"active=yes", "active=true&status=open",
 			"unassigned=true&assigned_to=" + supporter.ID.String(),
 			"q=" + strings.Repeat("x", 81), "q=report%00", "q=%ff%fe", "page=0", "page_size=61", "page_size=abc",
 		} {
@@ -663,6 +667,9 @@ func TestClosedCaseRefusesChanges(t *testing.T) {
 		if now := scalar[string](t, h, `SELECT status FROM cases WHERE id = $1`, c.ID); now != closed {
 			t.Errorf("a note reopened the case: it is %s", now)
 		}
+	}
+	if left := items(t, console.GET(t, "/v1/admin/cases?active=true").RequireStatus(t, http.StatusOK)); len(left) != 0 {
+		t.Errorf("%d closed cases are listed as work to do", len(left))
 	}
 }
 

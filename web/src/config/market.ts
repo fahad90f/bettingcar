@@ -49,6 +49,8 @@ export interface Bidding {
   extension_seconds: number;
   bid_unit_minor: number;
   quote_ttl_seconds: number;
+  /** Bids from this amount need a verification that is at most this old. */
+  high_bid: { from_minor: number; verified_within_seconds: number };
   default_increment_ladder: readonly IncrementStep[];
 }
 
