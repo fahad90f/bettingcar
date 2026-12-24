@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/fahad90f/bettingcar/internal/platform/pg/pgtest"
 	"github.com/fahad90f/bettingcar/internal/platform/testkit"
@@ -217,16 +220,75 @@ func TestSeedOnlyRunsForALocalDemo(t *testing.T) {
 	}
 	for _, environment := range refused {
 		setEnvironment(t, environment)
-		status, _, stderr := alder(t, "seed")
-		if status != exitConfig || !strings.Contains(stderr, "only runs with APP_ENV=local and DEMO_MODE=true") {
-			t.Errorf("seed with %v: status %d, stderr %q; want a refusal", environment, status, stderr)
+		for _, args := range [][]string{{"seed"}, {"seed", "-reset"}} {
+			status, _, stderr := alder(t, args...)
+			if status != exitConfig || !strings.Contains(stderr, "only runs with APP_ENV=local and DEMO_MODE=true") {
+				t.Errorf("%v with %v: status %d, stderr %q; want a refusal", args, environment, status, stderr)
+			}
 		}
 	}
-	// Where it may run it does not pretend to have run.
+	// Where it may run, an incomplete configuration is refused before anything is
+	// connected to.
 	setEnvironment(t, map[string]string{"APP_ENV": "local", "DEMO_MODE": "true"})
-	status, stdout, stderr := alder(t, "seed")
-	if status != exitFailure || !strings.Contains(stderr, "not implemented yet; nothing was written") || stdout != "" {
-		t.Errorf("seed: status %d, stdout %q, stderr %q; want an honest failure", status, stdout, stderr)
+	if status, _, stderr := alder(t, "seed"); status != exitConfig || !strings.Contains(stderr, "DATABASE_URL is required") {
+		t.Errorf("seed without a configuration: status %d, stderr %q", status, stderr)
+	}
+}
+
+func TestSeedAndTheDatabase(t *testing.T) {
+	const inventory = "../../seed/demo"
+	db := testkit.NewDB(t)
+	environment := fullEnvironment(t, db.URL, "127.0.0.1:0")
+	environment["APP_ENV"] = "local"
+	setEnvironment(t, environment)
+	accounts := func() (n int) {
+		t.Helper()
+		conn, err := pgx.Connect(t.Context(), db.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close(t.Context()) }()
+		if err := conn.QueryRow(t.Context(), `SELECT count(*) FROM users`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	// A database somebody uses is left alone, and the way out is named.
+	db.User(t)
+	status, _, stderr := alder(t, "seed", "-dir", inventory)
+	if status != exitFailure || !strings.Contains(stderr, "already has accounts") || !strings.Contains(stderr, "make demo-reset") {
+		t.Errorf("seed on a used database: status %d, stderr %q", status, stderr)
+	}
+	// Without an inventory there is nothing to seed, so nothing is dropped either.
+	if status, _, stderr := alder(t, "seed", "-reset"); status != exitFailure || !strings.Contains(stderr, "inventory") {
+		t.Errorf("seed -reset outside the repository: status %d, stderr %q", status, stderr)
+	}
+	if n := accounts(); n != 1 {
+		t.Fatalf("the refused commands left %d accounts of 1", n)
+	}
+	// Another machine's database is never recreated.
+	elsewhere := maps.Clone(environment)
+	elsewhere["DATABASE_URL"] = "postgres://alder:secret@db.example.com:5432/alder"
+	setEnvironment(t, elsewhere)
+	if status, _, stderr := alder(t, "seed", "-reset", "-dir", inventory); status != exitConfig ||
+		!strings.Contains(stderr, `names the host "db.example.com"`) || strings.Contains(stderr, "secret") {
+		t.Errorf("seed -reset on another host: status %d, stderr %q", status, stderr)
+	}
+
+	// The first half of `make demo-reset`: an empty database, migrated and
+	// bootstrapped. The second half is the subject of internal/seed.
+	setEnvironment(t, environment)
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout output
+	if err := resetDatabase(t.Context(), &cli{stdout: &stdout, stderr: io.Discard}, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if n := accounts(); n != 0 || !strings.Contains(stdout.String(), "buyer_terms") {
+		t.Errorf("after the reset there are %d accounts; the command said:\n%s", n, stdout.String())
 	}
 }
 

@@ -1,5 +1,406 @@
 {
   "lots": {
+    "15": {
+      "images": [
+        {
+          "file": "lot-015/01-cover.jpg",
+          "category": "exterior",
+          "slot": "left_side",
+          "alt": "Illustration: left side of a grey 2017 Honda City 1.3L i-VTEC",
+          "caption": "Left side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 1
+        },
+        {
+          "file": "lot-015/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a grey 2017 Honda City 1.3L i-VTEC, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-015/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a grey 2017 Honda City 1.3L i-VTEC, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-015/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a grey 2017 Honda City 1.3L i-VTEC",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-015/05-front.jpg",
+          "category": "exterior",
+          "slot": "front",
+          "alt": "Illustration: front of a grey 2017 Honda City 1.3L i-VTEC with a blank number plate",
+          "caption": "Front (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 5
+        },
+        {
+          "file": "lot-015/06-rear.jpg",
+          "category": "exterior",
+          "slot": "rear",
+          "alt": "Illustration: rear of a grey 2017 Honda City 1.3L i-VTEC with a blank number plate",
+          "caption": "Rear (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 6
+        },
+        {
+          "file": "lot-015/07-dashboard.jpg",
+          "category": "interior",
+          "slot": "dashboard",
+          "alt": "Illustration: right-hand-drive dashboard of a 2017 Honda City 1.3L i-VTEC, interior in black",
+          "caption": "Dashboard (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 7
+        },
+        {
+          "file": "lot-015/08-odometer.jpg",
+          "category": "interior",
+          "slot": "odometer",
+          "alt": "Illustration: instrument cluster of a 2017 Honda City 1.3L i-VTEC with the odometer reading 84,600 km",
+          "caption": "Odometer reading 84,600 km (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 8
+        },
+        {
+          "file": "lot-015/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2017 Honda City 1.3L i-VTEC seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-015/10-engine-bay.jpg",
+          "category": "mechanical",
+          "slot": "engine_bay",
+          "alt": "Illustration: engine bay of a 2017 Honda City 1.3L i-VTEC seen from above, petrol layout",
+          "caption": "Engine bay (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 10
+        },
+        {
+          "file": "lot-015/11-fault-01-front-bumper.jpg",
+          "category": "faults",
+          "slot": null,
+          "alt": "Illustration: close-up on a grey 2017 Honda City 1.3L i-VTEC. Area: front bumper. Finding: scuff.",
+          "caption": "Front bumper: scuff (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 11
+        },
+        {
+          "file": "lot-015/12-fault-02-right-front-door.jpg",
+          "category": "faults",
+          "slot": null,
+          "alt": "Illustration: close-up on a grey 2017 Honda City 1.3L i-VTEC. Area: right front door. Finding: small dent.",
+          "caption": "Right front door: small dent (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 12
+        }
+      ],
+      "findings": [
+        {
+          "seq": 1,
+          "closeup_file": "lot-015/11-fault-01-front-bumper.jpg",
+          "context_file": "lot-015/05-front.jpg",
+          "marker_x": 0.3315,
+          "marker_y": 0.5852
+        },
+        {
+          "seq": 2,
+          "closeup_file": "lot-015/12-fault-02-right-front-door.jpg",
+          "context_file": "lot-015/04-right-side.jpg",
+          "marker_x": 0.5553,
+          "marker_y": 0.5104
+        }
+      ]
+    },
+    "16": {
+      "images": [
+        {
+          "file": "lot-016/01-cover.jpg",
+          "category": "exterior",
+          "slot": "left_side",
+          "alt": "Illustration: left side of a silver 2018 Suzuki Swift DLX 1.3 Automatic",
+          "caption": "Left side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 1
+        },
+        {
+          "file": "lot-016/02-front-and-left-side.jpg",
+          "category": "exterior",
+          "slot": "front_three_quarter",
+          "alt": "Illustration: front and left side of a silver 2018 Suzuki Swift DLX 1.3 Automatic, drawn as two elevations side by side in place of a front three-quarter view; the number plate is blank",
+          "caption": "Front and left side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 2
+        },
+        {
+          "file": "lot-016/03-rear-and-right-side.jpg",
+          "category": "exterior",
+          "slot": "rear_three_quarter",
+          "alt": "Illustration: rear and right side of a silver 2018 Suzuki Swift DLX 1.3 Automatic, drawn as two elevations side by side in place of a rear three-quarter view; the number plate is blank",
+          "caption": "Rear and right side, two elevations (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 3
+        },
+        {
+          "file": "lot-016/04-right-side.jpg",
+          "category": "exterior",
+          "slot": "right_side",
+          "alt": "Illustration: right side of a silver 2018 Suzuki Swift DLX 1.3 Automatic",
+          "caption": "Right side (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 4
+        },
+        {
+          "file": "lot-016/05-front.jpg",
+          "category": "exterior",
+          "slot": "front",
+          "alt": "Illustration: front of a silver 2018 Suzuki Swift DLX 1.3 Automatic with a blank number plate",
+          "caption": "Front (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 5
+        },
+        {
+          "file": "lot-016/06-rear.jpg",
+          "category": "exterior",
+          "slot": "rear",
+          "alt": "Illustration: rear of a silver 2018 Suzuki Swift DLX 1.3 Automatic with a blank number plate",
+          "caption": "Rear (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 6
+        },
+        {
+          "file": "lot-016/07-dashboard.jpg",
+          "category": "interior",
+          "slot": "dashboard",
+          "alt": "Illustration: right-hand-drive dashboard of a 2018 Suzuki Swift DLX 1.3 Automatic, interior in black",
+          "caption": "Dashboard (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 7
+        },
+        {
+          "file": "lot-016/08-odometer.jpg",
+          "category": "interior",
+          "slot": "odometer",
+          "alt": "Illustration: instrument cluster of a 2018 Suzuki Swift DLX 1.3 Automatic with the odometer reading 71,900 km",
+          "caption": "Odometer reading 71,900 km (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 8
+        },
+        {
+          "file": "lot-016/09-front-seats.jpg",
+          "category": "interior",
+          "slot": "front_seats",
+          "alt": "Illustration: front seats of a 2018 Suzuki Swift DLX 1.3 Automatic seen through the open driver's door",
+          "caption": "Front seats (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 9
+        },
+        {
+          "file": "lot-016/10-engine-bay.jpg",
+          "category": "mechanical",
+          "slot": "engine_bay",
+          "alt": "Illustration: engine bay of a 2018 Suzuki Swift DLX 1.3 Automatic seen from above, petrol layout",
+          "caption": "Engine bay (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 10
+        },
+        {
+          "file": "lot-016/11-fault-01-rear-bumper.jpg",
+          "category": "faults",
+          "slot": null,
+          "alt": "Illustration: close-up on a silver 2018 Suzuki Swift DLX 1.3 Automatic. Area: rear bumper. Finding: scuff.",
+          "caption": "Rear bumper: scuff (illustration)",
+          "width": 1600,
+          "height": 1200,
+          "is_illustrative": true,
+          "credit": {
+            "author": "Alder demo illustration",
+            "license": "Original illustration created for this repository",
+            "source_url": null
+          },
+          "sort_order": 11
+        }
+      ],
+      "findings": [
+        {
+          "seq": 1,
+          "closeup_file": "lot-016/11-fault-01-rear-bumper.jpg",
+          "context_file": "lot-016/06-rear.jpg",
+          "marker_x": 0.4037,
+          "marker_y": 0.5918
+        }
+      ]
+    },
     "18": {
       "images": [
         {

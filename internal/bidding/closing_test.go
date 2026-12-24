@@ -16,6 +16,7 @@ import (
 	"github.com/fahad90f/bettingcar/internal/bidding"
 	"github.com/fahad90f/bettingcar/internal/platform/jobs"
 	"github.com/fahad90f/bettingcar/internal/platform/testkit"
+	"github.com/fahad90f/bettingcar/internal/settlement"
 )
 
 // overdueLot inserts a lot whose deadline passed an hour ago and which nobody has
@@ -629,6 +630,33 @@ func TestAbortedCloseLeavesNothingBehind(t *testing.T) {
 	}
 	if len(notices(t, h, seller.ID, "auction_sold_seller")) != 1 || len(notices(t, h, winner.ID, "auction_won")) != 1 {
 		t.Errorf("the notices of the completed close are missing or doubled")
+	}
+}
+
+// With the real settlement domain behind the closing, the winner and the seller each
+// hear of the sale once: from the settlement, which knows the total and the deadline.
+func TestASaleIsAnnouncedOnce(t *testing.T) {
+	t.Parallel()
+	h := testkit.NewApp(t)
+	engine := bidding.New(h.Deps)
+	engine.SetSettlementOpener(settlement.New(h.Deps))
+	auction, seller := overdueLot(t, h, 0)
+	loser := pastBid(t, h, auction, openingMinor, 40)
+	winner := pastBid(t, h, auction, openingMinor+incrementMinor, 20)
+	if closed, err := engine.CloseAuction(testCtx, auction.ID); !closed || err != nil {
+		t.Fatalf("closed=%t err=%v", closed, err)
+	}
+	for user, noticeType := range map[uuid.UUID]string{winner.ID: "auction_won", seller.ID: "auction_sold_seller"} {
+		got := notices(t, h, user, noticeType)
+		if len(got) != 1 {
+			t.Fatalf("%d %s notices, want 1", len(got), noticeType)
+		}
+		if data := got[0]["data"].(map[string]any); data["settlement_id"] == nil {
+			t.Errorf("the %s notice does not name the settlement: %v", noticeType, data)
+		}
+	}
+	if got := notices(t, h, loser.ID, "auction_lost"); len(got) != 1 {
+		t.Errorf("%d auction_lost notices, want 1", len(got))
 	}
 }
 

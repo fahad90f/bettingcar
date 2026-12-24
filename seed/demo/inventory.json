@@ -29,6 +29,29 @@
   },
   "lots": [
     {
+      "lot": 15, "state": "sold", "seller": "indus",
+      "vehicle": { "year": 2017, "make": "Honda", "model": "City", "trim": "1.3L i-VTEC", "body_type": "sedan", "fuel_type": "petrol", "transmission": "manual", "drivetrain": "fwd", "engine_cc": 1339, "exterior_color": "Urban Grey", "paint_hex": "#7B8084", "interior_color": "Black", "seats": 5, "assembly": "local", "mileage_km": 84600, "city": "Rawalpindi", "registration_region": "Islamabad Capital Territory", "registration_year": 2017, "owners_count": 2 },
+      "terms": { "opening": 2600000, "increment": 25000, "reserve": 2800000 },
+      "timing": { "starts": "-P15D", "scheduled_end": "-P8D" },
+      "history": { "final": 2925000, "bids": 10, "winner": "hina", "extensions": 0, "note": "Paid and collected; the buyer then raised a dispute, which is open. It exists so the operations area has a dispute to work on." },
+      "settlement": "disputed",
+      "findings": [
+        { "area": "Front bumper", "finding": "Scuff", "severity": "minor", "source": "seller_statement" },
+        { "area": "Right front door", "finding": "Small dent", "severity": "minor", "source": "independent_inspection" }
+      ]
+    },
+    {
+      "lot": 16, "state": "sold", "seller": "kamran",
+      "vehicle": { "year": 2018, "make": "Suzuki", "model": "Swift", "trim": "DLX 1.3 Automatic", "body_type": "hatchback", "fuel_type": "petrol", "transmission": "automatic", "drivetrain": "fwd", "engine_cc": 1328, "exterior_color": "Silky Silver", "paint_hex": "#B4B8BA", "interior_color": "Black", "seats": 5, "assembly": "local", "mileage_km": 71900, "city": "Gujranwala", "registration_region": "Punjab", "registration_year": 2018, "owners_count": 1 },
+      "terms": { "opening": 1900000, "increment": 10000, "reserve": null },
+      "timing": { "starts": "-P10DT15M", "scheduled_end": "-P3DT15M" },
+      "history": { "final": 2060000, "bids": 8, "winner": "zainab", "extensions": 0, "note": "Not paid within the 72 hours of the fee schedule, so it falls overdue minutes before seeding and has an open default review." },
+      "settlement": "default_review",
+      "findings": [
+        { "area": "Rear bumper", "finding": "Scuff", "severity": "minor", "source": "seller_statement" }
+      ]
+    },
+    {
       "lot": 18, "state": "sold", "seller": "sana",
       "vehicle": { "year": 2020, "make": "Honda", "model": "City", "trim": "1.5L Aspire CVT", "body_type": "sedan", "fuel_type": "petrol", "transmission": "cvt", "drivetrain": "fwd", "engine_cc": 1497, "exterior_color": "White", "paint_hex": "#E9EAE6", "interior_color": "Beige", "seats": 5, "assembly": "local", "mileage_km": 58200, "city": "Lahore", "registration_region": "Punjab", "registration_year": 2020, "owners_count": 1 },
       "terms": { "opening": 3600000, "increment": 25000, "reserve": 4000000 },

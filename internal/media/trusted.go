@@ -48,6 +48,25 @@ type TrustedImage struct {
 	// Redaction lists regions to cover, as a reviewer would have drawn them. The
 	// review is recorded as "redacted" with boxes and "not required" without.
 	Redaction []Box
+	// AwaitReview leaves the image where an upload is after processing: ready,
+	// not reviewed for redaction and not published. It is for a listing that is
+	// still a draft or under review, whose photographs are not public yet.
+	AwaitReview bool
+}
+
+// TrustedDocument describes a private document the demo seed supplies itself: a
+// page that says it is a demo document, standing where a real one would be.
+type TrustedDocument struct {
+	// Purpose is one of the private purposes of an upload.
+	Purpose string
+	// OwnerID is the account the document is recorded as uploaded by.
+	OwnerID uuid.UUID
+	// ListingID or SettlementID names what the document belongs to, as its
+	// purpose requires; both are nil for an account's own document.
+	ListingID    *uuid.UUID
+	SettlementID *uuid.UUID
+	// Filename is kept for reference; optional.
+	Filename string
 }
 
 // ImportTrusted takes an image of the demo seed through the pipeline in one
@@ -76,6 +95,9 @@ func (m *Module) ImportTrusted(ctx context.Context, image io.Reader, meta Truste
 	}
 	if meta.SortOrder < 0 || meta.SortOrder > maxSortOrder {
 		return uuid.Nil, fmt.Errorf("media: sort order %d is outside 0 to %d", meta.SortOrder, maxSortOrder)
+	}
+	if meta.AwaitReview && len(meta.Redaction) > 0 {
+		return uuid.Nil, errors.New("media: an image that waits for its review has no redaction boxes yet")
 	}
 	for _, box := range meta.Redaction {
 		if box.X < 0 || box.Y < 0 || box.W <= 0 || box.H <= 0 || box.X+box.W > 1+boxTolerance || box.Y+box.H > 1+boxTolerance {
@@ -151,6 +173,13 @@ func (m *Module) ImportTrusted(ctx context.Context, image io.Reader, meta Truste
 		if row, err = m.loadForWork(ctx, id); err != nil {
 			return err
 		}
+		if meta.AwaitReview {
+			if row.MediaAsset.Status != StatusReady {
+				return fmt.Errorf("media: the image could not be processed (status %s: %s)",
+					row.MediaAsset.Status, deref(row.MediaAsset.RejectReason))
+			}
+			return nil
+		}
 		published, err := m.publish(ctx, row, true)
 		if err != nil {
 			return err
@@ -177,6 +206,9 @@ func (m *Module) recordTrusted(ctx context.Context, id uuid.UUID, meta TrustedIm
 		redaction = RedactionRedacted
 	} else {
 		boxes = []Box{}
+	}
+	if meta.AwaitReview {
+		redaction = RedactionNotReviewed
 	}
 	encoded, err := json.Marshal(boxes)
 	if err != nil {
@@ -205,4 +237,62 @@ func (m *Module) recordTrusted(ctx context.Context, id uuid.UUID, meta TrustedIm
 		}
 		return nil
 	})
+}
+
+// ImportTrustedDocument takes a private document of the demo seed through the
+// pipeline in one call: the arrival checks and the malware scan, the same code an
+// upload and its processing job run. It returns the id of the ready asset. Like
+// ImportTrusted it refuses to run unless config.DemoEnabled() is true.
+func (m *Module) ImportTrustedDocument(ctx context.Context, document io.Reader, meta TrustedDocument) (uuid.UUID, error) {
+	if !m.deps.Config.DemoEnabled() {
+		return uuid.Nil, ErrDemoOnly
+	}
+	rule, known := purposes[meta.Purpose]
+	switch {
+	case !known || rule.public:
+		return uuid.Nil, fmt.Errorf("media: %q is not the purpose of a private document", meta.Purpose)
+	case (rule.target == targetListing) != (meta.ListingID != nil),
+		(rule.target == targetSettlement) != (meta.SettlementID != nil):
+		return uuid.Nil, fmt.Errorf("media: a document of purpose %q is attached to something else than it was given", meta.Purpose)
+	}
+
+	q := store.New(m.deps.Pool)
+	filename := sanitiseFilename(meta.Filename)
+	reserved, err := q.InsertReservation(ctx, store.InsertReservationParams{
+		Owner:            meta.OwnerID,
+		ListingID:        meta.ListingID,
+		SettlementID:     meta.SettlementID,
+		Purpose:          meta.Purpose,
+		Visibility:       visibilityPrivate,
+		OriginalFilename: &filename,
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("media: reserving a %s: %w", meta.Purpose, err)
+	}
+	id := reserved.ID
+	file, err := m.receive(ctx, id, document, -1, rule, "")
+	if err == nil {
+		err = pg.InTx(ctx, m.deps.Pool, func(tx pgx.Tx) error {
+			return markReceived(ctx, tx, id, meta.OwnerID, file, "", withExtension(filename, file.contentType))
+		})
+		if err != nil {
+			m.discard(ctx, storage.Private, file.key)
+		}
+	}
+	if err != nil {
+		_, _ = q.DeleteReservation(ctx, id)
+		return uuid.Nil, fmt.Errorf("media: importing a %s: %w", meta.Purpose, err)
+	}
+	if err := m.processAsset(ctx, id); err != nil {
+		return uuid.Nil, fmt.Errorf("media: importing a %s: %w", meta.Purpose, err)
+	}
+	row, err := q.GetAsset(ctx, id)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("media: reading asset %s: %w", id, err)
+	}
+	if row.MediaAsset.Status != StatusReady {
+		return uuid.Nil, fmt.Errorf("media: the %s was refused (status %s: %s)",
+			meta.Purpose, row.MediaAsset.Status, deref(row.MediaAsset.RejectReason))
+	}
+	return id, nil
 }

@@ -1,6 +1,8 @@
 package identity
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -167,6 +169,27 @@ func (m *Module) getDevMailboxMessage(w http.ResponseWriter, r *http.Request) er
 		mailboxSummary: summarize(sms.ID, "sms", sms.Recipient, sms.Template, "", sms.Body, sms.CreatedAt),
 		BodyText:       sms.Body,
 	})
+}
+
+// HashDemoPassword returns what users.password_hash holds for a password that the
+// demo seed gives its accounts. The password passes the rules of any new password
+// and is hashed as one, so signing in with it takes the ordinary path. It refuses
+// to run outside demo mode.
+func (m *Module) HashDemoPassword(ctx context.Context, password string) (string, error) {
+	if !m.deps.Config.DemoEnabled() {
+		return "", errors.New("identity: demo passwords exist only in demo mode (APP_ENV local or test with DEMO_MODE=true)")
+	}
+	if m.initErr != nil {
+		return "", fmt.Errorf("identity: %w", m.initErr)
+	}
+	if problem, ok := checkNewPassword("password", password); !ok {
+		return "", fmt.Errorf("identity: the demo password is not acceptable: %s", problem.Message)
+	}
+	hash, err := m.hasher.Hash(ctx, password)
+	if err != nil {
+		return "", fmt.Errorf("identity: hashing the demo password: %w", err)
+	}
+	return hash, nil
 }
 
 // demoAccount is the contract's DevDemoAccount.
