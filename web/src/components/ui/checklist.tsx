@@ -71,7 +71,7 @@ export function ChecklistItem({
       />
       <StateMarker state={state} />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <div className="flex items-baseline justify-between gap-x-4">
           <p
             className={cn(
               'text-body font-medium',
@@ -82,7 +82,7 @@ export function ChecklistItem({
           </p>
           <p
             className={cn(
-              'text-small font-medium',
+              'max-w-1/2 shrink-0 text-right text-small font-medium',
               state === 'blocked'
                 ? 'text-amber'
                 : state === 'pending'

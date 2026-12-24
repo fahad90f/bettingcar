@@ -24,20 +24,22 @@ export function SiteHeader({ session }: { session: Session }) {
   return (
     <header data-chrome className="border-b border-mineral bg-page">
       <Container className="flex h-header items-center">
-        {/* One baseline for the wordmark, the navigation and the account controls. */}
-        <div className="flex w-full items-baseline gap-4">
-          <NextLink
-            href={routes.home}
-            aria-label={`${brand.name} home`}
-            className="-mx-1 flex shrink-0 items-baseline rounded-sm px-1"
-          >
-            <Wordmark variant="compact" height={26} alignBaseline className="xl:hidden" />
-            <Wordmark variant="full" height={30} alignBaseline className="hidden xl:block" />
-          </NextLink>
+        <div className="flex w-full items-center justify-between gap-4">
+          {/* One baseline for the wordmark and the navigation, centred beside the controls. */}
+          <div className="flex items-baseline">
+            <NextLink
+              href={routes.home}
+              aria-label={`${brand.name} home`}
+              className="-mx-1 flex shrink-0 items-baseline rounded-sm px-1"
+            >
+              <Wordmark variant="compact" height={26} alignBaseline className="xl:hidden" />
+              <Wordmark variant="full" height={30} alignBaseline className="hidden xl:block" />
+            </NextLink>
 
-          <PrimaryNav items={primaryNav} className="ml-4 hidden md:block lg:ml-8" />
+            <PrimaryNav items={primaryNav} className="ml-8 hidden md:block lg:ml-12" />
+          </div>
 
-          <div className="ml-auto flex items-center gap-2 self-center">
+          <div className="flex items-center gap-2">
             <NextLink
               href={routes.sell}
               className="inline-flex h-10 items-center rounded-md px-2 text-small font-medium text-green transition-colors duration-fast hover:text-green-hover md:hidden"
