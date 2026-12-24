@@ -40,7 +40,8 @@
 // For other domains: [Module.PublishListing] is the publication step as a
 // function, [Module.OwnerViews] and [Module.StaffViews] build the contract's
 // MediaAsset and AdminMediaAsset for their read models, and
-// [Module.ImportTrusted] takes demo imagery through the same pipeline.
+// [Module.ImportTrusted] and [Module.ImportTrustedDocument] take the images and
+// the private documents of the demo seed through the same pipeline.
 //
 // Files:
 //

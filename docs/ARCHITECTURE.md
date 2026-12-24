@@ -16,6 +16,7 @@ internal/fees/              the one fee calculator (bids, quotes, statements, es
 internal/<domain>/          identity, media, vehicles, auctions, bidding, settlement,
                             notifications, admin
 internal/app/               wiring: builds dependencies, registers every domain
+internal/seed/              the local demo data (alder seed); see section 9
 config/                     market.json, legal/*.md (embedded by Go, imported by web)
 db/migrations/              goose SQL migrations (embedded)
 api/src/*.yaml              OpenAPI fragments  ->  api/openapi.yaml (bundled, committed)
@@ -317,10 +318,21 @@ Environment variables are documented in `.env.example`. Local defaults: `APP_ENV
 ## 9. Demo data
 
 All demo records are flagged `is_demo`, use `@demo.alder.example` addresses and are created
-only by `alder seed` with `APP_ENV=local`. Times are relative to the moment of seeding.
-The fixed acceptance lot: **Lot 024, 2022 Honda Civic RS, Lahore, 38,400 km**, live, current
-bid PKR 8,450,000, increment PKR 25,000, buyer fee 1%. The inventory list is in
-`seed/demo/inventory.json`.
+only by `alder seed` (`internal/seed`) with `APP_ENV=local` and `DEMO_MODE=true`, on a
+database that is migrated, bootstrapped and has no accounts. Times are relative to the
+moment of seeding. The fixed acceptance lot: **Lot 024, 2022 Honda Civic RS, Lahore,
+38,400 km**, live, current bid PKR 8,450,000, increment PKR 25,000, buyer fee 1%. The
+inventory list is in `seed/demo/inventory.json`, the images in `seed/demo/media`.
+
+- `make demo-reset` recreates the database named in `DATABASE_URL`, migrates, bootstraps
+  and seeds it. It refuses every host but `localhost` and `127.0.0.1` and every `APP_ENV`
+  but `local`. The files of earlier seeds, about 100 MB each, stay below `STORAGE_FS_ROOT`.
+- Every member signs in with the password `alder-demo-2026`. Staff have none; enter them,
+  or anyone else, through the demo sign-in at `/dev/accounts`.
+- The history is written with the domains' own queries and rules and passes every trigger;
+  what has to have happened a moment ago is done by the application itself.
+- Lots 15 and 16 exist for the operations area: a sale in dispute and a sale whose payment
+  is overdue. Lot 29 closes about two minutes after the seed ends.
 
 ## 10. Decisions after the foundation (binding; overrides earlier sections where they differ)
 

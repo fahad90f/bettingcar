@@ -7,7 +7,8 @@
 //	alder migrate status      list the migrations and whether each is applied
 //	alder migrate down [N]    roll back the newest N migrations (default 1)
 //	alder bootstrap           publish the fee schedules and legal documents
-//	alder seed                load the demo data (local demo mode only)
+//	alder seed [-reset]       load the demo data (local demo mode only); -reset
+//	                          recreates the local database first
 //	alder version             print the build version
 //
 // The configuration comes from the environment and, for local use, from a .env
@@ -57,7 +58,7 @@ func commands() []command {
 		{"worker", "worker", "run the job runner and the background loops", runWorker},
 		{"migrate", "migrate up | status | down [-force] [N|all]", "apply, list or roll back schema migrations", runMigrate},
 		{"bootstrap", "bootstrap", "publish the fee schedules and legal documents of config/market.json", runBootstrap},
-		{"seed", "seed", "load the demo data (APP_ENV=local with DEMO_MODE=true only)", runSeed},
+		{"seed", "seed [-reset]", "load the demo data (APP_ENV=local with DEMO_MODE=true only)", runSeed},
 		{"version", "version", "print the build version", runVersion},
 	}
 }

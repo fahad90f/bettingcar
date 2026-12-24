@@ -120,6 +120,10 @@ func runBootstrap(ctx context.Context, c *cli, args []string) error {
 	if err != nil {
 		return err
 	}
+	return bootstrap(ctx, c, cfg)
+}
+
+func bootstrap(ctx context.Context, c *cli, cfg config.Config) error {
 	marketConfig, err := market.Load()
 	if err != nil {
 		return err

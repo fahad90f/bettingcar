@@ -78,12 +78,12 @@ test('the generated manifest validates against its files', async () => {
   const { errors, warnings, stats } = await validate();
   assert.deepEqual(errors, []);
   assert.deepEqual(warnings.length, 1, 'stand-ins are far smaller than real plates');
-  assert.equal(stats.entries, 21);
-  assert.equal(stats.plates, 249);
+  assert.equal(stats.entries, 23);
+  assert.equal(stats.plates, 272);
   assert.equal(stats.replacements, 1);
   assert.equal(stats.photographs, 0);
-  assert.equal(stats.findings, 43);
-  assert.equal(stats.closeups, 37);
+  assert.equal(stats.findings, 46);
+  assert.equal(stats.closeups, 40);
   assert.ok(stats.directoryBytes > stats.totalBytes, 'the manifest counts towards the directory');
 });
 
@@ -123,7 +123,7 @@ test('a slot that the market newly requires is reported for every complete entry
     mediaDir: pristine,
   });
   const lacking = errors.filter((error) => error.endsWith('no image for the required slot "boot"'));
-  assert.equal(lacking.length, 19, 'every complete entry but the featured lot');
+  assert.equal(lacking.length, 21, 'every complete entry but the featured lot');
   assert.ok(
     errors.some((error) => error.startsWith('submissions.draft_corolla: missing_required_slots')),
   );

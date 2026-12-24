@@ -23,7 +23,7 @@ const manifest = buildManifest(plan, anchors, market);
 
 test('there is one entry per lot and submission, in inventory order', () => {
   assert.equal(plan.length, inventory.lots.length + inventory.submissions.length);
-  assert.equal(plan[0].dir, 'lot-018');
+  assert.equal(plan[0].dir, 'lot-015');
   assert.equal(byDir.get('lot-024').key, '24');
   assert.equal(byDir.get('submission-draft-corolla').key, 'draft_corolla');
 });
