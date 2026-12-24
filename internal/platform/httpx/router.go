@@ -78,7 +78,7 @@ func (rt *Router) With(mws ...Middleware) *Router {
 func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	core := rt.shared
 	rec := &recorder{ResponseWriter: w}
-	client := ClientIP(r, core.trusted)
+	client, malformed := resolveClient(r, core.trusted)
 	// The route is looked up before any middleware runs, so that the access log can
 	// name it even when router-wide middleware refuses the request.
 	_, pattern := core.mux.Handler(r)
@@ -86,7 +86,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		logger:       core.logger,
 		recorder:     rec,
 		clientIP:     client,
-		viaProxyOnly: isTrusted(client, core.trusted),
+		viaProxyOnly: !malformed && isTrusted(client, core.trusted),
 		pattern:      pattern,
 	}
 	r = r.WithContext(context.WithValue(r.Context(), stateKey{}, st))

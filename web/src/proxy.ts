@@ -65,7 +65,8 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Every path except the API rewrite, build assets and static files.
-    '/((?!api/|_next/static|_next/image|.*\\.(?:ico|png|jpg|jpeg|svg|webp|avif|woff2|txt|xml|webmanifest)$).*)',
+    // Every path except the API rewrite and build assets. A path is not exempt for
+    // ending like a file: dynamic segments accept any text, so /lots/x.png is a page.
+    '/((?!api/|_next/static|_next/image).*)',
   ],
 };

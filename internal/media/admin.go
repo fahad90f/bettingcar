@@ -154,12 +154,15 @@ func (m *Module) reviewRedaction(w http.ResponseWriter, r *http.Request) error {
 
 	err = pg.InTx(ctx, m.deps.Pool, func(tx pgx.Tx) error {
 		q := store.New(tx)
-		row, err := q.LockAsset(ctx, id)
+		row, err := q.LockAsset(ctx, store.LockAssetParams{ID: id, Staff: principal.UserID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.NotFound("media asset")
 		}
 		if err != nil {
 			return fmt.Errorf("media: reading an asset: %w", err)
+		}
+		if row.IsOwn {
+			return errOwnRecord
 		}
 		asset := row.MediaAsset
 		switch {
@@ -264,12 +267,15 @@ func (m *Module) rejectAsset(w http.ResponseWriter, r *http.Request) error {
 
 	err = pg.InTx(ctx, m.deps.Pool, func(tx pgx.Tx) error {
 		q := store.New(tx)
-		row, err := q.LockAsset(ctx, id)
+		row, err := q.LockAsset(ctx, store.LockAssetParams{ID: id, Staff: principal.UserID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.NotFound("media asset")
 		}
 		if err != nil {
 			return fmt.Errorf("media: reading an asset: %w", err)
+		}
+		if row.IsOwn {
+			return errOwnRecord
 		}
 		asset := row.MediaAsset
 		if asset.Status == StatusRejected || asset.Status == StatusRemoved || asset.Status == StatusPendingUpload {

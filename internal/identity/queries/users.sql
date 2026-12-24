@@ -34,7 +34,7 @@ FOR UPDATE OF u;
 -- The most recent failed sign-ins for an address since its last success, at most
 -- max_failures of them, and how long the oldest still counts. It reads
 -- auth_events by address, so an address without an account is throttled exactly
--- like one with.
+-- like one with. With a network, only failures from that network count.
 SELECT count(*) AS failures,
        COALESCE(EXTRACT(EPOCH FROM (min(f.occurred_at) + sqlc.arg(lookback)::interval - clock_timestamp())), 0)::float8 AS remaining_seconds
 FROM (
@@ -42,6 +42,7 @@ FROM (
   FROM auth_events e
   WHERE e.email = sqlc.arg(email)::citext
     AND e.kind = 'login_failed'
+    AND (sqlc.narg(network)::cidr IS NULL OR e.ip <<= sqlc.narg(network)::cidr)
     AND e.occurred_at > clock_timestamp() - sqlc.arg(lookback)::interval
     AND e.occurred_at > COALESCE((SELECT max(s.occurred_at) FROM auth_events s
                                   WHERE s.email = sqlc.arg(email)::citext
@@ -49,6 +50,15 @@ FROM (
   ORDER BY e.occurred_at DESC
   LIMIT sqlc.arg(max_failures)
 ) f;
+
+-- name: HasSignedInFrom :one
+-- Whether the account behind an address has been signed in to from a network lately.
+SELECT EXISTS (
+  SELECT 1 FROM auth_events e
+  WHERE e.email = sqlc.arg(email)::citext
+    AND e.kind = 'login_succeeded'
+    AND e.ip <<= sqlc.arg(network)::cidr
+    AND e.occurred_at > clock_timestamp() - sqlc.arg(lookback)::interval);
 
 -- name: RecordAuthEvent :exec
 INSERT INTO auth_events (occurred_at, user_id, email, kind, ip, user_agent, detail)

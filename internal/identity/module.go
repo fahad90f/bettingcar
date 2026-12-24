@@ -79,6 +79,9 @@ const (
 	// attempts on the address have failed within it.
 	lockoutThreshold = 10
 	lockoutWindow    = 15 * time.Minute
+	// A network an account has been signed in to from within knownNetworkFor has
+	// a count of its own, which failures from elsewhere do not add to.
+	knownNetworkFor = 90 * 24 * time.Hour
 
 	maxPasskeys       = 10
 	recoveryCodeCount = 10

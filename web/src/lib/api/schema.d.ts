@@ -876,8 +876,9 @@ export interface paths {
          *     - `422 resolution_blocked`: the outcome cannot take effect, for example a refund
          *       after the seller's proceeds have been released, or `manual_reconcile` while the
          *       provider still disagrees. It is also the answer when this deployment has
-         *       nothing that could carry out the outcomes of the case's type. `detail` says
-         *       what stands in the way, and nothing has changed.
+         *       nothing that could carry out the outcomes of the case's type, or when the case
+         *       is about the member of staff or a lot they sell or act for: somebody else has
+         *       to decide it. `detail` says what stands in the way, and nothing has changed.
          *
          *     Permission: the permission of the case's type (see `listAdminCases`).
          *     `suspend_accounts` needs `users.suspend` as well: `403 forbidden` without it.
@@ -1286,6 +1287,9 @@ export interface paths {
          *     - `422 redaction_not_applicable`: the asset is not a photograph meant for the
          *       public.
          *
+         *     A member of staff cannot review a photograph of a listing of their own or of a
+         *     seller whose team they are on (`403 forbidden`).
+         *
          *     Permission: `media.review`.
          */
         post: operations["reviewAdminMediaRedaction"];
@@ -1321,6 +1325,9 @@ export interface paths {
          *
          *     `409 decision_not_applicable`: the asset is already rejected or removed, or its
          *     upload never completed.
+         *
+         *     A member of staff cannot reject a file of their own account, or of a listing of
+         *     their own or of a seller whose team they are on (`403 forbidden`).
          *
          *     Permission: `media.review`.
          */
@@ -1505,6 +1512,9 @@ export interface paths {
          *     `409 decision_not_applicable`: the target is not `pending`. It was already
          *     decided, the question has no answer yet, or the answer belongs to a question
          *     that is not `published`.
+         *
+         *     A member of staff cannot decide about a question they asked, or about a lot of
+         *     their own or of a seller whose team they are on (`403 forbidden`).
          *
          *     Permission: `questions.moderate`.
          */

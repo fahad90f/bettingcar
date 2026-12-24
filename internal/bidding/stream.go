@@ -116,7 +116,7 @@ func (m *Module) streamAuctionEvents(w http.ResponseWriter, r *http.Request) err
 		return nil
 	}
 
-	release, ok := m.deps.Streams.Acquire(streamClientKey(r))
+	release, ok := m.deps.Streams.Acquire(httpx.ClientKey(ctx))
 	if !ok {
 		return apperr.TooManyRequests(streamRetryAfter, "Too many live connections are open from this address. Close one and try again.")
 	}
@@ -153,14 +153,6 @@ func (m *Module) streamAuctionEvents(w http.ResponseWriter, r *http.Request) err
 			}
 		}
 	}
-}
-
-// streamClientKey is what the connection limit counts by: the client's address.
-func streamClientKey(r *http.Request) string {
-	if ip := httpx.ClientIPFrom(r.Context()); ip.IsValid() {
-		return "ip:" + ip.String()
-	}
-	return "ip:unknown"
 }
 
 // auctionStream is one client's event stream of one auction.

@@ -579,12 +579,20 @@ func (q *Queries) ListSellerQuestions(ctx context.Context, arg ListSellerQuestio
 }
 
 const lockQuestionForModeration = `-- name: LockQuestionForModeration :one
-SELECT q.id, q.auction_id, q.status, q.answer_status, q.asker_user_id, a.seller_user_id, a.listing_id
+SELECT q.id, q.auction_id, q.status, q.answer_status, q.asker_user_id, a.seller_user_id, a.listing_id,
+       ($1::uuid IN (q.asker_user_id, a.seller_user_id)
+        OR EXISTS (SELECT 1 FROM seller_team_members t
+                   WHERE t.seller_user_id = a.seller_user_id AND t.member_user_id = $1::uuid))::boolean AS is_party
 FROM lot_questions q
 JOIN auctions a ON a.id = q.auction_id
-WHERE q.id = $1
+WHERE q.id = $2
 FOR UPDATE OF q
 `
+
+type LockQuestionForModerationParams struct {
+	Moderator  uuid.UUID
+	QuestionID uuid.UUID
+}
 
 type LockQuestionForModerationRow struct {
 	ID           uuid.UUID
@@ -594,12 +602,14 @@ type LockQuestionForModerationRow struct {
 	AskerUserID  uuid.UUID
 	SellerUserID uuid.UUID
 	ListingID    uuid.UUID
+	IsParty      bool
 }
 
 // The question under decision, locked so that two moderators cannot both decide
 // it. seller_user_id is who is asked to answer once the question is published.
-func (q *Queries) LockQuestionForModeration(ctx context.Context, questionID uuid.UUID) (LockQuestionForModerationRow, error) {
-	row := q.db.QueryRow(ctx, lockQuestionForModeration, questionID)
+// is_party says that the moderator asked it or is on the seller's side.
+func (q *Queries) LockQuestionForModeration(ctx context.Context, arg LockQuestionForModerationParams) (LockQuestionForModerationRow, error) {
+	row := q.db.QueryRow(ctx, lockQuestionForModeration, arg.Moderator, arg.QuestionID)
 	var i LockQuestionForModerationRow
 	err := row.Scan(
 		&i.ID,
@@ -609,6 +619,7 @@ func (q *Queries) LockQuestionForModeration(ctx context.Context, questionID uuid
 		&i.AskerUserID,
 		&i.SellerUserID,
 		&i.ListingID,
+		&i.IsParty,
 	)
 	return i, err
 }

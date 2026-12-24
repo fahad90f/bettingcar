@@ -163,6 +163,7 @@ var (
 	errImageTooLarge = apperr.Unprocessable("image_too_large",
 		"The image has more pixels than can be processed. Upload a smaller version, up to 50 megapixels.")
 	errForbidden   = apperr.Forbidden(apperr.CodeForbidden, "You do not have permission to do this.")
+	errOwnRecord   = apperr.Forbidden(apperr.CodeForbidden, "This file is yours or belongs to a seller you act for, so another member of staff has to decide about it.")
 	errMFARequired = apperr.Forbidden("mfa_required", "Verify your second factor to use the staff console.")
 )
 
