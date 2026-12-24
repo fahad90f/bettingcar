@@ -80,7 +80,7 @@ export function ChangeRoles({
   return (
     <StaffAction
       label={held.length > 0 ? 'Change roles' : 'Give a staff role'}
-      labelFor={held.length > 0 ? `Change the roles of ${name}` : undefined}
+      labelFor={held.length > 0 ? `Change roles of ${name}` : undefined}
       size={size}
       dialogSize="lg"
       title={`Staff roles of ${name}`}
