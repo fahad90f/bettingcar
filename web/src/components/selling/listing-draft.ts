@@ -452,6 +452,13 @@ export class ListingDraft {
   /** Sends everything that is waiting. Resolves to whether all of it was stored. */
   async flush(): Promise<boolean> {
     clearTimeout(this.#timer);
+    if (!this.#running && !this.#hasPending) {
+      // Nothing to send must not look like sending, not even for a moment.
+      const { phase } = this.#snapshot;
+      const rest = this.#rest();
+      if (phase !== 'conflict' && phase !== 'locked' && phase !== rest) this.#set({ phase: rest });
+      return !this.unsaved;
+    }
     this.#running ??= this.#drain().finally(() => {
       this.#running = null;
     });

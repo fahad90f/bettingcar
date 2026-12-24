@@ -617,6 +617,14 @@ func TestListSellerListings(t *testing.T) {
 		t.Errorf("the listing with a request for changes: %v", item)
 	}
 
+	// A vehicle shown in drawings is led by the drawing of its side, as on the public pages.
+	exec(t, h, `UPDATE media_assets SET is_illustrative = true WHERE listing_id = $1`, complete.ID)
+	for _, item := range list(t, seller.GET(t, "/v1/seller/listings").JSON, "items") {
+		if str(t, item, "id") == complete.ID.String() && str(t, item, "cover", "slot") != "left_side" {
+			t.Errorf("the cover of a vehicle shown in drawings: %v", at(t, item, "cover"))
+		}
+	}
+
 	drafts := seller.GET(t, "/v1/seller/listings?status=draft,changes_requested&page_size=2").RequireStatus(t, http.StatusOK)
 	if len(list(t, drafts.JSON, "items")) != 2 || num(t, drafts.JSON, "page", "total") != 3 || num(t, drafts.JSON, "page", "total_pages") != 2 {
 		t.Errorf("filtered and paged: %s", drafts.Body)

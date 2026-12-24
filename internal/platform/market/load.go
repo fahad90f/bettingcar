@@ -165,6 +165,9 @@ func (c *Config) validateBidding(v *validation) {
 	if b.ExtensionWindowSeconds <= 0 || b.ExtensionSeconds <= 0 || b.QuoteTTLSeconds <= 0 {
 		v.addf("bidding.extension_window_seconds, extension_seconds and quote_ttl_seconds must be positive")
 	}
+	if b.HighBid.FromMinor <= 0 || b.HighBid.VerifiedWithinSeconds <= 0 {
+		v.addf("bidding.high_bid.from_minor and verified_within_seconds must be positive")
+	}
 	if b.BidUnitMinor <= 0 {
 		v.addf("bidding.bid_unit_minor must be positive")
 	}

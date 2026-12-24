@@ -136,9 +136,11 @@ export default async function ListingQuestionsPage({
         </ul>
       ) : (
         <EmptyState title={unanswered ? 'Nothing to answer' : 'No questions yet'} className="mt-8">
-          {lot
-            ? 'New questions arrive here, and we notify you of each.'
-            : 'Bidders can ask once the auction is published.'}
+          {!listing
+            ? 'Questions about this car appear here once staff have read them.'
+            : listing.auction
+              ? 'New questions arrive here, and we notify you of each.'
+              : 'Bidders can ask once the auction is published.'}
         </EmptyState>
       )}
       <Pagination

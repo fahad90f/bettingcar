@@ -66,8 +66,25 @@ type Bidding struct {
 	ExtensionSeconds       int             `json:"extension_seconds"`
 	BidUnitMinor           int64           `json:"bid_unit_minor"`
 	QuoteTTLSeconds        int             `json:"quote_ttl_seconds"`
+	HighBid                HighBid         `json:"high_bid"`
 	DefaultIncrementLadder []IncrementStep `json:"default_increment_ladder"`
 }
+
+// HighBid is the extra check on large amounts: a bid of FromMinor or more is priced
+// only for a session whose user proved who they are within VerifiedWithinSeconds. A
+// borrowed session can then not commit its owner to the most expensive lots.
+type HighBid struct {
+	FromMinor             int64 `json:"from_minor"`
+	VerifiedWithinSeconds int   `json:"verified_within_seconds"`
+}
+
+// VerifiedWithin is how recent the verification has to be.
+func (h HighBid) VerifiedWithin() time.Duration {
+	return time.Duration(h.VerifiedWithinSeconds) * time.Second
+}
+
+// Applies reports whether a bid of this amount needs a recent verification.
+func (h HighBid) Applies(amountMinor int64) bool { return amountMinor >= h.FromMinor }
 
 // IncrementStep is one rung of the default increment ladder: prices up to and
 // including UpToMinor use IncrementMinor. The last rung has no upper bound.

@@ -19,6 +19,7 @@ import {
   resumeStep,
   stepStates,
   stepStateWords,
+  stepWords,
 } from '@/components/selling/listing-steps.logic';
 import { ListingTimeline } from '@/components/selling/listing-timeline';
 import { getListing, getRecentSales } from '@/components/selling/seller-data';
@@ -103,8 +104,6 @@ function AtAuction({ listing }: { listing: Schema<'SellerListing'> }) {
 function Contents({ listing }: { listing: Schema<'SellerListing'> }) {
   const { edit } = listing.actions;
   const states = stepStates(listing.completeness, optionalContent(listing));
-  // Nothing is submitted from a listing that is closed to changes.
-  const steps = edit ? listingSteps : listingSteps.filter((step) => step.id !== 'review');
   return (
     <section aria-labelledby="contents-title">
       <Heading level={2} size="title-3" id="contents-title">
@@ -116,14 +115,16 @@ function Contents({ listing }: { listing: Schema<'SellerListing'> }) {
         </Text>
       )}
       <ul className="mt-3 border-t border-mineral">
-        {steps.map((step) => {
+        {listingSteps.map((step) => {
           const requests = requestsFor(listing, step.id).length;
           return (
             <li
               key={step.id}
               className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-mineral py-2.5"
             >
-              <TextLink href={sellingListingStepPath(listing.id, step.id)}>{step.label}</TextLink>
+              <TextLink href={sellingListingStepPath(listing.id, step.id)}>
+                {stepWords(step, !edit).label}
+              </TextLink>
               {edit && (
                 <span
                   className={requests > 0 ? 'text-small text-amber' : 'text-small text-graphite'}

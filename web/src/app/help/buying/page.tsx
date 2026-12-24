@@ -1,7 +1,8 @@
 import { GuidePage } from '@/components/help/guide-page';
 import { TextLink } from '@/components/ui/link';
 import { bidding, feeSchedules, settlement } from '@/config/market';
-import { formatBasisPoints } from '@/lib/format';
+import { moneyFromMinor } from '@/lib/amount';
+import { formatBasisPoints, formatDuration, formatMoney } from '@/lib/format';
 import { pageMetadata } from '@/lib/metadata';
 import { legalPath, routes } from '@/lib/routes';
 
@@ -62,6 +63,12 @@ export default function BuyingGuidePage() {
         ask you to confirm again. A bid in the last {bidding.extension_window_seconds / 60} minutes
         moves the closing time; see{' '}
         <TextLink href={routes.helpReserves}>Reserves and extensions</TextLink>.
+      </p>
+      <p>
+        For a bid of {formatMoney(moneyFromMinor(bidding.high_bid.from_minor))} or more we check
+        that it is really you: if you last gave your password or passkey more than{' '}
+        {formatDuration(bidding.high_bid.verified_within_seconds * 1000)} ago, we ask for it before
+        the review. Leave a little time for this when a lot is about to close.
       </p>
       <h2>After you win</h2>
       <ol>

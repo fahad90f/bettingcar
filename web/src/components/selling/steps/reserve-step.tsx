@@ -16,7 +16,7 @@ import { enteredMoment } from '../listing-fields.logic';
 import { useProceeds } from '../use-proceeds';
 
 function StartField() {
-  const { id, text, error, enter, ...focus } = useField('reserve', 'proposed_start_at');
+  const { id, text, error, enter, focus } = useField('reserve', 'proposed_start_at');
   return (
     <Field
       id={id}

@@ -13,7 +13,8 @@
 #   E2E_DATABASE_URL      the database to recreate
 #                         (default: alder_e2e on the local server)
 #   WEB_DIR               the web application (default: web)
-#   API_URL               where the API will listen (default: http://127.0.0.1:8080)
+#   API_URL               where the API will listen, with its port
+#                         (default: http://127.0.0.1:8080)
 #   PLAYWRIGHT_BASE_URL   where the web application will listen
 #                         (default: http://localhost:3000)
 set -euo pipefail
@@ -27,6 +28,13 @@ logs=var/e2e
 alder=bin/alder
 export DATABASE_URL="${E2E_DATABASE_URL:-postgres://alder:alder_local_only@127.0.0.1:5432/alder_e2e?sslmode=disable}"
 export STORAGE_FS_ROOT="$PWD/$logs/storage"
+# The suite signs in through the demo accounts and uses the pages below /dev.
+export APP_ENV=local DEMO_MODE=true
+# Both servers listen where the two addresses above say, and know each other by them.
+web_port="${web_url##*:}"
+export HTTP_ADDR=":${api_url##*:}"
+export API_PUBLIC_URL="$api_url" PUBLIC_WEB_ORIGIN="$web_url"
+export API_INTERNAL_URL="$api_url" NEXT_PUBLIC_SITE_URL="$web_url"
 
 if [[ ! -f "$web_dir/package.json" ]]; then
   echo "e2e: there is no web application in $web_dir/" >&2
@@ -86,7 +94,7 @@ echo "e2e: building and starting the web application at $web_url"
 pnpm --dir "$web_dir" build >"$logs/web-build.log" 2>&1
 # Started without a package-manager wrapper, so that the process this script stops
 # is the server itself.
-(cd "$web_dir" && API_INTERNAL_URL="$api_url" exec node_modules/.bin/next start) >"$logs/web.log" 2>&1 &
+(cd "$web_dir" && exec node_modules/.bin/next start -p "$web_port") >"$logs/web.log" 2>&1 &
 web_pid=$!
 wait_for "the web application" "$web_url" "$web_pid" 120
 

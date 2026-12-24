@@ -43,6 +43,8 @@ export interface BidFlow {
   /** Asks for the review of the entered amount. Places nothing. */
   requestReview: () => void;
   acceptTerms: (version: string) => void;
+  /** The person has confirmed who they are: ask for the review again. */
+  verified: () => void;
   /** The final button: submits the reviewed quote, once. */
   confirm: () => void;
   /** Asks again for the stored outcome of a bid whose answer never arrived. */
@@ -214,6 +216,10 @@ export function useBidFlow({
             mismatch: error.code === 'terms_version_mismatch',
           });
           refreshStanding();
+          return;
+        }
+        if (isApiError(error, 'reauth_required')) {
+          dispatch({ type: 'verification_required' });
           return;
         }
         const failure = classifyBidFailure(error);
@@ -427,6 +433,7 @@ export function useBidFlow({
       (accepted: string) => dispatch({ type: 'terms_accepted', version: accepted }),
       [],
     ),
+    verified: useCallback(() => dispatch({ type: 'verified' }), []),
     confirm: useCallback(
       () =>
         dispatch({

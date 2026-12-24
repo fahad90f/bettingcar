@@ -371,6 +371,8 @@ export type FlowStep =
   | { name: 'amount' }
   /** The buyer terms must be accepted before a quote can be issued. */
   | { name: 'terms'; mismatch: boolean }
+  /** A high amount: the person confirms who they are before the costs are prepared. */
+  | { name: 'verify'; acceptTerms: string | null }
   /** Waiting for the server's quote. `acceptTerms` is the version just accepted, if any. */
   | { name: 'quoting'; acceptTerms: string | null }
   /** Showing the quote. The final button answers from `armedAt` (device clock). */
@@ -416,6 +418,8 @@ export type FlowAction =
   | { type: 'review_requested'; check: AmountCheck; needsTerms: boolean }
   | { type: 'terms_accepted'; version: string }
   | { type: 'terms_required'; mismatch: boolean }
+  | { type: 'verification_required' }
+  | { type: 'verified' }
   | { type: 'quote_received'; quote: BidQuote; now: number; armDelayMs: number }
   | { type: 'quote_refused'; explanation: Explanation }
   /** The review can no longer be confirmed: the auction moved on, or the quote ran out. */
@@ -504,6 +508,14 @@ export function flowReducer(state: BidFlowState, action: FlowAction): BidFlowSta
       if (step.name !== 'quoting') return state;
       return { ...state, step: { name: 'terms', mismatch: action.mismatch } };
 
+    case 'verification_required':
+      if (step.name !== 'quoting') return state;
+      return { ...state, step: { name: 'verify', acceptTerms: step.acceptTerms } };
+
+    case 'verified':
+      if (step.name !== 'verify') return state;
+      return { ...state, step: { name: 'quoting', acceptTerms: step.acceptTerms } };
+
     case 'quote_received':
       if (step.name !== 'quoting') return state;
       return {
@@ -583,6 +595,7 @@ export function flowReducer(state: BidFlowState, action: FlowAction): BidFlowSta
       switch (step.name) {
         case 'amount':
         case 'terms':
+        case 'verify':
         case 'quoting':
         case 'review':
         case 'not_received':

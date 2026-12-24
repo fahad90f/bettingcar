@@ -24,6 +24,7 @@ import {
 } from '@/lib/routes';
 import { useDraft } from '../draft-context';
 import { forgetDraft } from '../draft-registry';
+import { listingSteps, requestsFor } from '../listing-steps.logic';
 import { corrections, fieldPath, gaps, type Correction } from '../submission.logic';
 
 /** What the account needs before anything can be submitted. */
@@ -72,6 +73,40 @@ function Missing() {
         </div>
       ))}
     </dl>
+  );
+}
+
+/** What the reviewer asked for, step by step, to go through before it is sent back. */
+function Requested() {
+  const { state } = useDraft();
+  const { listing } = state;
+  const asked = listingSteps
+    .map((step) => ({ step, requests: requestsFor(listing, step.id) }))
+    .filter(({ requests }) => requests.length > 0);
+  if (asked.length === 0) return null;
+  return (
+    <section aria-labelledby="requested-title">
+      <Heading level={2} size="title-3" id="requested-title" className="mb-4">
+        What the reviewer asked for
+      </Heading>
+      <dl className="border-t border-mineral">
+        {asked.map(({ step, requests }) => (
+          <div
+            key={step.id}
+            className="grid gap-x-gutter gap-y-1 border-b border-mineral py-3 sm:grid-cols-[12rem_minmax(0,1fr)]"
+          >
+            <dt className="font-medium">
+              <TextLink href={sellingListingStepPath(listing.id, step.id)}>{step.label}</TextLink>
+            </dt>
+            <dd>
+              {requests.map((message) => (
+                <p key={message}>{message}</p>
+              ))}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -173,6 +208,7 @@ export function ReviewStep({ readiness }: { readiness: SellerReadiness }) {
 
   return (
     <div className="flex flex-col gap-10">
+      <Requested />
       <section aria-labelledby="missing-title">
         <Heading level={2} size="title-3" id="missing-title" className="mb-4">
           What is still missing

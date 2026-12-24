@@ -77,8 +77,8 @@ export interface FieldBinding {
   text: string;
   error: string | undefined;
   enter: (input: unknown, result: Entered) => void;
-  onFocus: () => void;
-  onBlur: () => void;
+  /** To spread on the control: its problem waits until the person has left it. */
+  focus: { onFocus: () => void; onBlur: () => void };
 }
 
 /** Connects one field of the listing form with the draft. */
@@ -87,7 +87,7 @@ export function useField(section: PatchSection, field: string): FieldBinding {
   const path = `${section}.${field}`;
   const input =
     path in state.inputs ? state.inputs[path] : storedInput(state.listing, section, field);
-  const problem = useProblem(path, fieldProblem(state, section, field, input));
+  const { error, ...focus } = useProblem(path, fieldProblem(state, section, field, input));
   const enter = useCallback(
     (next: unknown, result: Entered) => draft.enter(section, field, next, result),
     [draft, section, field],
@@ -96,7 +96,8 @@ export function useField(section: PatchSection, field: string): FieldBinding {
     id: `${section}-${field}`,
     input,
     text: typeof input === 'string' ? input : '',
+    error,
     enter,
-    ...problem,
+    focus,
   };
 }

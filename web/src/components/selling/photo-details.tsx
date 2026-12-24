@@ -78,7 +78,7 @@ export function PhotoDetails({ asset, title }: { asset: MediaAsset; title: strin
       <DialogContent
         size="lg"
         title={title}
-        description="Buyers read the description when they cannot see the picture, and the caption beneath it."
+        description="Hide what must not be published, and say what the photograph shows."
       >
         <DialogBody className="flex flex-col gap-6">
           <section>
@@ -111,13 +111,13 @@ export function PhotoDetails({ asset, title }: { asset: MediaAsset; title: strin
             asset={asset}
             name="alt_text"
             label="Description"
-            hint="What the picture shows, in one sentence: “Left side of the car, full length”."
+            hint="Read out to buyers who cannot see the picture: “Left side of the car, full length”."
           />
           <AssetTextField
             asset={asset}
             name="caption"
             label="Caption"
-            hint="Anything a buyer should know about this picture. No contact details."
+            hint="Shown beneath the picture. Anything a buyer should know about it. No contact details."
           />
         </DialogBody>
         <DialogFooter className="sm:items-center sm:justify-between">

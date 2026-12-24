@@ -45,7 +45,7 @@ export function TextField({
   placeholder?: string;
   autoComplete?: string;
 }) {
-  const { id, text, error, enter, ...focus } = useField(section, name);
+  const { id, text, error, enter, focus } = useField(section, name);
   return (
     <Field id={id} error={error} {...field}>
       <Input
@@ -75,7 +75,7 @@ export function LongTextField({
   rows = 4,
   ...field
 }: CommonProps & { maxLength: number; rows?: number }) {
-  const { id, text, error, enter, ...focus } = useField(section, name);
+  const { id, text, error, enter, focus } = useField(section, name);
   return (
     <Field id={id} error={error} {...field}>
       <Textarea
@@ -97,7 +97,7 @@ export function WholeNumberField({
   placeholder,
   ...field
 }: CommonProps & { rule: WholeNumberRule; unit?: string; placeholder?: string }) {
-  const { id, text, error, enter, ...focus } = useField(section, name);
+  const { id, text, error, enter, focus } = useField(section, name);
   return (
     <Field id={id} error={error} {...field}>
       <Input
@@ -132,7 +132,7 @@ export function IdentifierField({
   maxLength: number;
   message: string;
 }) {
-  const { id, text, error, enter, ...focus } = useField(section, name);
+  const { id, text, error, enter, focus } = useField(section, name);
   return (
     <Field
       id={id}
@@ -166,7 +166,7 @@ export function IdentifierField({
 }
 
 export function MoneyField({ section, name, ...field }: CommonProps) {
-  const { id, text, error, enter, ...focus } = useField(section, name);
+  const { id, text, error, enter, focus } = useField(section, name);
   return (
     <Field id={id} error={error} {...field}>
       <MoneyInput

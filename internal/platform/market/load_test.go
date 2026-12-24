@@ -273,6 +273,8 @@ func TestLoadRejectsInvalidConfigurations(t *testing.T) {
 
 		{"zero quote lifetime", func(d map[string]any) { section(d, "bidding")["quote_ttl_seconds"] = 0 },
 			"quote_ttl_seconds must be positive"},
+		{"no check on high bids", func(d map[string]any) { delete(section(d, "bidding"), "high_bid") },
+			"high_bid.from_minor and verified_within_seconds must be positive"},
 		{"zero bid unit", func(d map[string]any) { section(d, "bidding")["bid_unit_minor"] = 0 },
 			"bidding.bid_unit_minor must be positive"},
 		{"increment that is not a whole bid unit", func(d map[string]any) {

@@ -9,7 +9,7 @@ import { LinkButton, TextLink } from '@/components/ui/link';
 import { cn } from '@/lib/cn';
 import { sellingListingStepPath, signInPath } from '@/lib/routes';
 import { useDraft } from './draft-context';
-import { neighbours } from './listing-steps.logic';
+import { neighbours, stepWords, type ListingStep } from './listing-steps.logic';
 import { saveWords } from './save-state.logic';
 
 const tones = {
@@ -72,9 +72,10 @@ export function FormBar({
   readOnly?: boolean;
   className?: string;
 }) {
-  const { step, draft } = useDraft();
+  const { step, draft, state } = useDraft();
   const saving = !readOnly || draft.unsaved;
   const { previous, next } = neighbours(step);
+  const nameOf = (entry: ListingStep) => stepWords(entry, !state.listing.actions.edit).label;
   return (
     <div
       className={cn(
@@ -90,7 +91,7 @@ export function FormBar({
           className="sm:order-1"
           iconStart={<Icon icon={ArrowLeft} size="sm" />}
         >
-          <span className="sr-only sm:not-sr-only">{previous.label}</span>
+          <span className="sr-only sm:not-sr-only">{nameOf(previous)}</span>
           <span aria-hidden="true" className="sm:hidden">
             Back
           </span>
@@ -102,7 +103,7 @@ export function FormBar({
           className="ml-auto sm:order-3 sm:ml-0"
           iconEnd={<Icon icon={ArrowRight} size="sm" />}
         >
-          <span className="sr-only sm:not-sr-only">{next.label}</span>
+          <span className="sr-only sm:not-sr-only">{nameOf(next)}</span>
           <span aria-hidden="true" className="sm:hidden">
             Next
           </span>

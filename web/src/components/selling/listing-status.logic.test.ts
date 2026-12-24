@@ -64,6 +64,7 @@ describe('listingState', () => {
       label: 'Live',
       next: '14 bids so far. Bidding ends Thu 24 Dec 2026, 18:00 PKT.',
     });
+    expect(at({ bid_count: 0 }).next).toMatch(/^No bids yet\. Bidding ends /);
     expect(at({ phase: 'confirming' }).label).toBe('Confirming result');
   });
 

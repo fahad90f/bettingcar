@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { FreshAuthForm } from '@/components/auth/use-fresh-auth';
 import { Button } from '@/components/ui/button';
 import { DateTime } from '@/components/ui/date-time';
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog';
@@ -42,6 +43,12 @@ function header(step: FlowStep, lotLabel: string): { title: string; description:
       return {
         title: 'Accept the buyer terms',
         description: 'The terms must be accepted before your bid can be prepared.',
+      };
+    case 'verify':
+      return {
+        title: 'Confirm it is you',
+        description:
+          'For a bid of this size we check again who is bidding. The costs come next, and nothing has been placed.',
       };
     case 'quoting':
       return { title: 'Review bid', description: 'Nothing has been placed.' };
@@ -220,6 +227,10 @@ export function ReviewBidDialog() {
 
     case 'terms':
       content = <BidTermsStep mismatch={step.mismatch} />;
+      break;
+
+    case 'verify':
+      content = <FreshAuthForm onVerified={flow.verified} />;
       break;
 
     case 'quoting':
