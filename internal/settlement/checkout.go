@@ -141,10 +141,19 @@ func (m *Module) createSettlementCheckout(w http.ResponseWriter, r *http.Request
 			// The order stays open without a page; the next attempt asks again.
 			return fmt.Errorf("settlement: opening the checkout of order %s: %w", order.ID, err)
 		}
-		if err := store.New(m.deps.Pool).SetPaymentOrderCheckout(ctx, store.SetPaymentOrderCheckoutParams{
+		q := store.New(m.deps.Pool)
+		if err := q.SetPaymentOrderCheckout(ctx, store.SetPaymentOrderCheckoutParams{
 			ID: order.ID, ProviderRef: &checkout.ProviderRef, HostedURL: &checkout.RedirectURL,
 		}); err != nil {
 			return fmt.Errorf("settlement: recording the checkout of order %s: %w", order.ID, err)
+		}
+		// The sale may have been cancelled while the provider opened the page. The
+		// buyer is not sent there to pay for it.
+		if order, err = q.GetPaymentOrder(ctx, order.ID); err != nil {
+			return fmt.Errorf("settlement: reading order %s back: %w", order.ID, err)
+		}
+		if order.Status != orderCreated && order.Status != orderPending {
+			return errSettlementNotPayable
 		}
 		order.HostedURL = &checkout.RedirectURL
 	}

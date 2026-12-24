@@ -14,6 +14,8 @@ export interface CostSummaryProps {
   costs: CostFigures;
   /** What the first line is called: "Your bid", "Bid". The calculator calls it "Winning bid". */
   bidLabel: string;
+  /** What the total is called. Default "Total if you win". */
+  totalLabel?: string;
   /** `comfortable` for the review dialog, `compact` for the panel. */
   density?: 'compact' | 'comfortable';
   /** Set the bid itself larger than the lines that follow from it, for the review. */
@@ -72,6 +74,7 @@ function Row({
 export function CostSummary({
   costs,
   bidLabel,
+  totalLabel = 'Total if you win',
   density = 'compact',
   emphasiseBid = false,
   superseded = false,
@@ -135,7 +138,7 @@ export function CostSummary({
         )}
         <Row
           muted={superseded}
-          label="Total if you win"
+          label={totalLabel}
           strong
           className={cn('border-t border-control', compact ? 'mt-1.5 pt-2.5' : 'mt-1 pt-3')}
         >

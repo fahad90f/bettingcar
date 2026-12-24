@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/fahad90f/bettingcar/internal/platform/authn"
 	"github.com/fahad90f/bettingcar/internal/platform/casework"
 	"github.com/fahad90f/bettingcar/internal/platform/config"
 	"github.com/fahad90f/bettingcar/internal/platform/pg"
@@ -385,15 +386,98 @@ func evidence(t *testing.T, h *testkit.Harness, owner testkit.User, settlementID
 	return id
 }
 
-// resolveCase closes a case the way the staff operation does: through casework,
-// which runs this domain's resolver in the same transaction.
-func resolveCase(t *testing.T, h *testkit.Harness, caseID uuid.UUID, in casework.ResolveInput) error {
+// resolve closes a case through the staff operation, which runs this domain's
+// resolver in the transaction that closes the case.
+func resolve(t *testing.T, staff *testkit.Client, caseID uuid.UUID, decision map[string]any) *testkit.Response {
 	t.Helper()
-	ctx := context.Background()
-	return pg.InTx(ctx, h.Pool, func(tx pgx.Tx) error {
-		_, err := h.Deps.Cases.Resolve(ctx, tx, caseID, in)
-		return err
-	})
+	return staff.POST(t, "/v1/admin/cases/"+caseID.String()+"/resolve", decision)
+}
+
+// module is the domain on the harness's database, for running its periodic tasks.
+func module(h *testkit.Harness) *settlement.Module { return settlement.New(h.Deps) }
+
+// confirm confirms a handover step as the client.
+func confirm(t *testing.T, client *testkit.Client, id uuid.UUID, code string, body map[string]any) *testkit.Response {
+	t.Helper()
+	if body == nil {
+		body = map[string]any{}
+	}
+	return client.POST(t, settlementPath(id, "/steps/", code, "/confirm"), body)
+}
+
+// pickupTerms is an arrangement a party can propose, days from now.
+func pickupTerms(days int, location string) map[string]any {
+	return map[string]any{
+		"pickup_at": time.Now().Add(time.Duration(days) * 24 * time.Hour).UTC().Truncate(time.Second).Format(time.RFC3339),
+		"location":  location,
+	}
+}
+
+// agreePickup has the seller propose a pickup and the buyer accept it.
+func agreePickup(t *testing.T, h *testkit.Harness, s sale) {
+	t.Helper()
+	terms := pickupTerms(2, "House 27, Street 4, Phase 5, DHA, Lahore")
+	h.SignIn(t, s.Seller).PUT(t, settlementPath(s.ID, "/pickup"), terms).RequireStatus(t, http.StatusOK)
+	h.SignIn(t, s.Buyer).PUT(t, settlementPath(s.ID, "/pickup"), terms).RequireStatus(t, http.StatusOK)
+}
+
+// completeHandover takes a paid sale through every step the parties confirm.
+func completeHandover(t *testing.T, h *testkit.Harness, s sale) {
+	t.Helper()
+	agreePickup(t, h, s)
+	buyer, seller := h.SignIn(t, s.Buyer), h.SignIn(t, s.Seller)
+	papers := evidence(t, h, s.Buyer, s.ID, "transfer_evidence")
+	for _, step := range []struct {
+		by   *testkit.Client
+		code string
+		body map[string]any
+	}{
+		{seller, "documents_ready", nil},
+		{seller, "vehicle_collected", nil},
+		{buyer, "vehicle_collected", nil},
+		{buyer, "transfer_submitted", nil},
+		{buyer, "transfer_completed", map[string]any{"evidence_asset_id": papers}},
+		{buyer, "completion_confirmed", nil},
+		{seller, "completion_confirmed", nil},
+	} {
+		confirm(t, step.by, s.ID, step.code, step.body).RequireStatus(t, http.StatusOK)
+	}
+	if status := settlementStatus(t, h, s.ID); status != "completed" {
+		t.Fatalf("after both parties confirmed the handover the settlement is %q, want completed", status)
+	}
+}
+
+// dispute raises a dispute as the client and returns the case.
+func dispute(t *testing.T, h *testkit.Harness, client *testkit.Client, id uuid.UUID) uuid.UUID {
+	t.Helper()
+	client.POST(t, settlementPath(id, "/disputes"), map[string]any{
+		"reason_code": "not_as_described", "details": "The odometer reads 52,180 km; the lot page says 38,400 km.",
+	}).RequireStatus(t, http.StatusCreated)
+	return caseOf(t, h, id, casework.TypeDispute)
+}
+
+// stale moves the last proof of identity of every session of a user into the past.
+func stale(t *testing.T, h *testkit.Harness, user testkit.User) {
+	t.Helper()
+	exec(t, h, `UPDATE sessions SET reauthenticated_at = now() - interval '11 minutes' WHERE user_id = $1`, user.ID)
+}
+
+// adminDetail reads the settlement as a member of staff.
+func adminDetail(t *testing.T, staff *testkit.Client, id uuid.UUID) map[string]any {
+	t.Helper()
+	return object(t, staff.GET(t, adminPath(id)).RequireStatus(t, http.StatusOK))
+}
+
+// sandboxRefunded is what the provider's own ledger says was returned.
+func sandboxRefunded(t *testing.T, h *testkit.Harness, orderID uuid.UUID) int64 {
+	t.Helper()
+	return one[int64](t, h, `SELECT refunded_minor FROM sandbox_psp.payments WHERE merchant_order = $1`, orderID.String())
+}
+
+// openFindings counts the open discrepancies about an order.
+func openFindings(t *testing.T, h *testkit.Harness, orderID uuid.UUID) int {
+	t.Helper()
+	return one[int](t, h, `SELECT count(*) FROM payment_discrepancies WHERE order_id = $1 AND cleared_at IS NULL`, orderID)
 }
 
 // caseOf returns the newest case of a type about a settlement.
@@ -416,3 +500,33 @@ func makeOverdue(t *testing.T, h *testkit.Harness, id uuid.UUID) {
 }
 
 func describe(v any) string { return fmt.Sprintf("%v", v) }
+
+// abandonable sends a state-changing request in a new session of a member of staff
+// and returns a function that breaks the connection before the answer arrives, as a
+// closed browser tab or a proxy that has waited long enough does.
+func abandonable(t *testing.T, h *testkit.Harness, staff testkit.User, path, body string) (abandon func()) {
+	t.Helper()
+	token, session, err := h.Deps.Auth.Sessions.Create(t.Context(), h.Pool, authn.CreateParams{
+		UserID: staff.ID, Method: authn.MethodPassword, MFAMethod: authn.MFATOTP,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, h.Server.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set(authn.HeaderCSRFToken, session.CSRFToken)
+	request.AddCookie(&http.Cookie{Name: h.Config.SessionCookieName, Value: token})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		if response, err := http.DefaultClient.Do(request); err == nil {
+			_ = response.Body.Close()
+		}
+	}()
+	t.Cleanup(cancel)
+	return func() { cancel(); <-finished }
+}

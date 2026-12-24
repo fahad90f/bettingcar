@@ -13,6 +13,7 @@ import (
 
 	"github.com/fahad90f/bettingcar/internal/platform/apperr"
 	"github.com/fahad90f/bettingcar/internal/platform/audit"
+	"github.com/fahad90f/bettingcar/internal/platform/casework"
 	"github.com/fahad90f/bettingcar/internal/platform/httpx"
 	"github.com/fahad90f/bettingcar/internal/platform/money"
 	"github.com/fahad90f/bettingcar/internal/platform/pg"
@@ -256,7 +257,7 @@ func (m *Module) receiveEvent(ctx context.Context, event payments.Event, request
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && order.Provider != provider) {
 		// An order of another provider is no more this provider's business than
 		// one that does not exist.
-		return m.storeUnmatched(ctx, event)
+		return m.storeUnmatched(ctx, event, requestID)
 	}
 	if err != nil {
 		return webhookReceipt{}, err
@@ -264,19 +265,9 @@ func (m *Module) receiveEvent(ctx context.Context, event payments.Event, request
 
 	// Before an event marks an order as paid or refunded, the provider's own record
 	// is read, outside any transaction, and only what it confirms is applied.
-	var record *payments.Payment
-	if event.Type == payments.EventPaymentSucceeded || event.Type == payments.EventPaymentRefunded {
-		fetched, err := m.provider.FetchPayment(ctx, event.PaymentRef)
-		switch {
-		case err == nil:
-			record = &fetched
-		case errors.Is(err, payments.ErrPaymentNotFound):
-			// Left nil: the provider's record does not back the event.
-		default:
-			// Nothing is known, so nothing is stored: the provider will send the
-			// event again.
-			return webhookReceipt{}, fmt.Errorf("settlement: confirming event %s with the provider: %w", event.ID, err)
-		}
+	record, err := m.confirmingRecord(ctx, event)
+	if err != nil {
+		return webhookReceipt{}, err
 	}
 
 	receipt := webhookReceipt{Received: true}
@@ -377,24 +368,93 @@ func (m *Module) applyVerdict(ctx context.Context, tx pgx.Tx, st store.Settlemen
 	return nil
 }
 
-// storeUnmatched records an event that names no payment order of this provider.
-// It changes nothing and opens no case: there is no sale to attach one to.
-func (m *Module) storeUnmatched(ctx context.Context, event payments.Event) (webhookReceipt, error) {
-	q := store.New(m.deps.Pool)
-	provider := m.provider.Key()
-	v := verdict{outcome: outcomeUnknownOrder, note: "No payment order has this reference."}
-	_, err := q.InsertPaymentEvent(ctx, eventRow(provider, event, nil, v))
-	if errors.Is(err, pgx.ErrNoRows) {
-		recorded, err := q.GetPaymentEventOutcome(ctx, store.GetPaymentEventOutcomeParams{Provider: provider, ProviderEventID: event.ID})
-		if err != nil {
-			return webhookReceipt{}, err
-		}
-		return webhookReceipt{Received: true, Duplicate: true, Outcome: recorded}, nil
+// confirmingRecord reads the provider's own record of the payment for an event that
+// says money was received or returned. It is nil when the provider has no such
+// payment, and for the events that need no confirmation. When the provider does not
+// answer nothing is known, so nothing may be stored: the error makes the provider
+// send the event again.
+func (m *Module) confirmingRecord(ctx context.Context, event payments.Event) (*payments.Payment, error) {
+	if event.Type != payments.EventPaymentSucceeded && event.Type != payments.EventPaymentRefunded {
+		return nil, nil
 	}
+	record, err := m.provider.FetchPayment(ctx, event.PaymentRef)
+	switch {
+	case err == nil:
+		return &record, nil
+	case errors.Is(err, payments.ErrPaymentNotFound):
+		return nil, nil
+	}
+	return nil, fmt.Errorf("settlement: confirming event %s with the provider: %w", event.ID, err)
+}
+
+// storeUnmatched records an event that names no payment order of this provider.
+// It changes nothing: there is no sale to change. But when the provider's own
+// record says that it holds somebody's money for that order, finance staff get a
+// case, because nothing else in the system would ever mention it.
+func (m *Module) storeUnmatched(ctx context.Context, event payments.Event, requestID string) (webhookReceipt, error) {
+	record, err := m.confirmingRecord(ctx, event)
 	if err != nil {
 		return webhookReceipt{}, err
 	}
-	return webhookReceipt{Received: true, Outcome: outcomeUnknownOrder}, nil
+	provider := m.provider.Key()
+	receipt := webhookReceipt{Received: true, Outcome: outcomeUnknownOrder}
+	err = pg.InTx(ctx, m.deps.Pool, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		v := verdict{outcome: outcomeUnknownOrder, note: "No payment order has this reference."}
+		_, err := q.InsertPaymentEvent(ctx, eventRow(provider, event, nil, v))
+		if errors.Is(err, pgx.ErrNoRows) {
+			receipt.Duplicate = true
+			receipt.Outcome, err = q.GetPaymentEventOutcome(ctx, store.GetPaymentEventOutcomeParams{Provider: provider, ProviderEventID: event.ID})
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		held := record != nil && record.MerchantOrder == event.MerchantOrder && record.Status.Received() && record.RefundedMinor < record.AmountMinor
+		if !held {
+			return nil
+		}
+		return m.openUnmatchedPayment(ctx, tx, *record, event, requestID)
+	})
+	if err != nil {
+		return webhookReceipt{}, err
+	}
+	return receipt, nil
+}
+
+// openUnmatchedPayment opens the one case about a payment the provider holds for an
+// order that is not on record.
+func (m *Module) openUnmatchedPayment(ctx context.Context, tx pgx.Tx, record payments.Payment, event payments.Event, requestID string) error {
+	provider := m.provider.Key()
+	amount := record.Currency
+	if money.Known(record.Currency) {
+		amount = money.Display(record.AmountMinor-record.RefundedMinor, record.Currency)
+	}
+	opened, created, err := m.deps.Cases.Open(ctx, tx, casework.OpenInput{
+		Type:  casework.TypeSettlementException,
+		Title: "The provider holds a payment for an order that is not on record",
+		Summary: fmt.Sprintf("The provider reports %s received under its reference %s for the order %s, which does not exist here. No sale was changed.",
+			amount, record.Ref, record.MerchantOrder),
+		Details: map[string]any{
+			"provider": provider, "payment_ref": record.Ref, "merchant_order": record.MerchantOrder,
+			"amount_minor": record.AmountMinor, "refunded_minor": record.RefundedMinor, "currency": record.Currency,
+			"provider_status": record.ProviderStatus, "provider_event_id": event.ID,
+		},
+		Priority:     casework.PriorityHigh,
+		OpenedByKind: casework.ActorSystem,
+		DedupeKey:    "unmatched_payment:" + provider + ":" + record.Ref,
+	})
+	if err != nil || !created {
+		return err
+	}
+	return audit.Record(ctx, tx, audit.Entry{
+		ActorKind: audit.ActorProvider, Action: audit.ActionCaseOpened, TargetType: audit.TargetCase, TargetID: opened.ID.String(),
+		Metadata: map[string]any{
+			"case_type": string(casework.TypeSettlementException), "case_number": opened.Number, "provider": provider,
+			"payment_ref": record.Ref, "provider_event_id": event.ID, "amount_minor": record.AmountMinor, "currency": record.Currency,
+		},
+		RequestID: requestID,
+	})
 }
 
 // eventRow is the stored form of an event. The payload keeps what the event said

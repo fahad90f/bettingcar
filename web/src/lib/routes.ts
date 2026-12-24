@@ -38,6 +38,7 @@ export const routes = {
   accountSettings: '/account/settings',
   accountSecurity: '/account/security',
   accountBidderApproval: '/account/bidder-approval',
+  accountViewings: '/account/viewings',
 
   selling: '/selling',
   sellingProfile: '/selling/profile',
@@ -59,6 +60,20 @@ export const routes = {
 
 /** Path prefixes that require a session. The proxy marks them private and noindex. */
 export const PRIVATE_PREFIXES = ['/account', '/selling', '/admin', '/watchlist', '/dev'] as const;
+
+export type SaleRole = 'buyer' | 'seller';
+
+/** One sale, for the side of it the person is on: payment, handover, documents, messages. */
+export function salePath(settlementId: string, role: SaleRole = 'buyer'): string {
+  const base = role === 'buyer' ? routes.accountWins : routes.sellingSales;
+  return `${base}/${encodeURIComponent(settlementId)}`;
+}
+
+/** The buyer's invoice or the seller's statement of a sale. */
+export function invoicePath(invoiceId: string, role: SaleRole = 'buyer'): string {
+  const base = role === 'buyer' ? '/account/invoices' : '/selling/statements';
+  return `${base}/${encodeURIComponent(invoiceId)}`;
+}
 
 /** `/lots/024-2022-honda-civic-rs` */
 export function lotPath(slug: string): string {

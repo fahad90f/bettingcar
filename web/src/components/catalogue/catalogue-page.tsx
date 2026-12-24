@@ -9,6 +9,7 @@ import { serverApi, unwrap } from '@/lib/api/server';
 import { formatCount } from '@/lib/format';
 import { requestTime } from '@/lib/request-time';
 import { routes } from '@/lib/routes';
+import { getSession } from '@/lib/session';
 import {
   ActiveFilters,
   CatalogueFilterSheet,
@@ -28,6 +29,7 @@ import {
   type SearchParams,
 } from './catalogue-query.logic';
 import { LotCard } from './lot-card';
+import { SaveSearch } from './save-search';
 
 interface ViewText {
   path: string;
@@ -87,6 +89,7 @@ export async function CataloguePage({
     ),
     unwrap(api.GET('/v1/auctions/facets', { params: { query: { view } } })),
   ]);
+  const signedIn = (await getSession()).state === 'signed_in';
   const now = requestTime();
   const filtered = activeFilters(query).length > 0;
   const href = catalogueHref(text.path, query);
@@ -125,6 +128,9 @@ export async function CataloguePage({
                 {pageInfo.total_pages > 1 && ` · page ${pageInfo.page} of ${pageInfo.total_pages}`}
               </p>
               <ActiveFilters />
+              <div className="-ml-3">
+                <SaveSearch view={view} pathname={text.path} signedIn={signedIn} />
+              </div>
             </div>
             <CatalogueResults className="mt-6">
               <VisuallyHidden>

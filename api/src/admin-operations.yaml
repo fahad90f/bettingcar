@@ -791,7 +791,8 @@ paths:
         sent them to the seller's active payout destination by bank transfer, and
         `reference` is the bank's reference for that transfer. Record it only after the
         transfer has been sent. `hold` stops the proceeds from being released until staff
-        release them, and takes no `reference`.
+        release them, and takes no `reference`. A sale that was cancelled or refunded has no
+        proceeds to hold or to release: `409 payout_not_due`.
 
         A release is refused unless all of the following hold. The database enforces the
         first two as well.
@@ -804,7 +805,11 @@ paths:
           `409 settlement_on_hold`.
 
         A payout that is already `released` cannot be held or released again:
-        `409 payout_already_released`.
+        `409 payout_already_released`. While the provider is carrying out a refund on the
+        settlement a release waits for it, and is then decided on what the refund left.
+
+        A member of staff who is a party to the sale, or on the seller's team, cannot decide
+        about it: `403 forbidden`.
 
         Permission: `payouts.release`, with a fresh verification (`403 reauth_required`
         without one).
@@ -857,6 +862,11 @@ paths:
           first.
         - `422 refund_exceeds_payment`: `amount` is more than was paid and not yet
           refunded.
+        - `403 forbidden`: the member of staff is a party to the sale, or on the seller's
+          team.
+
+        The request is recorded in the audit log before the provider is asked, so that no
+        money is returned without a record of who asked for it and why.
 
         Permission: `refunds.issue`, with a fresh verification (`403 reauth_required`
         without one).
@@ -935,8 +945,10 @@ paths:
       description: |
         Payment orders that the last reconciliation, or a provider event, could not bring
         into agreement, longest-standing first. An order leaves the list when a later
-        reconciliation finds the two records equal. Each one also has a
-        `settlement_exception` case.
+        reconciliation finds the two records equal, and only then: closing its
+        `settlement_exception` case, which each one gets when it is first found, does not
+        take it off. A payment the provider holds for an order that is not on record has no
+        entry here, only a case.
 
         Permission: `settlements.manage`.
       security:
@@ -2667,8 +2679,9 @@ components:
             `status_mismatch`: the provider reports a status the order cannot move to.
             `amount_mismatch` and `currency_mismatch`: the provider's payment is not for
             what the order asked. `not_found_at_provider`: the provider has no such
-            payment. `no_answer`: the order has stayed `created` or `pending` beyond the
-            time a payment normally takes and the provider has not said how it ended.
+            payment. `no_answer`: the order has stayed `pending` beyond the time a payment
+            normally takes and the provider still reports it as processing. An order the
+            buyer opened and left, `created`, is not a disagreement and is not listed.
         detail: { type: string, description: The difference in words. }
         provider_status:
           type: string
