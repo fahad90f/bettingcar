@@ -158,6 +158,49 @@ func TestSubmitListing_ContactDetailsRefused(t *testing.T) {
 	d.submit(t, h, seller).RequireStatus(t, http.StatusOK)
 }
 
+// What is attached to a listing is published as well, so it follows the same rule;
+// what an inspection found is not the seller's to correct and does not stop them.
+func TestSubmitListing_ContactDetailsInEvidenceRefused(t *testing.T) {
+	t.Parallel()
+	h := testkit.NewApp(t)
+	user := h.VerifiedSeller(t)
+	seller := h.SignIn(t, user)
+	d := completeDraft(t, h, user, seller, randomChassis(), "LEC-4456")
+
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := h.Pool.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, sql := range []string{`DELETE FROM condition_findings WHERE listing_id = $1`, `DELETE FROM service_records WHERE listing_id = $1`, `DELETE FROM disclosures WHERE listing_id = $1`} {
+		exec(sql, d.ID)
+	}
+	exec(`INSERT INTO condition_findings (listing_id, seq, area, finding, severity, description, source) VALUES
+		($1, 1, 'Bonnet', 'Stone chips', 'minor', 'Photographs from me: 0300 1234567', 'seller_statement')`, d.ID)
+	exec(`INSERT INTO service_records (listing_id, provider, summary, source) VALUES
+		($1, 'www.example-garage.pk', 'Oil change', 'seller_statement')`, d.ID)
+	exec(`INSERT INTO disclosures (listing_id, kind, description, source) VALUES
+		($1, 'modification', 'Ask seller.direct@example.com about the wheels', 'seller_statement')`, d.ID)
+
+	refused := d.submit(t, h, seller)
+	requireCode(t, refused, http.StatusUnprocessableEntity, "listing_incomplete")
+	got := fieldErrors(t, refused)
+	for _, field := range []string{"condition.findings.0.description", "history.service_records.0.provider", "history.disclosures.0.description"} {
+		if got[field] != "contact_details" {
+			t.Errorf("%s: %q, want contact_details (all: %v)", field, got[field], got)
+		}
+	}
+	if len(got) != 3 {
+		t.Errorf("errors = %v, want exactly three", got)
+	}
+
+	exec(`UPDATE condition_findings SET description = 'Two, on the leading edge' WHERE listing_id = $1`, d.ID)
+	exec(`UPDATE service_records SET provider = 'Dealer workshop, Lahore' WHERE listing_id = $1`, d.ID)
+	exec(`UPDATE disclosures SET description = 'Aftermarket wheels, 17 inch' WHERE listing_id = $1`, d.ID)
+	d.submit(t, h, seller).RequireStatus(t, http.StatusOK)
+}
+
 // cut splits "section.property".
 func cut(field string) (section, property string, ok bool) {
 	for i := range len(field) {

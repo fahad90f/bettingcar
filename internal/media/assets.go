@@ -204,7 +204,7 @@ func mayChange(row store.LockAssetForCallerRow, principal authn.Principal) error
 		// A reviewer's inspection report.
 		return nil
 	}
-	// The uploader of a listing's file who has since left the seller's team.
+	// A reviewer who uploaded an inspection report and no longer reviews listings.
 	return errForbidden
 }
 

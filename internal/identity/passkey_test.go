@@ -337,7 +337,7 @@ func TestPasskeyRegistrationRefusals(t *testing.T) {
 	_, stale := begin()
 	id, _ = begin()
 	want(t, verify(id, newSoftAuthenticator(t, rpID, rpOrigin).register(t, stale)), http.StatusUnprocessableEntity, "passkey_verification_failed")
-	id, publicKey = begin()
+	id, _ = begin()
 	want(t, verify(id, map[string]any{"id": "x"}), http.StatusUnprocessableEntity, "passkey_verification_failed")
 	id, publicKey = begin()
 	want(t, verify(id, newSoftAuthenticator(t, rpID, rpOrigin).register(t, publicKey), "name", strings.Repeat("n", 61)), http.StatusBadRequest, "validation_failed")

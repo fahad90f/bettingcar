@@ -17,17 +17,13 @@ WHERE m.id = sqlc.arg(id);
 
 -- name: GetAssetForCaller :one
 -- The asset as an account may see it: the uploader, and for a file of a listing the
--- seller and the seller's team. A file that staff attached to a listing (an
--- independent inspection report) is the uploader's alone.
+-- seller. A file that staff attached to a listing (an independent inspection report)
+-- is the uploader's alone.
 SELECT sqlc.embed(m),
        l.status    AS listing_status,
        l.frozen_at AS listing_frozen_at,
        (m.owner_user_id = sqlc.arg(caller)::uuid)::boolean AS is_uploader,
-       (l.id IS NOT NULL AND (
-          l.seller_user_id = sqlc.arg(caller)::uuid
-          OR EXISTS (SELECT 1 FROM seller_team_members t
-                     WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = sqlc.arg(caller)::uuid)
-       ))::boolean AS on_seller_side
+       (l.id IS NOT NULL AND l.seller_user_id = sqlc.arg(caller)::uuid)::boolean AS on_seller_side
 FROM media_assets m
 LEFT JOIN listings l ON l.id = m.listing_id
 WHERE m.id = sqlc.arg(id)
@@ -35,9 +31,7 @@ WHERE m.id = sqlc.arg(id)
     m.owner_user_id = sqlc.arg(caller)::uuid
     OR (
       l.id IS NOT NULL
-      AND (l.seller_user_id = sqlc.arg(caller)::uuid
-           OR EXISTS (SELECT 1 FROM seller_team_members t
-                      WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = sqlc.arg(caller)::uuid))
+      AND l.seller_user_id = sqlc.arg(caller)::uuid
       AND NOT EXISTS (SELECT 1 FROM staff_roles sr WHERE sr.user_id = m.owner_user_id)
     )
   );
@@ -48,11 +42,7 @@ SELECT sqlc.embed(m),
        l.status    AS listing_status,
        l.frozen_at AS listing_frozen_at,
        (m.owner_user_id = sqlc.arg(caller)::uuid)::boolean AS is_uploader,
-       (l.id IS NOT NULL AND (
-          l.seller_user_id = sqlc.arg(caller)::uuid
-          OR EXISTS (SELECT 1 FROM seller_team_members t
-                     WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = sqlc.arg(caller)::uuid)
-       ))::boolean AS on_seller_side
+       (l.id IS NOT NULL AND l.seller_user_id = sqlc.arg(caller)::uuid)::boolean AS on_seller_side
 FROM media_assets m
 LEFT JOIN listings l ON l.id = m.listing_id
 WHERE m.id = sqlc.arg(id)
@@ -60,9 +50,7 @@ WHERE m.id = sqlc.arg(id)
     m.owner_user_id = sqlc.arg(caller)::uuid
     OR (
       l.id IS NOT NULL
-      AND (l.seller_user_id = sqlc.arg(caller)::uuid
-           OR EXISTS (SELECT 1 FROM seller_team_members t
-                      WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = sqlc.arg(caller)::uuid))
+      AND l.seller_user_id = sqlc.arg(caller)::uuid
       AND NOT EXISTS (SELECT 1 FROM staff_roles sr WHERE sr.user_id = m.owner_user_id)
     )
   )
@@ -117,20 +105,14 @@ WHERE m.id = sqlc.arg(id)
 FOR UPDATE OF m;
 
 -- name: GetListingForUpload :one
--- The listing a caller wants to attach a file to. It is found for its seller and
--- the seller's team, and for a reviewer adding an inspection report.
+-- The listing a caller wants to attach a file to. It is found for its seller, and
+-- for a reviewer adding an inspection report. Being on the seller's team opens
+-- neither the listing nor its files.
 SELECT l.id, l.seller_user_id, l.status, l.frozen_at,
-       (l.seller_user_id = sqlc.arg(caller)::uuid
-        OR EXISTS (SELECT 1 FROM seller_team_members t
-                   WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = sqlc.arg(caller)::uuid))::boolean AS on_seller_side
+       (l.seller_user_id = sqlc.arg(caller)::uuid)::boolean AS on_seller_side
 FROM listings l
 WHERE l.id = sqlc.arg(id)
-  AND (
-    l.seller_user_id = sqlc.arg(caller)::uuid
-    OR EXISTS (SELECT 1 FROM seller_team_members t
-               WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = sqlc.arg(caller)::uuid)
-    OR sqlc.arg(as_reviewer)::boolean
-  );
+  AND (l.seller_user_id = sqlc.arg(caller)::uuid OR sqlc.arg(as_reviewer)::boolean);
 
 -- name: GetSettlementForUpload :one
 -- The settlement a caller wants to attach evidence to: found for its two parties.

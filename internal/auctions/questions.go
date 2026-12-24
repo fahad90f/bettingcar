@@ -674,10 +674,9 @@ func (in moderationInput) validate() (target, decision, reason string, err error
 	default:
 		decision = *in.Decision
 	}
-	switch {
-	case in.Reason == nil:
+	if in.Reason == nil {
 		problems = append(problems, apperr.Field("reason", "required", "Is required."))
-	default:
+	} else {
 		reason = strings.TrimSpace(*in.Reason)
 		switch {
 		case utf8.RuneCountInString(reason) < minReasonLength:

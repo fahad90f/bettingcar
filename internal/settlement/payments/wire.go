@@ -166,10 +166,9 @@ func ParseEvent(body []byte) (Event, error) {
 
 	event := Event{ID: text("id", wire.ID)}
 
-	switch {
-	case wire.Type == nil:
+	if wire.Type == nil {
 		missing("type")
-	default:
+	} else {
 		switch EventType(*wire.Type) {
 		case EventPaymentSucceeded, EventPaymentFailed, EventPaymentPending, EventPaymentRefunded:
 			event.Type = EventType(*wire.Type)
@@ -178,10 +177,9 @@ func ParseEvent(body []byte) (Event, error) {
 		}
 	}
 
-	switch {
-	case wire.Created == nil:
+	if wire.Created == nil {
 		missing("created")
-	default:
+	} else {
 		created, err := time.Parse(time.RFC3339Nano, *wire.Created)
 		if err != nil {
 			invalid("created", "Must be an RFC 3339 date-time.")

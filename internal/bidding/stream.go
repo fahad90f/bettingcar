@@ -129,7 +129,7 @@ func (m *Module) streamAuctionEvents(w http.ResponseWriter, r *http.Request) err
 	s := &auctionStream{m: m, stream: stream, auctionID: auctionID}
 	// The database clock, carried forward by this process's own: heartbeats then
 	// tell the same time as the states around them.
-	s.clockOffset = state.ServerTime.Sub(time.Now())
+	s.clockOffset = time.Until(state.ServerTime)
 
 	if done := s.begin(ctx, state); done {
 		return nil
@@ -255,7 +255,7 @@ func (s *auctionStream) resync(ctx context.Context, reason string) (done bool) {
 	if err != nil {
 		return true
 	}
-	s.clockOffset = state.ServerTime.Sub(time.Now())
+	s.clockOffset = time.Until(state.ServerTime)
 	return s.sendState(streamResync, reason, state)
 }
 

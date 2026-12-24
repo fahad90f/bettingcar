@@ -403,20 +403,6 @@ func getAsset(t testing.TB, c *testkit.Client, id uuid.UUID) asset {
 	return a
 }
 
-// adminAsset reads an asset as a member of staff.
-func adminAsset(t testing.TB, c *testkit.Client, id uuid.UUID) asset {
-	t.Helper()
-	response := c.GET(t, "/v1/admin/media/"+id.String()).RequireStatus(t, http.StatusOK)
-	var a asset
-	response.Decode(t, &a)
-	var boxes struct {
-		RedactionBoxes []media.Box `json:"redaction_boxes"`
-	}
-	response.Decode(t, &boxes)
-	a.RedactionBoxes = boxes.RedactionBoxes
-	return a
-}
-
 // review records a redaction review and returns the asset afterwards.
 func review(t testing.TB, staff *testkit.Client, id uuid.UUID, status string, boxes ...media.Box) asset {
 	t.Helper()

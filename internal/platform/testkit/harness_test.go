@@ -173,7 +173,7 @@ func TestClientReadsTheCSRFTokenLikeABrowser(t *testing.T) {
 	// The visitor's token belongs to the cookie the client holds.
 	visitor := authn.NewAnonymousCSRF(h.Config)
 	var visitorToken string
-	for _, cookie := range h.Client.http.Jar.Cookies(h.Client.base) {
+	for _, cookie := range h.http.Jar.Cookies(h.base) {
 		if cookie.Name == visitor.CookieName {
 			visitorToken = visitor.Token(cookie.Value)
 		}

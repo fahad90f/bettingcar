@@ -79,8 +79,7 @@ func (m *Module) Render(notice notify.Notice, name string, lotNumber int, lotTit
 	info := types[notice.Type]
 	f := m.factsOf(notice, info)
 	f.lot, f.role = lot{Number: lotNumber, Title: lotTitle, Path: lotPath}, role
-	msg := m.word(f, info, name)
-	return Rendered{msg.Title, msg.Body, msg.LinkPath, msg.Subject, msg.Text, msg.HTML, msg.SMS}
+	return Rendered(m.word(f, info, name))
 }
 
 // Dispatch runs the dispatch of one notice, as the job handler does.

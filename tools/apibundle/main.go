@@ -55,22 +55,22 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	if _, err := tmp.Write(out); err != nil {
-		tmp.Close()
-		os.Remove(tmp.Name())
+	discard := func(err error) {
+		_ = os.Remove(tmp.Name())
 		fatal(err)
+	}
+	if _, err := tmp.Write(out); err != nil {
+		_ = tmp.Close()
+		discard(err)
 	}
 	if err := tmp.Close(); err != nil {
-		os.Remove(tmp.Name())
-		fatal(err)
+		discard(err)
 	}
 	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
-		os.Remove(tmp.Name())
-		fatal(err)
+		discard(err)
 	}
 	if err := os.Rename(tmp.Name(), *outPath); err != nil {
-		os.Remove(tmp.Name())
-		fatal(err)
+		discard(err)
 	}
 	fmt.Printf("wrote %s (%d bytes)\n", *outPath, len(out))
 }

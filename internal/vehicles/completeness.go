@@ -104,6 +104,35 @@ func publicTextsOf(l store.Listing) []publicText {
 	}
 }
 
+// evidenceTextsOf lists the free texts of what is attached to a listing: its
+// findings, disclosures and service records, which the lot page publishes too. The
+// field of each is its place in the list the seller sends, such as
+// "findings.0.description".
+func evidenceTextsOf(rel *related) []publicText {
+	var texts []publicText
+	add := func(section, list string, i int, field, label string, value *string) {
+		texts = append(texts, publicText{section, fmt.Sprintf("%s.%d.%s", list, i, field), label, value})
+	}
+	for i := range rel.disclosures {
+		d := &rel.disclosures[i]
+		add(sectionHistory, "disclosures", i, "description", fmt.Sprintf("Disclosure %d", i+1), &d.Description)
+	}
+	for i := range rel.records {
+		r := &rel.records[i]
+		label := fmt.Sprintf("Service record %d", i+1)
+		add(sectionHistory, "service_records", i, "summary", label, &r.Summary)
+		add(sectionHistory, "service_records", i, "provider", label, r.Provider)
+	}
+	for i := range rel.findings {
+		f := &rel.findings[i]
+		label := fmt.Sprintf("Finding %d", f.Seq)
+		add(sectionCondition, "findings", i, "area", label, &f.Area)
+		add(sectionCondition, "findings", i, "finding", label, &f.Finding)
+		add(sectionCondition, "findings", i, "description", label, f.Description)
+	}
+	return texts
+}
+
 // assess applies the rules of a complete listing to a draft and what is attached
 // to it. It decides nothing that is only known at the moment of submission, such
 // as a second active listing of the same vehicle.
@@ -114,10 +143,21 @@ func (m *Module) assess(l store.Listing, rel *related) assessment {
 		contacts[finding.field] = finding
 	}
 	// A published text must not carry a way to deal outside the platform.
+	refuse := func(finding contactFinding) {
+		a.need(finding.section, finding.field, "contact_details",
+			finding.label+" contains "+finding.kind+". Contact details cannot be published: buyers reach you through the platform.")
+	}
 	contact := func(field string) {
 		if finding, found := contacts[field]; found {
-			a.need(finding.section, field, "contact_details",
-				finding.label+" contains "+finding.kind+". Contact details cannot be published: buyers reach you through the platform.")
+			refuse(finding)
+		}
+	}
+	evidence := findContactDetails(evidenceTextsOf(rel.fromSeller()))
+	contactInEvidence := func(section string) {
+		for _, finding := range evidence {
+			if finding.section == section {
+				refuse(finding)
+			}
 		}
 	}
 
@@ -180,6 +220,7 @@ func (m *Module) assess(l store.Listing, rel *related) assessment {
 	contact("service_history_summary")
 	contact("seller_description")
 	contact("known_faults_summary")
+	contactInEvidence(sectionHistory)
 
 	// Photos: a processed photograph in every required slot.
 	reported := map[uuid.UUID]bool{}
@@ -239,6 +280,7 @@ func (m *Module) assess(l store.Listing, rel *related) assessment {
 			}
 		}
 	}
+	contactInEvidence(sectionCondition)
 
 	// Collection.
 	if l.PickupCity == nil {

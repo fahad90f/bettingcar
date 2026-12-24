@@ -115,13 +115,6 @@ var purposes = map[string]purposeRule{
 	PurposePaymentReceipt:        {target: targetSettlement, types: documentTypes, maxBytes: 15 * mebibyte, limit: 10, staff: settlementStaff},
 }
 
-// sharedWithCounterparty reports whether the other party of a settlement may open
-// files of this purpose: what was handed over and the transfer papers, and
-// nothing else. Dispute evidence and receipts are between their uploader and staff.
-func sharedWithCounterparty(purpose string) bool {
-	return purpose == PurposeHandoverEvidence || purpose == PurposeTransferEvidence
-}
-
 var mediaCategories = []string{"exterior", "interior", "mechanical", "documents", "faults"}
 
 // Refusals of this domain. The codes are the contract's; api/src/media.yaml and

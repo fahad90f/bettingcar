@@ -130,10 +130,9 @@ func (in reportInput) validate(signedIn bool) (reason, details string, email *st
 	default:
 		reason = *in.ReasonCode
 	}
-	switch {
-	case in.Details == nil:
+	if in.Details == nil {
 		problems = append(problems, apperr.Field("details", "required", "Is required."))
-	default:
+	} else {
 		details = strings.TrimSpace(*in.Details)
 		switch {
 		case utf8.RuneCountInString(details) < minReportDetails:

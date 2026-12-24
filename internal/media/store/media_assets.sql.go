@@ -302,11 +302,7 @@ SELECT m.id, m.owner_user_id, m.listing_id, m.settlement_id, m.purpose, m.visibi
        l.status    AS listing_status,
        l.frozen_at AS listing_frozen_at,
        (m.owner_user_id = $1::uuid)::boolean AS is_uploader,
-       (l.id IS NOT NULL AND (
-          l.seller_user_id = $1::uuid
-          OR EXISTS (SELECT 1 FROM seller_team_members t
-                     WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = $1::uuid)
-       ))::boolean AS on_seller_side
+       (l.id IS NOT NULL AND l.seller_user_id = $1::uuid)::boolean AS on_seller_side
 FROM media_assets m
 LEFT JOIN listings l ON l.id = m.listing_id
 WHERE m.id = $2
@@ -314,9 +310,7 @@ WHERE m.id = $2
     m.owner_user_id = $1::uuid
     OR (
       l.id IS NOT NULL
-      AND (l.seller_user_id = $1::uuid
-           OR EXISTS (SELECT 1 FROM seller_team_members t
-                      WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = $1::uuid))
+      AND l.seller_user_id = $1::uuid
       AND NOT EXISTS (SELECT 1 FROM staff_roles sr WHERE sr.user_id = m.owner_user_id)
     )
   )
@@ -336,8 +330,8 @@ type GetAssetForCallerRow struct {
 }
 
 // The asset as an account may see it: the uploader, and for a file of a listing the
-// seller and the seller's team. A file that staff attached to a listing (an
-// independent inspection report) is the uploader's alone.
+// seller. A file that staff attached to a listing (an independent inspection report)
+// is the uploader's alone.
 func (q *Queries) GetAssetForCaller(ctx context.Context, arg GetAssetForCallerParams) (GetAssetForCallerRow, error) {
 	row := q.db.QueryRow(ctx, getAssetForCaller, arg.Caller, arg.ID)
 	var i GetAssetForCallerRow
@@ -469,17 +463,10 @@ func (q *Queries) GetAssetForStaff(ctx context.Context, id uuid.UUID) (GetAssetF
 
 const getListingForUpload = `-- name: GetListingForUpload :one
 SELECT l.id, l.seller_user_id, l.status, l.frozen_at,
-       (l.seller_user_id = $1::uuid
-        OR EXISTS (SELECT 1 FROM seller_team_members t
-                   WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = $1::uuid))::boolean AS on_seller_side
+       (l.seller_user_id = $1::uuid)::boolean AS on_seller_side
 FROM listings l
 WHERE l.id = $2
-  AND (
-    l.seller_user_id = $1::uuid
-    OR EXISTS (SELECT 1 FROM seller_team_members t
-               WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = $1::uuid)
-    OR $3::boolean
-  )
+  AND (l.seller_user_id = $1::uuid OR $3::boolean)
 `
 
 type GetListingForUploadParams struct {
@@ -496,8 +483,9 @@ type GetListingForUploadRow struct {
 	OnSellerSide bool
 }
 
-// The listing a caller wants to attach a file to. It is found for its seller and
-// the seller's team, and for a reviewer adding an inspection report.
+// The listing a caller wants to attach a file to. It is found for its seller, and
+// for a reviewer adding an inspection report. Being on the seller's team opens
+// neither the listing nor its files.
 func (q *Queries) GetListingForUpload(ctx context.Context, arg GetListingForUploadParams) (GetListingForUploadRow, error) {
 	row := q.db.QueryRow(ctx, getListingForUpload, arg.Caller, arg.ID, arg.AsReviewer)
 	var i GetListingForUploadRow
@@ -996,11 +984,7 @@ SELECT m.id, m.owner_user_id, m.listing_id, m.settlement_id, m.purpose, m.visibi
        l.status    AS listing_status,
        l.frozen_at AS listing_frozen_at,
        (m.owner_user_id = $1::uuid)::boolean AS is_uploader,
-       (l.id IS NOT NULL AND (
-          l.seller_user_id = $1::uuid
-          OR EXISTS (SELECT 1 FROM seller_team_members t
-                     WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = $1::uuid)
-       ))::boolean AS on_seller_side
+       (l.id IS NOT NULL AND l.seller_user_id = $1::uuid)::boolean AS on_seller_side
 FROM media_assets m
 LEFT JOIN listings l ON l.id = m.listing_id
 WHERE m.id = $2
@@ -1008,9 +992,7 @@ WHERE m.id = $2
     m.owner_user_id = $1::uuid
     OR (
       l.id IS NOT NULL
-      AND (l.seller_user_id = $1::uuid
-           OR EXISTS (SELECT 1 FROM seller_team_members t
-                      WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = $1::uuid))
+      AND l.seller_user_id = $1::uuid
       AND NOT EXISTS (SELECT 1 FROM staff_roles sr WHERE sr.user_id = m.owner_user_id)
     )
   )

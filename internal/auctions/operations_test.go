@@ -12,7 +12,6 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 
 	"github.com/fahad90f/bettingcar/internal/platform/authz"
-	"github.com/fahad90f/bettingcar/internal/platform/testkit"
 )
 
 // contractOperations returns "METHOD path" for every operation of the contract
@@ -142,5 +141,4 @@ func TestControlCharactersAreRefused(t *testing.T) {
 	if got := bodies(t, d.visitor.GET(t, questionsPath(d.lot))); len(got) != 1 || got[0] != "A question over\nseveral lines,\twith a tab." {
 		t.Errorf("the published question = %q", got)
 	}
-	var _ *testkit.Client = d.visitor
 }

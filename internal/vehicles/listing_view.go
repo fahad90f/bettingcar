@@ -64,6 +64,16 @@ func (r *related) hasDisclosure(kind string) bool {
 	return slices.ContainsFunc(r.disclosures, func(d store.Disclosure) bool { return d.Kind == kind })
 }
 
+// fromSeller is the part of the evidence the seller wrote and can correct. What an
+// inspection found is not theirs to change.
+func (r *related) fromSeller() *related {
+	own := *r
+	own.findings = slices.DeleteFunc(slices.Clone(r.findings), func(f store.ConditionFinding) bool { return f.Source != sourceSellerStatement })
+	own.records = slices.DeleteFunc(slices.Clone(r.records), func(s store.ServiceRecord) bool { return s.Source != sourceSellerStatement })
+	own.disclosures = slices.DeleteFunc(slices.Clone(r.disclosures), func(d store.Disclosure) bool { return d.Source != sourceSellerStatement })
+	return &own
+}
+
 func (r *related) assetsByID() map[uuid.UUID]store.MediaAsset {
 	byID := make(map[uuid.UUID]store.MediaAsset, len(r.assets))
 	for _, row := range r.assets {

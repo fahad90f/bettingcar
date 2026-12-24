@@ -127,10 +127,10 @@ paths:
       tags: [vehicles]
       summary: List the accounts linked to the seller
       description: |
-        Agents and dealership staff the seller has declared. Linking an account gives it no
-        access to the seller's listings, sales or payout details. It records the
-        association, and from then on the database refuses any bid from that account on
-        this seller's lots.
+        Agents and dealership staff the seller has declared. A linked account can read and
+        answer the questions and the viewing requests of the seller's lots. It gets no access
+        to the seller's listings, their files, sales or payout details. From the moment it is
+        linked, the database refuses any bid from that account on this seller's lots.
       security:
         - sessionCookie: []
       parameters:
@@ -828,9 +828,9 @@ paths:
           an agent, a disclosure for a declared accident or lien, a reserve below the
           proposed opening bid, or an upload that is still being processed. A text the lot
           page publishes (the ownership notes, the service history, the description, the
-          known faults, the viewing notes) must not contain a telephone number, an email
-          address or a web address: such a field is reported with the code
-          `contact_details`. `errors` has one entry for each thing to correct, its `field`
+          known faults, the viewing notes, and every finding, disclosure and service
+          record) must not contain a telephone number, an email address or a web address:
+          such a field is reported with the code `contact_details`. `errors` has one entry for each thing to correct, its `field`
           starting with the section, and `completeness` gives the same picture by section.
         - `409 duplicate_vehicle` when the chassis number already has an active listing,
           under any account. A vehicle can be listed once at a time.
@@ -1318,7 +1318,7 @@ components:
     # Team
     SellerTeamRole:
       type: string
-      description: How the linked account relates to the seller. The role changes nothing about what the account may do.
+      description: How the linked account relates to the seller. Both may do the same.
       enum: [agent, staff]
     SellerTeamMember:
       type: object

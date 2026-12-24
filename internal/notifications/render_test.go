@@ -240,7 +240,7 @@ func TestEveryTypeFormatsWhatItShows(t *testing.T) {
 					// The seller's side of payment_received does not restate the
 					// buyer's total, and an activated destination has no reason.
 					switch {
-					case strings.HasSuffix(field.Name, "_minor") && !(spec.Type == notify.PaymentReceived && role != "buyer"):
+					case strings.HasSuffix(field.Name, "_minor") && (spec.Type != notify.PaymentReceived || role == "buyer"):
 						if !strings.Contains(r.Body, sampleAmount) {
 							t.Errorf("the body does not show %s as %q: %q", field.Name, sampleAmount, r.Body)
 						}

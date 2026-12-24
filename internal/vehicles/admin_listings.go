@@ -631,7 +631,7 @@ func (m *Module) approvalBlockers(ctx context.Context, q pg.DBTX, l store.Listin
 
 	// The check a submission passes, applied again: text can reach a listing by
 	// other roads than the listing form.
-	for _, finding := range findContactDetails(publicTextsOf(l)) {
+	for _, finding := range findContactDetails(append(publicTextsOf(l), evidenceTextsOf(rel)...)) {
 		block(blockerContactDetails, finding.label+" ("+finding.section+"."+finding.field+") contains "+finding.kind+
 			". Ask the seller to remove it: contact details are not published.", nil)
 	}

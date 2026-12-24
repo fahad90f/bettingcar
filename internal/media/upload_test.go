@@ -148,16 +148,20 @@ func TestCreateUploadChecksWhoMayAttachToWhat(t *testing.T) {
 	unknown["listing_id"] = uuid.New()
 	owner.POST(t, "/v1/uploads", unknown).RequireStatus(t, http.StatusNotFound)
 
-	// A member of the seller's team attaches to the seller's listing; a member of
-	// another seller's team does not.
+	// Linking an account to a seller gives it no access to the seller's listings,
+	// neither to add a file nor to see one.
 	agent := h.VerifiedUser(t)
 	exec(t, h, `INSERT INTO seller_team_members (seller_user_id, member_user_id) VALUES ($1, $2)`, seller.ID, agent.ID)
-	exec(t, h, `INSERT INTO seller_team_members (seller_user_id, member_user_id) VALUES ($1, $2)`, other.ID, h.VerifiedUser(t).ID)
 	agentClient := h.SignIn(t, agent)
-	byAgent := reserve(t, agentClient, photoInput(draft))
-	if owner := column[uuid.UUID](t, h, byAgent.AssetID, "owner_user_id"); owner != agent.ID {
-		t.Errorf("the reservation belongs to %s, want the team member who made it", owner)
+	for _, input := range []map[string]any{photoInput(draft), documentInput(draft, "ownership_document")} {
+		if r := agentClient.POST(t, "/v1/uploads", input).RequireStatus(t, http.StatusNotFound); r.Code() != "not_found" {
+			t.Errorf("a member of the seller's team: %s", r.Code())
+		}
 	}
+	byOwner := reserve(t, owner, photoInput(draft))
+	assetPath := "/v1/media/" + byOwner.AssetID.String()
+	owner.GET(t, assetPath).RequireStatus(t, http.StatusOK)
+	agentClient.GET(t, assetPath).RequireStatus(t, http.StatusNotFound)
 
 	// The listing takes files only while its seller can still edit it.
 	for status, want := range map[string]int{

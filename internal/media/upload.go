@@ -266,8 +266,8 @@ func (m *Module) checkTarget(ctx context.Context, q *store.Queries, principal au
 }
 
 // checkListing applies the two ways a caller may attach to a listing: as its
-// seller or a member of the seller's team, while the seller can still edit it;
-// or as a reviewer adding the report of an inspection, while it is under review.
+// seller, while the seller can still edit it; or as a reviewer adding the report of
+// an inspection, while it is under review.
 func (m *Module) checkListing(ctx context.Context, q *store.Queries, principal authn.Principal, listingID uuid.UUID, purpose string) error {
 	asReviewer := purpose == PurposeInspectionReport && principal.Can(authz.ReviewListings) && principal.MFAVerified()
 	listing, err := q.GetListingForUpload(ctx, store.GetListingForUploadParams{
@@ -362,10 +362,9 @@ func (m *Module) receiveUpload(w http.ResponseWriter, r *http.Request) error {
 	// What was true when the upload was reserved must still be true.
 	switch rule.target {
 	case targetListing:
-		// Somebody who has left the seller's team keeps no right to the listing;
-		// the only other way in is a reviewer's inspection report.
-		if !row.OnSellerSide && !(asset.Purpose == PurposeInspectionReport &&
-			principal.Can(authz.ReviewListings) && principal.MFAVerified()) {
+		// Besides the seller, only a reviewer with an inspection report gets in.
+		byReviewer := asset.Purpose == PurposeInspectionReport && principal.Can(authz.ReviewListings) && principal.MFAVerified()
+		if !row.OnSellerSide && !byReviewer {
 			return errForbidden
 		}
 		if row.ListingStatus == nil || !listingAccepts(*row.ListingStatus, row.ListingFrozenAt, row.OnSellerSide) {

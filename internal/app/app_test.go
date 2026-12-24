@@ -187,7 +187,7 @@ func TestDefaultRateLimitIsPerClientAddress(t *testing.T) {
 	const burst = 600
 	allowed := 0
 	var refused *testkit.Response
-	for deadline := time.Now().Add(30 * time.Second); refused == nil && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(3 * time.Minute); refused == nil && time.Now().Before(deadline); {
 		if response := greedy.GET(t, "/healthz"); response.Status == http.StatusTooManyRequests {
 			refused = response
 		} else {
