@@ -202,7 +202,8 @@ paths:
         The password must be 12 to 128 characters. There are no composition rules, and it is
         used exactly as sent: never trimmed, truncated or case-folded. A password found in
         a list of common or breached passwords fails validation on `password` with the
-        field code `too_common`.
+        field code `too_common`, also when digits or symbols only pad it to length, and so
+        do a few characters repeated and a run of digits.
 
         An address that already has an account is refused with `409 email_taken`. Account
         creation is rate limited per client address.

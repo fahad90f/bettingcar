@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"runtime"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/alexedwards/argon2id"
@@ -37,11 +38,48 @@ var commonPasswords = func() map[string]struct{} {
 	return set
 }()
 
-// isCommonPassword reports whether a password is on the embedded list. Letter case
-// is ignored: "Password1234" is no better than "password1234".
+// isCommonPassword reports whether a password is one that is guessed first: a word of
+// the embedded list, also when digits or symbols were put around it to make it long
+// enough ("password1234", "!Unbelievable2024"), a few characters repeated, or a run of
+// digits. Letter case is ignored. A list alone would catch almost nothing here,
+// because hardly any password on such lists has twelve characters.
 func isCommonPassword(password string) bool {
-	_, common := commonPasswords[strings.ToLower(password)]
-	return common
+	lower := strings.ToLower(password)
+	word := strings.TrimFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) })
+	for _, candidate := range []string{lower, word} {
+		if _, common := commonPasswords[candidate]; common {
+			return true
+		}
+		// The same word twice or more is still that word.
+		for n := 2; n <= len(candidate)/8; n++ {
+			if part := candidate[:len(candidate)/n]; strings.Repeat(part, n) == candidate {
+				if _, common := commonPasswords[part]; common {
+					return true
+				}
+			}
+		}
+	}
+	distinct := make(map[rune]bool)
+	for _, r := range lower {
+		distinct[r] = true
+	}
+	return len(distinct) < 5 || isDigitRun(lower)
+}
+
+// isDigitRun reports whether every character is the digit after the one before it, or
+// before it: "123456789012", "987654321098".
+func isDigitRun(s string) bool {
+	up, down := true, true
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+		if i > 0 {
+			up = up && (s[i]-s[i-1]+10)%10 == 1
+			down = down && (s[i-1]-s[i]+10)%10 == 1
+		}
+	}
+	return up || down
 }
 
 // checkNewPassword applies the rules for a password that is being set and returns

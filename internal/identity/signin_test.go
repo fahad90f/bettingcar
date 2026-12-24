@@ -70,6 +70,11 @@ func TestSignUpValidation(t *testing.T) {
 		{"eleven characters", func(b map[string]any) { b["password"] = "elevenchars" }, "password", "too_short"},
 		{"129 characters", func(b map[string]any) { b["password"] = strings.Repeat("x", 129) }, "password", "too_long"},
 		{"a common password", func(b map[string]any) { b["password"] = "unbelievable" }, "password", "too_common"},
+		{"a common password with digits", func(b map[string]any) { b["password"] = "password1234" }, "password", "too_common"},
+		{"a common password dressed up", func(b map[string]any) { b["password"] = "!!Unbelievable2024" }, "password", "too_common"},
+		{"a common password twice", func(b map[string]any) { b["password"] = "PasswordPassword" }, "password", "too_common"},
+		{"one key held down", func(b map[string]any) { b["password"] = "aaaaaaaaaaaaaa" }, "password", "too_common"},
+		{"a run of digits", func(b map[string]any) { b["password"] = "123456789012" }, "password", "too_common"},
 		{"a common password in capitals", func(b map[string]any) { b["password"] = "UnBelievable" }, "password", "too_common"},
 		{"an empty name", func(b map[string]any) { b["display_name"] = "   " }, "display_name", "invalid"},
 		{"a name of 81 characters", func(b map[string]any) { b["display_name"] = strings.Repeat("n", 81) }, "display_name", "invalid"},
@@ -103,8 +108,8 @@ func TestSignUpValidation(t *testing.T) {
 	// exactly as sent.
 	accepted := map[string]string{
 		"exactly twelve characters": "twelve chars",
-		"128 characters":            strings.Repeat("p", 128),
-		"no composition rules":      "aaaaaaaaaaaaaaab",
+		"128 characters":            strings.Repeat("quiet river ", 11)[:128],
+		"no composition rules":      "onlylowercaseletters",
 		"Unicode":                   "پاس ورڈ 密码 🔑 passphrase",
 		"spaces at both ends":       "  padded pass phrase  ",
 	}
@@ -141,17 +146,18 @@ func TestPasswordPolicy(t *testing.T) {
 		t.Fatalf("the embedded list has %d passwords, want the 8+ character entries of a top-10k list", n)
 	}
 	for password, code := range map[string]string{
-		"":                        "too_short",
-		"short":                   "too_short",
-		"contortionist":           "too_common",
-		"CONTORTIONIST":           "too_common",
-		"contortionist1":          "",
-		goodPassword:              "",
-		strings.Repeat("é", 12):   "",
-		strings.Repeat("é", 11):   "too_short",
-		strings.Repeat("é", 128):  "",
-		strings.Repeat("é", 129):  "too_long",
-		"valid until \xff\xfe 12": "invalid",
+		"":                              "too_short",
+		"short":                         "too_short",
+		"contortionist":                 "too_common",
+		"CONTORTIONIST":                 "too_common",
+		"contortionist1":                "",
+		goodPassword:                    "",
+		strings.Repeat("éàöüñ", 3)[:24]: "", // 12 characters, 24 bytes
+		strings.Repeat("é", 11):         "too_short",
+		strings.Repeat("éàöü", 32) + "": "too_common", // four characters repeated
+		strings.Repeat("éàöüñçøå", 16):  "",
+		strings.Repeat("é", 129):        "too_long",
+		"valid until \xff\xfe 12":       "invalid",
 	} {
 		if got := identity.PasswordProblem(password); got != code {
 			t.Errorf("PasswordProblem(%q) = %q, want %q", password, got, code)
