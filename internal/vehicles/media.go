@@ -114,6 +114,7 @@ type ownerAsset struct {
 	RemovedReason    *string             `json:"removed_reason"`
 	ScanStatus       string              `json:"scan_status"`
 	RedactionStatus  string              `json:"redaction_status"`
+	RedactionBoxes   []redactionBox      `json:"redaction_boxes"`
 	OriginalFilename *string             `json:"original_filename"`
 	ContentType      *string             `json:"content_type"`
 	ByteSize         *int64              `json:"byte_size"`
@@ -203,6 +204,7 @@ func (m *Module) ownerAssetOf(ctx context.Context, a store.MediaAsset, frozen bo
 		RemovedReason:    a.RemovedReason,
 		ScanStatus:       a.ScanStatus,
 		RedactionStatus:  a.RedactionStatus,
+		RedactionBoxes:   redactionBoxes(a.RedactionBoxes),
 		OriginalFilename: a.OriginalFilename,
 		ContentType:      uploadType(a.DetectedContentType),
 		ByteSize:         a.ByteSize,

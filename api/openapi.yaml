@@ -8101,6 +8101,7 @@ paths:
                     preview: null
                     published_at: null
                     purpose: listing_photo
+                    redaction_boxes: []
                     redaction_status: not_reviewed
                     reject_reason: null
                     removed_reason: null
@@ -8149,6 +8150,11 @@ paths:
                       width: 1920
                     published_at: "2026-12-12T07:20:44Z"
                     purpose: listing_photo
+                    redaction_boxes:
+                      - h: 0.07
+                        w: 0.18
+                        x: 0.41
+                        "y": 0.58
                     redaction_status: redacted
                     reject_reason: null
                     removed_reason: null
@@ -8187,6 +8193,16 @@ paths:
         with a photograph: describe what the picture shows. `category` applies to
         photographs and public documents only.
 
+        `redaction_boxes` replaces the regions the owner asks to have hidden, such as a
+        number plate or a face. It is a request: the asset's `redaction_status` becomes
+        `required` (or `not_reviewed` when the list is empty), a reviewer confirms or
+        corrects the regions, and only then are they covered in what is published. The
+        owner's own preview does not change.
+
+        - `409 media_not_ready`: `redaction_boxes` was sent before processing finished.
+        - `409 redaction_reviewed`: `redaction_boxes` was sent for a photograph whose
+          regions staff have already hidden, or that is published.
+
         Once the listing's auction is published its media is frozen
         (`409 media_locked`), as is an asset that was removed.
       operationId: updateMediaAsset
@@ -8221,7 +8237,7 @@ paths:
       security:
         - csrfToken: []
           sessionCookie: []
-      summary: Change the description, caption, order or category of an upload
+      summary: Change the description, caption, order or category of an upload, or mark what to hide in it
       tags:
         - media
   /v1/media/{asset_id}/access:
@@ -21191,6 +21207,7 @@ components:
         preview: null
         published_at: null
         purpose: identity_document
+        redaction_boxes: []
         redaction_status: not_reviewed
         reject_reason: null
         removed_reason: null
@@ -21262,6 +21279,13 @@ components:
           type: string
         purpose:
           $ref: '#/components/schemas/MediaPurpose'
+        redaction_boxes:
+          description: |
+            The regions to be covered before publication: those the owner marked, or those
+            a reviewer settled on. Empty for a private document.
+          items:
+            $ref: '#/components/schemas/MediaRedactionBox'
+          type: array
         redaction_status:
           $ref: '#/components/schemas/MediaRedactionStatus'
         reject_reason:
@@ -21310,6 +21334,7 @@ components:
         - removed_reason
         - scan_status
         - redaction_status
+        - redaction_boxes
         - original_filename
         - content_type
         - byte_size
@@ -21340,6 +21365,12 @@ components:
           type: string
         category:
           $ref: '#/components/schemas/MediaCategory'
+        redaction_boxes:
+          description: The regions to hide, in place of those marked before. Photographs and public documents only.
+          items:
+            $ref: '#/components/schemas/MediaRedactionBox'
+          maxItems: 20
+          type: array
         sort_order:
           maximum: 999
           minimum: 0
@@ -21502,6 +21533,41 @@ components:
         - dispute_evidence
         - payment_receipt
       type: string
+    MediaRedactionBox:
+      additionalProperties: false
+      description: |
+        A rectangle to cover, in fractions of the picture's width and height. `x` and
+        `y` are its top left corner, and it must lie inside the picture.
+      example:
+        h: 0.07
+        w: 0.18
+        x: 0.41
+        "y": 0.58
+      properties:
+        h:
+          exclusiveMinimum: true
+          maximum: 1
+          minimum: 0
+          type: number
+        w:
+          exclusiveMinimum: true
+          maximum: 1
+          minimum: 0
+          type: number
+        x:
+          maximum: 1
+          minimum: 0
+          type: number
+        "y":
+          maximum: 1
+          minimum: 0
+          type: number
+      required:
+        - x
+        - "y"
+        - w
+        - h
+      type: object
     MediaRedactionStatus:
       description: |
         Staff review of a photograph for number plates and personal details. `required`

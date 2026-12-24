@@ -84,9 +84,12 @@ type assetPatch struct {
 	Caption   optional[string] `json:"caption"`
 	SortOrder optional[int]    `json:"sort_order"`
 	Category  optional[string] `json:"category"`
+	// RedactionBoxes are the regions the owner asks staff to hide.
+	RedactionBoxes optional[[]boxInput] `json:"redaction_boxes"`
 }
 
-// updateAsset changes the description, caption, order or category of an upload.
+// updateAsset changes the description, caption, order or category of an upload,
+// or the regions its owner asks to have hidden.
 func (m *Module) updateAsset(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	principal, ok := authn.PrincipalFrom(ctx)
@@ -101,7 +104,7 @@ func (m *Module) updateAsset(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.DecodeJSON(w, r, &patch, httpx.DefaultJSONLimit); err != nil {
 		return err
 	}
-	if !patch.AltText.Set && !patch.Caption.Set && !patch.SortOrder.Set && !patch.Category.Set {
+	if !patch.AltText.Set && !patch.Caption.Set && !patch.SortOrder.Set && !patch.Category.Set && !patch.RedactionBoxes.Set {
 		return apperr.Validation(apperr.Field("body", "empty", "Send at least one property to change."))
 	}
 
@@ -126,6 +129,9 @@ func (m *Module) updateAsset(w http.ResponseWriter, r *http.Request) error {
 		} else if err != nil {
 			return fmt.Errorf("media: updating an asset: %w", err)
 		}
+		if patch.RedactionBoxes.Set {
+			return proposeRedaction(ctx, q, row.MediaAsset, patch.RedactionBoxes)
+		}
 		return nil
 	})
 	if err != nil {
@@ -136,6 +142,49 @@ func (m *Module) updateAsset(w http.ResponseWriter, r *http.Request) error {
 		return fmt.Errorf("media: reading the updated asset: %w", err)
 	}
 	return httpx.JSON(w, http.StatusOK, m.ownerView(ctx, row.MediaAsset, row.ListingFrozenAt))
+}
+
+// proposeRedaction stores the regions the owner of a photograph asks to have
+// hidden. It decides nothing: the photograph is then marked as needing redaction,
+// which only a reviewer can settle, and no rendition changes until one has. What a
+// reviewer has already hidden, or let through to the public, is out of the owner's
+// reach.
+func proposeRedaction(ctx context.Context, q *store.Queries, asset store.MediaAsset, sent optional[[]boxInput]) error {
+	switch {
+	case sent.Malformed || sent.Value == nil:
+		return apperr.Validation(apperr.Field("redaction_boxes", "invalid_type", "Must be a list of boxes."))
+	case asset.Visibility != visibilityPublic:
+		return apperr.Validation(apperr.Field("redaction_boxes", "not_allowed", "Applies to photographs and public documents only."))
+	case asset.RedactionStatus == RedactionRedacted || asset.Status == StatusPublished:
+		return errRedactionReviewed
+	case asset.Status == StatusRejected:
+		return errMediaNotAvailable
+	case asset.Status != StatusReady:
+		return errMediaNotReady
+	}
+	boxes, problems := parseBoxes("redaction_boxes", *sent.Value)
+	if len(problems) > 0 {
+		return apperr.Validation(problems...)
+	}
+	status := RedactionRequired
+	if len(boxes) == 0 {
+		if asset.RedactionStatus != RedactionRequired {
+			return nil // nothing was marked, and nothing is
+		}
+		status = RedactionNotReviewed
+	}
+	encoded, err := json.Marshal(boxes)
+	if err != nil {
+		return fmt.Errorf("media: encoding redaction boxes: %w", err)
+	}
+	err = q.ProposeRedaction(ctx, store.ProposeRedactionParams{ID: asset.ID, RedactionStatus: status, RedactionBoxes: encoded})
+	if pg.IsRestrictViolation(err) {
+		return errMediaLocked
+	}
+	if err != nil {
+		return fmt.Errorf("media: storing the regions to hide: %w", err)
+	}
+	return nil
 }
 
 // mayChange decides whether the account that can see a locked asset may also

@@ -1313,6 +1313,28 @@ func (q *Queries) MarkScanned(ctx context.Context, arg MarkScannedParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const proposeRedaction = `-- name: ProposeRedaction :exec
+UPDATE media_assets
+SET redaction_status      = $1,
+    redaction_boxes       = $2,
+    redaction_reviewed_by = NULL,
+    redaction_reviewed_at = NULL
+WHERE id = $3
+`
+
+type ProposeRedactionParams struct {
+	RedactionStatus string
+	RedactionBoxes  []byte
+	ID              uuid.UUID
+}
+
+// The regions the owner asks to have hidden. Whatever a reviewer had decided about
+// the photograph is open again: "required" with regions, "not_reviewed" without.
+func (q *Queries) ProposeRedaction(ctx context.Context, arg ProposeRedactionParams) error {
+	_, err := q.db.Exec(ctx, proposeRedaction, arg.RedactionStatus, arg.RedactionBoxes, arg.ID)
+	return err
+}
+
 const rejectAsset = `-- name: RejectAsset :exec
 UPDATE media_assets
 SET status = 'rejected', reject_reason = $1

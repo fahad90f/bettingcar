@@ -32,6 +32,7 @@ type Asset struct {
 	RemovedReason    *string             `json:"removed_reason"`
 	ScanStatus       string              `json:"scan_status"`
 	RedactionStatus  string              `json:"redaction_status"`
+	RedactionBoxes   []Box               `json:"redaction_boxes"`
 	OriginalFilename *string             `json:"original_filename"`
 	ContentType      *string             `json:"content_type"`
 	ByteSize         *int64              `json:"byte_size"`
@@ -193,6 +194,7 @@ func (m *Module) ownerView(ctx context.Context, a store.MediaAsset, listingFroze
 		RemovedReason:    a.RemovedReason,
 		ScanStatus:       a.ScanStatus,
 		RedactionStatus:  a.RedactionStatus,
+		RedactionBoxes:   decodeBoxes(a.RedactionBoxes),
 		OriginalFilename: a.OriginalFilename,
 		ContentType:      acceptedType(a.DetectedContentType),
 		ByteSize:         a.ByteSize,

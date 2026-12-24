@@ -322,6 +322,16 @@ SET redaction_status      = sqlc.arg(redaction_status),
     status                = sqlc.arg(status)
 WHERE id = sqlc.arg(id);
 
+-- name: ProposeRedaction :exec
+-- The regions the owner asks to have hidden. Whatever a reviewer had decided about
+-- the photograph is open again: "required" with regions, "not_reviewed" without.
+UPDATE media_assets
+SET redaction_status      = sqlc.arg(redaction_status),
+    redaction_boxes       = sqlc.arg(redaction_boxes),
+    redaction_reviewed_by = NULL,
+    redaction_reviewed_at = NULL
+WHERE id = sqlc.arg(id);
+
 -- name: SetTrustedDetails :exec
 -- What a trusted import knows about its image and an upload cannot say: the
 -- attribution its licence requires and whether it is illustrative.
