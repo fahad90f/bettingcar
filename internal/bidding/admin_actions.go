@@ -46,25 +46,28 @@ type auctionPublishedJob struct {
 	AuctionID uuid.UUID `json:"auction_id"`
 }
 
-// draftInput is the contract's AdminAuctionDraftInput. increment may be left out:
-// the market's increment ladder then gives the default for the opening bid.
+// draftInput is the contract's AdminAuctionDraftInput. Every property is required:
+// the manager confirms each figure the lot is scheduled under, and nothing is
+// filled in for them.
 type draftInput struct {
 	ListingID  string           `json:"listing_id"`
 	OpeningBid string           `json:"opening_bid"`
-	Increment  *string          `json:"increment"`
+	Increment  string           `json:"increment"`
 	Reserve    optional[string] `json:"reserve"`
 	StartsAt   string           `json:"starts_at"`
 	EndsAt     string           `json:"ends_at"`
 	Reason     string           `json:"reason"`
 }
 
-// draftPatch is the contract's AdminAuctionDraftPatch.
+// draftPatch is the contract's AdminAuctionDraftPatch. Only the reserve may be
+// null, which means none; null for anything else is read as a value left blank and
+// refused, not as a property left out.
 type draftPatch struct {
-	OpeningBid *string          `json:"opening_bid"`
-	Increment  *string          `json:"increment"`
+	OpeningBid optional[string] `json:"opening_bid"`
+	Increment  optional[string] `json:"increment"`
 	Reserve    optional[string] `json:"reserve"`
-	StartsAt   *string          `json:"starts_at"`
-	EndsAt     *string          `json:"ends_at"`
+	StartsAt   optional[string] `json:"starts_at"`
+	EndsAt     optional[string] `json:"ends_at"`
 	Reason     string           `json:"reason"`
 }
 
@@ -134,15 +137,10 @@ func (m *Module) createAdminAuction(w http.ResponseWriter, r *http.Request) erro
 	var problems fieldErrors
 	listingID := problems.uuidField("listing_id", in.ListingID)
 	draft := terms{
-		openingMinor: problems.amount("opening_bid", in.OpeningBid, currency),
-		startsAt:     problems.timestamp("starts_at", in.StartsAt),
-		endsAt:       problems.timestamp("ends_at", in.EndsAt),
-	}
-	switch {
-	case in.Increment != nil:
-		draft.incrementMinor = problems.amount("increment", *in.Increment, currency)
-	case draft.openingMinor > 0:
-		draft.incrementMinor = m.deps.Market.DefaultIncrement(draft.openingMinor)
+		openingMinor:   problems.amount("opening_bid", in.OpeningBid, currency),
+		incrementMinor: problems.amount("increment", in.Increment, currency),
+		startsAt:       problems.timestamp("starts_at", in.StartsAt),
+		endsAt:         problems.timestamp("ends_at", in.EndsAt),
 	}
 	switch {
 	case !in.Reserve.Set:
@@ -250,7 +248,7 @@ func (m *Module) updateAdminAuction(w http.ResponseWriter, r *http.Request) erro
 	if err := httpx.DecodeJSON(w, r, &in, maxBodyBytes); err != nil {
 		return err
 	}
-	if in.OpeningBid == nil && in.Increment == nil && !in.Reserve.Set && in.StartsAt == nil && in.EndsAt == nil {
+	if !in.OpeningBid.Set && !in.Increment.Set && !in.Reserve.Set && !in.StartsAt.Set && !in.EndsAt.Set {
 		return apperr.Validation(apperr.Field("", "nothing_to_change", "Send at least one property to change, with the reason."))
 	}
 
@@ -275,12 +273,12 @@ func (m *Module) updateAdminAuction(w http.ResponseWriter, r *http.Request) erro
 			endsAt:         row.ScheduledEndsAt,
 		}
 		changed := []string{}
-		if in.OpeningBid != nil {
-			next.openingMinor = problems.amount("opening_bid", *in.OpeningBid, row.Currency)
+		if in.OpeningBid.Set {
+			next.openingMinor = problems.amount("opening_bid", in.OpeningBid.Value, row.Currency)
 			changed = append(changed, "opening_bid")
 		}
-		if in.Increment != nil {
-			next.incrementMinor = problems.amount("increment", *in.Increment, row.Currency)
+		if in.Increment.Set {
+			next.incrementMinor = problems.amount("increment", in.Increment.Value, row.Currency)
 			changed = append(changed, "increment")
 		}
 		if in.Reserve.Set {
@@ -291,12 +289,12 @@ func (m *Module) updateAdminAuction(w http.ResponseWriter, r *http.Request) erro
 			}
 			changed = append(changed, "reserve")
 		}
-		if in.StartsAt != nil {
-			next.startsAt = problems.timestamp("starts_at", *in.StartsAt)
+		if in.StartsAt.Set {
+			next.startsAt = problems.timestamp("starts_at", in.StartsAt.Value)
 			changed = append(changed, "starts_at")
 		}
-		if in.EndsAt != nil {
-			next.endsAt = problems.timestamp("ends_at", *in.EndsAt)
+		if in.EndsAt.Set {
+			next.endsAt = problems.timestamp("ends_at", in.EndsAt.Value)
 			changed = append(changed, "ends_at")
 		}
 		reason := problems.reason(in.Reason)
@@ -655,6 +653,11 @@ func (m *Module) executeLiveCancellation(ctx context.Context, tx pgx.Tx, approva
 	err = m.cancelPublished(ctx, tx, row, now, cancellation{
 		reason: approval.Reason, approvalID: &approval.ID, decidedBy: decidedByApproval,
 	})
+	if pg.IsCheckViolation(err) {
+		// The deadline came between the clock read and the outcome, and the
+		// database refused to cancel a lot that has a result.
+		return errNotCancellable.Wrap(err)
+	}
 	if err != nil {
 		return err
 	}

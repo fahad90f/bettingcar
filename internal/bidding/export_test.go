@@ -34,6 +34,9 @@ func (m *Module) DeliverAnnounced(ctx context.Context) {
 // PollFeed runs the fallback poll once.
 func (m *Module) PollFeed(ctx context.Context) { m.feed.poll(ctx) }
 
+// SetBatch makes the start and closing passes read n lots at a time.
+func (m *Module) SetBatch(n int32) { m.batch = n }
+
 // Job and task names.
 const (
 	JobAnalyseBid = jobAnalyseBid

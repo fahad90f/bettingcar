@@ -24,6 +24,17 @@ FROM auctions
 WHERE id = $1
 FOR UPDATE;
 
+-- name: HoldBidder :one
+-- Hold the bidder's account and approval as they are until the bid is decided. A
+-- suspension that is being committed is waited for; one that comes later waits for
+-- the bid.
+WITH account AS MATERIALIZED (
+  SELECT id FROM users WHERE id = sqlc.arg(user_id) FOR SHARE
+), approval AS MATERIALIZED (
+  SELECT user_id FROM bidder_profiles WHERE user_id = sqlc.arg(user_id) FOR SHARE
+)
+SELECT ((SELECT count(*) FROM account) + (SELECT count(*) FROM approval))::bigint AS held;
+
 -- name: GetAuction :one
 -- The same columns without the lock, for a quote and for the caller's standing: both
 -- describe a moment and decide nothing.

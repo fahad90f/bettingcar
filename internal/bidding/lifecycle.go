@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/fahad90f/bettingcar/internal/bidding/store"
 	"github.com/fahad90f/bettingcar/internal/platform/audit"
@@ -34,8 +35,15 @@ const (
 	// sweepInterval is how often the periodic sweep repeats the same work, in case
 	// a loop has stopped.
 	sweepInterval = 15 * time.Second
-	// lifecycleBatch bounds one pass.
+	// lifecycleBatch is how many lots are read at a time. A pass goes on until it
+	// has tried every lot that is due, so that lots which cannot be started or
+	// closed never keep the ones behind them waiting.
 	lifecycleBatch = 100
+	// lifecycleLockWait is how long a start or a close waits for a lock before it
+	// leaves the lot to the next pass. A bid holds one for milliseconds; a session
+	// that has lost its client can hold one until the database ends it, and must
+	// not stop every other lot from closing meanwhile.
+	lifecycleLockWait = 2 * time.Second
 
 	taskSweep = "bidding.sweep_auctions"
 
@@ -77,25 +85,66 @@ func (m *Module) sweep(ctx context.Context) error {
 // returns how many it started. A failure on one auction does not stop the others;
 // the failures are returned together.
 func (m *Module) StartDue(ctx context.Context) (int, error) {
-	ids, err := store.New(m.deps.Pool).ListAuctionsDueToStart(ctx, lifecycleBatch)
+	started, err := m.eachDue(ctx, m.startAuction, func(after dueAuction) ([]dueAuction, error) {
+		rows, err := store.New(m.deps.Pool).ListAuctionsDueToStart(ctx, store.ListAuctionsDueToStartParams{
+			AfterTime: after.at, AfterID: after.id, MaxRows: m.batch,
+		})
+		due := make([]dueAuction, len(rows))
+		for i, row := range rows {
+			due[i] = dueAuction{at: row.StartsAt, id: row.ID}
+		}
+		return due, err
+	})
 	if err != nil {
-		return 0, fmt.Errorf("bidding: listing auctions due to start: %w", err)
+		return started, fmt.Errorf("bidding: starting auctions: %w", err)
 	}
+	return started, nil
+}
+
+// dueAuction is a lot that is due to start or to close, and since when.
+type dueAuction struct {
+	at time.Time
+	id uuid.UUID
+}
+
+// eachDue carries out one pass: it reads the lots that are due, batch by batch,
+// and handles each in a transaction of its own. It returns how many it changed. A
+// failure on one lot does not stop the others; the failures are returned together.
+// A lot somebody else holds locked is left for the next pass.
+func (m *Module) eachDue(ctx context.Context, handle func(context.Context, uuid.UUID) (bool, error),
+	list func(after dueAuction) ([]dueAuction, error)) (changed int, err error) {
 	var (
-		started  int
+		last     dueAuction
 		failures []error
 	)
-	for _, id := range ids {
-		did, err := m.startAuction(ctx, id)
+	for {
+		batch, err := list(last)
 		if err != nil {
-			failures = append(failures, fmt.Errorf("auction %s: %w", id, err))
-			continue
+			return changed, errors.Join(append(failures, fmt.Errorf("listing what is due: %w", err))...)
 		}
-		if did {
-			started++
+		for _, due := range batch {
+			did, err := handle(ctx, due.id)
+			switch {
+			case lockTimeout(err):
+				m.deps.Logger.Warn("bidding: an auction is locked by another transaction; it is left for the next pass", "auction_id", due.id)
+			case err != nil:
+				failures = append(failures, fmt.Errorf("auction %s: %w", due.id, err))
+			case did:
+				changed++
+			}
+			last = due
+		}
+		if len(batch) < int(m.batch) || ctx.Err() != nil {
+			return changed, errors.Join(failures...)
 		}
 	}
-	return started, errors.Join(failures...)
+}
+
+// lockTimeout reports whether a statement gave up waiting for a lock.
+func lockTimeout(err error) bool {
+	const lockNotAvailable = "55P03"
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+	return ok && pgErr.Code == lockNotAvailable
 }
 
 // startAuction marks one auction live, if it still is scheduled and its window
@@ -103,6 +152,9 @@ func (m *Module) StartDue(ctx context.Context) (int, error) {
 func (m *Module) startAuction(ctx context.Context, auctionID uuid.UUID) (started bool, err error) {
 	err = pg.InTx(ctx, m.deps.Pool, func(tx pgx.Tx) error {
 		q := store.New(tx)
+		if err := q.LimitLockWait(ctx, lifecycleLockWait.Milliseconds()); err != nil {
+			return err
+		}
 		row, err := q.LockAuctionForClose(ctx, auctionID)
 		if err != nil {
 			return err
@@ -143,25 +195,20 @@ func (m *Module) startAuction(ctx context.Context, auctionID uuid.UUID) (started
 // of times: an auction another worker closed, or one a late bid extended, is
 // simply left alone.
 func (m *Module) CloseDue(ctx context.Context) (int, error) {
-	ids, err := store.New(m.deps.Pool).ListAuctionsDueToClose(ctx, lifecycleBatch)
+	closed, err := m.eachDue(ctx, m.CloseAuction, func(after dueAuction) ([]dueAuction, error) {
+		rows, err := store.New(m.deps.Pool).ListAuctionsDueToClose(ctx, store.ListAuctionsDueToCloseParams{
+			AfterTime: after.at, AfterID: after.id, MaxRows: m.batch,
+		})
+		due := make([]dueAuction, len(rows))
+		for i, row := range rows {
+			due[i] = dueAuction{at: row.EndsAt, id: row.ID}
+		}
+		return due, err
+	})
 	if err != nil {
-		return 0, fmt.Errorf("bidding: listing auctions due to close: %w", err)
+		return closed, fmt.Errorf("bidding: closing auctions: %w", err)
 	}
-	var (
-		closed   int
-		failures []error
-	)
-	for _, id := range ids {
-		did, err := m.CloseAuction(ctx, id)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("auction %s: %w", id, err))
-			continue
-		}
-		if did {
-			closed++
-		}
-	}
-	return closed, errors.Join(failures...)
+	return closed, nil
 }
 
 // CloseAuction closes one auction if, and only if, its deadline has passed by
@@ -175,6 +222,9 @@ func (m *Module) CloseDue(ctx context.Context) (int, error) {
 func (m *Module) CloseAuction(ctx context.Context, auctionID uuid.UUID) (closed bool, err error) {
 	err = pg.InTx(ctx, m.deps.Pool, func(tx pgx.Tx) error {
 		q := store.New(tx)
+		if err := q.LimitLockWait(ctx, lifecycleLockWait.Milliseconds()); err != nil {
+			return fmt.Errorf("bidding: limiting the wait for auction %s: %w", auctionID, err)
+		}
 		row, err := q.LockAuctionForClose(ctx, auctionID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -191,6 +241,13 @@ func (m *Module) CloseAuction(ctx context.Context, auctionID uuid.UUID) (closed 
 		}
 		if now.Before(row.EndsAt) {
 			return nil // a bid extended the deadline while this closer waited
+		}
+		parties := []uuid.UUID{row.SellerUserID}
+		if row.LeaderUserID != nil {
+			parties = append(parties, *row.LeaderUserID)
+		}
+		if err := q.HoldParties(ctx, parties); err != nil {
+			return fmt.Errorf("bidding: holding the accounts of the sale: %w", err)
 		}
 
 		result := OutcomeOf(row.BidCount, row.CurrentBidMinor, row.ReserveMinor)
