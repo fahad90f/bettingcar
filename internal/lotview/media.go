@@ -16,8 +16,11 @@ import (
 )
 
 const (
-	// CoverSlot is the guided photo slot whose image leads a lot.
+	// CoverSlot is the guided photo slot whose photograph leads a lot.
 	CoverSlot = "front_three_quarter"
+	// DrawingCoverSlot leads a lot that is shown in drawings: no drawing is a
+	// three-quarter view, and the side of the car shows all of it at once.
+	DrawingCoverSlot = "left_side"
 
 	assetPublished   = "published"
 	visibilityPublic = "public_after_review"
@@ -115,7 +118,8 @@ func (r *Reader) ImageFromAsset(a Asset) (image MediaImage, ok bool) {
 
 // GroupMedia arranges images into the gallery of a lot: the five categories in
 // their fixed order, empty ones left out, each keeping the order of images. The
-// cover is the image of the cover slot or, failing that, the first exterior image.
+// cover is the photograph of the cover slot, or the drawing of the car's side where
+// the lot is shown in drawings, or, failing both, the first exterior image.
 func GroupMedia(images []MediaImage) LotMedia {
 	media := LotMedia{Groups: []MediaGroup{}}
 	for _, category := range mediaCategories {
@@ -137,17 +141,25 @@ func GroupMedia(images []MediaImage) LotMedia {
 // coverOf applies the cover rule to images in gallery order. ListCoverAssets
 // applies the same rule in SQL for the cards.
 func coverOf(images []MediaImage) *MediaImage {
-	var firstExterior *MediaImage
+	var firstExterior, drawing *MediaImage
 	for _, image := range images {
 		if _, known := categoryOf(image.Category); !known {
 			continue
 		}
-		if image.Slot != nil && *image.Slot == CoverSlot {
-			return &image
+		if image.Slot != nil {
+			switch {
+			case *image.Slot == CoverSlot && !image.IsIllustrative:
+				return &image
+			case *image.Slot == DrawingCoverSlot && image.IsIllustrative && drawing == nil:
+				drawing = &image
+			}
 		}
 		if firstExterior == nil && image.Category == categoryExterior {
 			firstExterior = &image
 		}
+	}
+	if drawing != nil {
+		return drawing
 	}
 	return firstExterior
 }
@@ -179,9 +191,10 @@ func (r *Reader) covers(ctx context.Context, q pg.DBTX, listingIDs []uuid.UUID) 
 		return covers, nil
 	}
 	rows, err := store.New(q).ListCoverAssets(ctx, store.ListCoverAssetsParams{
-		ListingIds: listingIDs,
-		CoverSlot:  CoverSlot,
-		SlotOrder:  r.slotOrder,
+		ListingIds:       listingIDs,
+		CoverSlot:        CoverSlot,
+		DrawingCoverSlot: DrawingCoverSlot,
+		SlotOrder:        r.slotOrder,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("lotview: reading cover images: %w", err)

@@ -94,7 +94,7 @@ export function SourceLabel({ kind, children, className }: SourceLabelProps) {
     <span
       data-source={kind}
       className={cn(
-        'inline-flex h-6 items-center gap-1.5 rounded-sm px-2 text-micro font-semibold whitespace-nowrap',
+        'inline-flex min-h-6 max-w-full items-center gap-1.5 rounded-sm px-2 py-0.5 text-micro font-semibold',
         source.className,
         className,
       )}

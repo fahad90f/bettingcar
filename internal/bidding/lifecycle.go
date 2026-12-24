@@ -263,6 +263,10 @@ func (m *Module) notifyClosed(ctx context.Context, tx pgx.Tx, row store.LockAuct
 		return fmt.Errorf("bidding: listing the bidders: %w", err)
 	}
 	key := row.ID.String() + ":closed"
+	// The two parties of a sale are told by the settlement that has just been opened
+	// for it, with the total and the deadline. The notices below carry the same key,
+	// so each party hears once.
+	saleKey := row.ID.String()
 	base := func() map[string]any {
 		return map[string]any{
 			"auction_id": row.ID,
@@ -287,7 +291,7 @@ func (m *Module) notifyClosed(ctx context.Context, tx pgx.Tx, row store.LockAuct
 		data := base()
 		notice := notify.Notice{UserID: bidder.UserID, Type: notify.AuctionLost, DedupeKey: key, Link: lot.path(), Data: data}
 		if won {
-			notice.Type = notify.AuctionWon
+			notice.Type, notice.DedupeKey = notify.AuctionWon, saleKey
 			data["amount_minor"] = *row.CurrentBidMinor
 		} else if row.CurrentBidMinor != nil {
 			data["final_amount_minor"] = *row.CurrentBidMinor
@@ -304,7 +308,7 @@ func (m *Module) notifyClosed(ctx context.Context, tx pgx.Tx, row store.LockAuct
 	data := base()
 	notice := notify.Notice{UserID: row.SellerUserID, Type: notify.AuctionUnsoldSeller, DedupeKey: key, Link: lot.path(), Data: data}
 	if result == resultSold {
-		notice.Type = notify.AuctionSoldSeller
+		notice.Type, notice.DedupeKey = notify.AuctionSoldSeller, saleKey
 		data["amount_minor"] = *row.CurrentBidMinor
 	} else {
 		data["result"] = result

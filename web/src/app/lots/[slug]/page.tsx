@@ -20,6 +20,7 @@ import { OwnershipHistory } from '@/components/lot/ownership-history';
 import { SellerStatement } from '@/components/lot/seller-statement';
 import { ServiceRecords } from '@/components/lot/service-records';
 import { SpecificationTable } from '@/components/lot/specification-table';
+import { VehicleTitle } from '@/components/lot/vehicle-title';
 import { VerificationLabels } from '@/components/lot/verification-labels';
 import { verificationLabels } from '@/config/market';
 import { serverApi, unwrap, unwrapOrNotFound } from '@/lib/api/server';
@@ -132,7 +133,7 @@ export default async function LotPage({ params }: LotPageProps) {
             ]}
             className="pt-6 pb-6 lg:pt-8 lg:pb-8"
             eyebrow={`${formatLot(lot.lot_number)} · ${vehicle.pickup_city}`}
-            title={lot.title}
+            title={<VehicleTitle>{lot.title}</VehicleTitle>}
             lead={[
               formatDistance(vehicle.mileage_km),
               transmissionLabels[vehicle.transmission],

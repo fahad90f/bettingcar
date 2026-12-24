@@ -215,6 +215,9 @@ export function FilterFields({ facets, query, onChange }: FilterFieldsProps) {
         <Field label="Up to">
           <Select
             value={query.mileage_max === null ? ANY : String(query.mileage_max)}
+            valueLabel={
+              query.mileage_max === null ? 'Any mileage' : formatDistance(query.mileage_max)
+            }
             onValueChange={(value) =>
               set({ mileage_max: value === ANY ? null : Number.parseInt(value, 10) })
             }

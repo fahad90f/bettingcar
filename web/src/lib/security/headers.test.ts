@@ -4,7 +4,7 @@ import { contentSecurityPolicy, hasPathPrefix, securityHeaders } from './headers
 const production = {
   nonce: 'Tm9uY2U=',
   isDevelopment: false,
-  mediaOrigin: null,
+  mediaOrigins: [],
   host: 'www.example.test',
   upgradeInsecureRequests: true,
 };
@@ -47,7 +47,7 @@ describe('contentSecurityPolicy', () => {
   it('adds the media origin to images only', () => {
     const policy = contentSecurityPolicy({
       ...production,
-      mediaOrigin: 'https://media.example.test',
+      mediaOrigins: ['https://media.example.test'],
     });
     expect(directive(policy, 'img-src')).toContain('https://media.example.test');
     expect(directive(policy, 'script-src')).not.toContain('https://media.example.test');

@@ -69,6 +69,11 @@ bootstrap: ## Publish the fee schedules and legal documents of config/market.jso
 seed: ## Load the demo data (APP_ENV=local and DEMO_MODE=true only)
 	go run ./cmd/alder seed
 
+# Refused for every host but localhost and 127.0.0.1, and for every APP_ENV but local.
+.PHONY: demo-reset
+demo-reset: ## Recreate the LOCAL database of DATABASE_URL, then migrate, bootstrap and seed it
+	go run ./cmd/alder seed -reset
+
 ##@ Running
 
 .PHONY: dev-api
@@ -78,6 +83,10 @@ dev-api: ## Run the API on HTTP_ADDR (with the workers when RUN_WORKERS_IN_API=t
 .PHONY: dev-worker
 dev-worker: ## Run the job runner and background loops as their own process
 	go run ./cmd/alder worker
+
+.PHONY: dev-web
+dev-web: ## Run the web application on port 3000 against the local API
+	APP_ENV=local DEMO_MODE=true pnpm --dir $(WEB) dev
 
 ##@ Generated code
 

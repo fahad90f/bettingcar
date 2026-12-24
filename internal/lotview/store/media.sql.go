@@ -39,14 +39,16 @@ WHERE m.listing_id = ANY($1::uuid[])
   AND (m.slot = $2::text OR m.category = 'exterior')
   AND m.derivatives <> '[]'::jsonb
 ORDER BY m.listing_id,
-  (m.slot IS NOT DISTINCT FROM $2::text) DESC,
-  array_position($3::text[], m.slot) NULLS LAST, m.sort_order, m.created_at, m.id
+  (m.slot IS NOT DISTINCT FROM $2::text AND NOT m.is_illustrative) DESC,
+  (m.slot IS NOT DISTINCT FROM $3::text AND m.is_illustrative) DESC,
+  array_position($4::text[], m.slot) NULLS LAST, m.sort_order, m.created_at, m.id
 `
 
 type ListCoverAssetsParams struct {
-	ListingIds []uuid.UUID
-	CoverSlot  string
-	SlotOrder  []string
+	ListingIds       []uuid.UUID
+	CoverSlot        string
+	DrawingCoverSlot string
+	SlotOrder        []string
 }
 
 type ListCoverAssetsRow struct {
@@ -66,11 +68,17 @@ type ListCoverAssetsRow struct {
 	CreditSourceURL  *string
 }
 
-// One published image per listing: the cover slot when it has one, otherwise the
-// first exterior image in the order of ListPublishedAssets. An asset without
+// One published image per listing: the photograph of the cover slot, or the drawing
+// of the car's side where the lot is shown in drawings, otherwise the first exterior
+// image in the order of ListPublishedAssets. An asset without
 // renditions cannot be shown, so it is not a candidate.
 func (q *Queries) ListCoverAssets(ctx context.Context, arg ListCoverAssetsParams) ([]ListCoverAssetsRow, error) {
-	rows, err := q.db.Query(ctx, listCoverAssets, arg.ListingIds, arg.CoverSlot, arg.SlotOrder)
+	rows, err := q.db.Query(ctx, listCoverAssets,
+		arg.ListingIds,
+		arg.CoverSlot,
+		arg.DrawingCoverSlot,
+		arg.SlotOrder,
+	)
 	if err != nil {
 		return nil, err
 	}

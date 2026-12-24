@@ -8,7 +8,7 @@
  * API authorises every request on its own.
  */
 import { NextResponse, type NextRequest } from 'next/server';
-import { appEnv, isLocalEnv, mediaOrigin } from '@/lib/env';
+import { appEnv, isLocalEnv, mediaOrigins } from '@/lib/env';
 import { PRIVATE_PREFIXES, routes } from '@/lib/routes';
 import { contentSecurityPolicy, hasPathPrefix, securityHeaders } from '@/lib/security/headers';
 
@@ -30,7 +30,7 @@ export function proxy(request: NextRequest) {
   const csp = contentSecurityPolicy({
     nonce,
     isDevelopment: process.env.NODE_ENV === 'development',
-    mediaOrigin: mediaOrigin(),
+    mediaOrigins: mediaOrigins(),
     host,
     upgradeInsecureRequests: isHttps,
   });

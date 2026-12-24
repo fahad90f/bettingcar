@@ -8,8 +8,8 @@ export interface ContentSecurityPolicyOptions {
   nonce: string;
   /** `next dev`: allows what React and the dev server need, and nothing else changes. */
   isDevelopment: boolean;
-  /** Origin that serves vehicle photographs when it is not this site. */
-  mediaOrigin: string | null;
+  /** Origins that serve vehicle photographs when it is not this site. */
+  mediaOrigins: readonly string[];
   /** Host of the current request, for the dev server's hot-reload socket. */
   host: string;
   /** Add upgrade-insecure-requests; only meaningful when the page is served over HTTPS. */
@@ -17,7 +17,7 @@ export interface ContentSecurityPolicyOptions {
 }
 
 export function contentSecurityPolicy(options: ContentSecurityPolicyOptions): string {
-  const { nonce, isDevelopment, mediaOrigin, host } = options;
+  const { nonce, isDevelopment, mediaOrigins, host } = options;
   const nonceSource = `'nonce-${nonce}'`;
 
   const directives: Record<string, string[]> = {
@@ -39,7 +39,7 @@ export function contentSecurityPolicy(options: ContentSecurityPolicyOptions): st
     // attribute. An injected attribute cannot use selectors or load anything that
     // img-src and font-src do not already permit.
     'style-src-attr': ["'unsafe-inline'"],
-    'img-src': ["'self'", 'data:', 'blob:', ...(mediaOrigin ? [mediaOrigin] : [])],
+    'img-src': ["'self'", 'data:', 'blob:', ...mediaOrigins],
     'font-src': ["'self'"],
     'connect-src': ["'self'", ...(isDevelopment ? [`ws://${host}`, `wss://${host}`] : [])],
     'object-src': ["'none'"],

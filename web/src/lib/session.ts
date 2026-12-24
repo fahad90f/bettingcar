@@ -79,10 +79,13 @@ export type Session =
 export const CURRENT_PATH_HEADER = 'x-current-path';
 
 async function loadSession(): Promise<Session> {
+  // Read outside the try: while a page is being built this is what tells the framework
+  // that the page belongs to one visitor, and that signal must not be swallowed.
+  const forwarded = await forwardedHeaders();
   let response: Response;
   try {
     response = await fetch(`${apiInternalUrl()}/v1/session`, {
-      headers: await forwardedHeaders(),
+      headers: forwarded,
       cache: 'no-store',
     });
   } catch {

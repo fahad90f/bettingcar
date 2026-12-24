@@ -1,4 +1,5 @@
 import NextLink from 'next/link';
+import { VehicleTitle } from '@/components/lot/vehicle-title';
 import { Money } from '@/components/ui/money';
 import { VehicleImage } from '@/components/ui/vehicle-image';
 import { formatDistance, formatLot, lotPath } from '@/lib/format';
@@ -43,7 +44,7 @@ export function LotRows({ label, lots, now }: LotRowsProps) {
                   href={lotPath(lot.slug)}
                   className="rounded-sm group-hover:text-green after:absolute after:inset-0 after:content-['']"
                 >
-                  {lot.title}
+                  <VehicleTitle>{lot.title}</VehicleTitle>
                 </NextLink>
               </h3>
               <p className="mt-0.5 text-small text-graphite tabular">

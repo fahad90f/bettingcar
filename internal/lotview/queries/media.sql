@@ -17,8 +17,9 @@ WHERE m.listing_id = sqlc.arg(listing_id)::uuid
 ORDER BY array_position(sqlc.arg(slot_order)::text[], m.slot) NULLS LAST, m.sort_order, m.created_at, m.id;
 
 -- name: ListCoverAssets :many
--- One published image per listing: the cover slot when it has one, otherwise the
--- first exterior image in the order of ListPublishedAssets. An asset without
+-- One published image per listing: the photograph of the cover slot, or the drawing
+-- of the car's side where the lot is shown in drawings, otherwise the first exterior
+-- image in the order of ListPublishedAssets. An asset without
 -- renditions cannot be shown, so it is not a candidate.
 SELECT DISTINCT ON (m.listing_id)
   m.listing_id,
@@ -31,7 +32,8 @@ WHERE m.listing_id = ANY(sqlc.arg(listing_ids)::uuid[])
   AND (m.slot = sqlc.arg(cover_slot)::text OR m.category = 'exterior')
   AND m.derivatives <> '[]'::jsonb
 ORDER BY m.listing_id,
-  (m.slot IS NOT DISTINCT FROM sqlc.arg(cover_slot)::text) DESC,
+  (m.slot IS NOT DISTINCT FROM sqlc.arg(cover_slot)::text AND NOT m.is_illustrative) DESC,
+  (m.slot IS NOT DISTINCT FROM sqlc.arg(drawing_cover_slot)::text AND m.is_illustrative) DESC,
   array_position(sqlc.arg(slot_order)::text[], m.slot) NULLS LAST, m.sort_order, m.created_at, m.id;
 
 -- name: CountAssetsAwaitingReview :one
