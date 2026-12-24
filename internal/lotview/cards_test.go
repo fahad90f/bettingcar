@@ -272,9 +272,17 @@ func TestCoverFallsBackToTheFirstExteriorImage(t *testing.T) {
 	side := w.addImage(t, listing, image{Category: "exterior", Slot: "left_side"})
 	unusableCover := w.PublishedAuction(t, listing, testkit.AuctionOptions{})
 
-	cards := mustCards(t, w, []uuid.UUID{withFallback.ID, noExterior.ID, bare.ID, unusableCover.ID})
-	if len(cards) != 4 {
-		t.Fatalf("Cards returned %d cards, want 4", len(cards))
+	// A lot shown in drawings leads with the side of the car: the drawing stored
+	// under the cover slot is a sheet of two views, not a three-quarter view.
+	listing = w.Listing(t, seller, testkit.ListingOptions{})
+	w.addImage(t, listing, image{Category: "exterior", Slot: "front_three_quarter", Illustrative: true})
+	w.addImage(t, listing, image{Category: "exterior", Slot: "rear_three_quarter", Illustrative: true})
+	drawing := w.addImage(t, listing, image{Category: "exterior", Slot: "left_side", Illustrative: true})
+	drawn := w.PublishedAuction(t, listing, testkit.AuctionOptions{})
+
+	cards := mustCards(t, w, []uuid.UUID{withFallback.ID, noExterior.ID, bare.ID, unusableCover.ID, drawn.ID})
+	if len(cards) != 5 {
+		t.Fatalf("Cards returned %d cards, want 5", len(cards))
 	}
 	if cards[0].Cover == nil || cards[0].Cover.ID != rear.ID {
 		t.Errorf("without a published cover slot the cover is %+v, want the first exterior image %s", cards[0].Cover, rear.ID)
@@ -288,7 +296,10 @@ func TestCoverFallsBackToTheFirstExteriorImage(t *testing.T) {
 	if cards[3].Cover == nil || cards[3].Cover.ID != side.ID {
 		t.Errorf("with an unusable cover slot the cover is %+v, want the next exterior image %s", cards[3].Cover, side.ID)
 	}
-	for i, auction := range []testkit.Auction{withFallback, noExterior, bare, unusableCover} {
+	if cards[4].Cover == nil || cards[4].Cover.ID != drawing.ID {
+		t.Errorf("the cover of a lot shown in drawings is %+v, want the side of the car %s", cards[4].Cover, drawing.ID)
+	}
+	for i, auction := range []testkit.Auction{withFallback, noExterior, bare, unusableCover, drawn} {
 		conform(t, "LotCard", cards[i])
 		detail, err := w.reader.DetailByLotNumber(w.ctx, w.Pool, auction.LotNumber)
 		if err != nil {

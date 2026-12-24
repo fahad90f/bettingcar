@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import NextLink from 'next/link';
 import { fuelTypeLabels, transmissionLabels } from '@/components/lot/labels';
+import { VehicleTitle } from '@/components/lot/vehicle-title';
 import { Countdown } from '@/components/ui/countdown';
 import { DateTime } from '@/components/ui/date-time';
 import { Col, Grid } from '@/components/ui/grid';
@@ -38,6 +39,7 @@ export function FeaturedLot({ lot, now, returnTo }: FeaturedLotProps) {
               priority
               sizes="(min-width: 1024px) 57vw, 100vw"
               alt=""
+              illustrativeLabel="top"
             />
           </NextLink>
         </Col>
@@ -49,7 +51,7 @@ export function FeaturedLot({ lot, now, returnTo }: FeaturedLotProps) {
             <StatusLabel tone={status.tone}>{status.label}</StatusLabel>
           </div>
           <Heading level={2} size="title-1" id="featured-lot" className="mt-4">
-            {lot.title}
+            <VehicleTitle>{lot.title}</VehicleTitle>
           </Heading>
           <Text tone="muted" className="mt-3 tabular">
             {formatDistance(lot.mileage_km)} · {transmissionLabels[lot.transmission]} ·{' '}

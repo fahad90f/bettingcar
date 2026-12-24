@@ -253,7 +253,8 @@ func checkGallery(t *testing.T, w *world, media lotview.LotMedia, e evidence) {
 			if image.Width != largest.Width || image.Height != largest.Height {
 				t.Errorf("image %s is %dx%d, want the largest rendition's %dx%d", image.ID, image.Width, image.Height, largest.Width, largest.Height)
 			}
-			if image.Alt == "" || !image.IsIllustrative || image.PlaceholderColor == nil || *image.PlaceholderColor != "#5B6064" {
+			// Of the furnished images only the dashboard is a drawing.
+			if image.Alt == "" || image.IsIllustrative != (image.ID == e.Dashboard.ID) || image.PlaceholderColor == nil || *image.PlaceholderColor != "#5B6064" {
 				t.Errorf("image %s: alt %q, illustrative %v, placeholder %v", image.ID, image.Alt, image.IsIllustrative, image.PlaceholderColor)
 			}
 		}

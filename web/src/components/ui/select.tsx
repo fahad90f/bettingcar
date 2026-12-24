@@ -12,6 +12,11 @@ import { controlClasses } from './input';
 export interface SelectProps extends ComponentPropsWithoutRef<typeof SelectPrimitive.Root> {
   /** Shown while nothing is selected. */
   placeholder?: string;
+  /**
+   * The label of the selected item. The list only exists in the browser, so without
+   * this a select with a value is blank until the page has become interactive.
+   */
+  valueLabel?: string;
   /** `<SelectItem>`s, optionally inside `<SelectGroup>`s. */
   children: ReactNode;
   id?: string;
@@ -29,6 +34,7 @@ export interface SelectProps extends ComponentPropsWithoutRef<typeof SelectPrimi
  */
 export function Select({
   placeholder,
+  valueLabel,
   children,
   id,
   className,
@@ -65,7 +71,7 @@ export function Select({
         {...triggerProps}
       >
         <span className="min-w-0 truncate">
-          <SelectPrimitive.Value placeholder={placeholder} />
+          <SelectPrimitive.Value placeholder={placeholder}>{valueLabel}</SelectPrimitive.Value>
         </span>
         <SelectPrimitive.Icon className="text-graphite">
           <Icon icon={ChevronDown} size="sm" />
