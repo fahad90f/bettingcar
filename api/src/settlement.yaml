@@ -1,0 +1,1604 @@
+# Settlement: what happens after a lot sells. The buyer's wins, the settlement both parties
+# share, payment through the provider's hosted page, the handover checklist, the pickup
+# arrangement, disputes, messages to staff and the frozen invoices.
+#
+# The seller's list of sales, `GET /v1/seller/sales`, is in seller.yaml with the other
+# /v1/seller paths and returns the SettlementSummaryList defined here.
+#
+# Shared schemas defined here: SettlementStatus, SettlementRole, SettlementSummary,
+# SettlementSummaryList, SettlementDetail, SettlementPayment, HandoverStep, Invoice.
+# Shared parameter: SettlementId.
+tags:
+  - name: settlement
+    description: |
+      Settlements, statements, invoices, payments, handover and disputes.
+
+      Winning, paying and transferring the car are separate records. When an auction
+      closes as sold, exactly one settlement is opened for the recorded winner at the
+      recorded price, with an itemised statement that is fixed at that moment.
+
+      - **One record, two views.** Buyer and seller read the same settlement, each from
+        their own side: `role` says which. A party sees only its own amounts and
+        statement lines, never the other side's fees.
+      - **Payment.** The buyer pays on a page hosted by the payment provider. A payment
+        counts as received only when a verified event from the provider, or reconciliation
+        with it, says so. Returning from the provider's page proves nothing, and nothing
+        in this API lets a client mark a payment as made.
+      - **Privacy.** Until payment is confirmed each party knows the other by first name
+        and city only. The seller's pickup address and the pickup arrangement are visible
+        to the two parties inside the settlement, and nowhere else.
+      - **Holds.** A dispute (`disputed`) or an overdue payment under review
+        (`default_review`) puts the settlement on hold. Handover steps cannot be confirmed
+        while it lasts, and the seller's proceeds may be held.
+      - **Staff.** Finance staff hold proceeds or record their release, ask the provider
+        for refunds and reconcile payment orders with the provider's own record
+        (`/v1/admin/settlements`, `/v1/admin/payments`). The platform records payments
+        and never assumes them: no staff operation marks a payment as received, and a
+        default never charges anyone or offers the lot to another bidder. The rules for
+        every `/v1/admin` operation are in the description of the `admin` tag.
+      - **Provider events.** `POST /v1/webhooks/payments/{provider}` is called by the
+        payment provider, not by a browser. It carries no session and no CSRF token: the
+        caller proves who it is with a signature over the request.
+paths:
+  /v1/me/wins:
+    get:
+      operationId: listMyWins
+      tags: [settlement]
+      summary: List the settlements in which the caller is the buyer
+      description: |
+        One entry for each lot the caller has won, newest first, whatever its status.
+        `total` is what the buyer pays: the winning bid, the buyer fee and any tax.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of wins.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SettlementSummaryList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/settlements/{id}:
+    parameters:
+      - $ref: '#/components/parameters/SettlementId'
+    get:
+      operationId: getSettlement
+      tags: [settlement]
+      summary: Get a settlement as the buyer or the seller sees it
+      description: |
+        For the two parties of the sale. Anyone else receives `404`, whether or not the
+        settlement exists.
+
+        The answer depends on who asks:
+
+        - `role` is the caller's side. Exactly one of `buyer_costs` and `seller_proceeds`
+          is set: the caller's own statement.
+        - `payment.order` and `payment.can_pay` concern the buyer; `payout` is set for the
+          seller only.
+        - `counterparty` carries a first name and a city until payment is confirmed, and
+          the full name after that.
+        - `pickup` is null until payment is confirmed. From then on both parties read and
+          change the same arrangement.
+        - `invoices` and `uploads` list the caller's own documents and files.
+        - `dispute.details` is set only for the party who opened the dispute, and `messages`
+          holds what staff wrote to both parties and what the caller wrote to staff.
+        - Each step of `checklist` says in `can_act` whether the caller can confirm it now.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The settlement from the caller's side.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SettlementDetail' }
+              examples:
+                buyer_awaiting_payment:
+                  summary: The buyer, just after winning Lot 024
+                  value:
+                    id: 8c1f4a6e-2b7d-4e90-b3a5-6d0e9f1c2b74
+                    role: buyer
+                    lot:
+                      auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+                      lot_number: 24
+                      slug: 024-2022-honda-civic-rs
+                      title: 2022 Honda Civic RS
+                      year: 2022
+                      make: Honda
+                      model: Civic
+                      trim: RS
+                      city: Lahore
+                      mileage_km: 38400
+                      transmission: cvt
+                      fuel_type: petrol
+                      body_type: sedan
+                      cover:
+                        id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+                        alt: 2022 Honda Civic RS in Meteoroid Grey, front three-quarter view
+                        caption: null
+                        category: exterior
+                        slot: front_three_quarter
+                        width: 1920
+                        height: 1280
+                        placeholder_color: "#5B6064"
+                        is_illustrative: true
+                        credit: { author: Example Photographer, license: CC BY-SA 4.0, source_url: "https://commons.wikimedia.org/wiki/File:Example.jpg" }
+                        sources:
+                          - { url: "https://media.alder.example/lots/024/front-three-quarter-640.webp", width: 640, height: 427 }
+                          - { url: "https://media.alder.example/lots/024/front-three-quarter-1920.webp", width: 1920, height: 1280 }
+                      phase: closed
+                      display_price: { kind: sold_for, amount: { amount: "8475000.00", currency: PKR } }
+                      bid_count: 15
+                      reserve_status: reserve_met
+                      starts_at: "2026-12-17T13:00:00Z"
+                      ends_at: "2026-12-24T13:00:00Z"
+                      extended: false
+                      result: sold
+                      closed_at: "2026-12-24T13:00:01Z"
+                      watching: true
+                      is_demo: true
+                    status: awaiting_payment
+                    created_at: "2026-12-24T13:00:01Z"
+                    completed_at: null
+                    cancel_reason: null
+                    buyer_costs:
+                      amount: { amount: "8475000.00", currency: PKR }
+                      buyer_fee: { amount: "84750.00", currency: PKR }
+                      taxes: { amount: "0.00", currency: PKR }
+                      total: { amount: "8559750.00", currency: PKR }
+                      lines:
+                        - { code: hammer, label: Winning bid, direction: add, amount: { amount: "8475000.00", currency: PKR }, detail: null }
+                        - { code: buyer_fee, label: Buyer fee, direction: add, amount: { amount: "84750.00", currency: PKR }, detail: 1% of the winning bid }
+                      excluded_costs:
+                        - Transfer fee, token tax and any registration charges payable to the provincial excise authority
+                        - Transport or delivery from the pickup city
+                        - Insurance
+                        - Any tax the buyer or seller owes directly to a tax authority
+                      fee_schedule: { code: PK-SAMPLE, version: 1, label: Sample fee schedule (demo), is_sample: true }
+                    seller_proceeds: null
+                    payment:
+                      status: not_started
+                      due_at: "2026-12-27T13:00:01Z"
+                      paid_at: null
+                      overdue: false
+                      can_pay: true
+                      unavailable_reason: null
+                      order: null
+                    checklist:
+                      - code: payment
+                        label: Payment received
+                        responsible: buyer
+                        status: pending
+                        due_at: "2026-12-27T13:00:01Z"
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: null
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                      - code: pickup_arranged
+                        label: Pickup arranged
+                        responsible: both
+                        status: pending
+                        due_at: null
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: null
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                      - code: documents_ready
+                        label: Ownership documents ready
+                        responsible: seller
+                        status: pending
+                        due_at: null
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: null
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                      - code: vehicle_collected
+                        label: Vehicle collected
+                        responsible: both
+                        status: pending
+                        due_at: null
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: null
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                      - code: transfer_submitted
+                        label: Transfer application submitted
+                        responsible: buyer
+                        status: pending
+                        due_at: null
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: null
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                      - code: transfer_completed
+                        label: Transfer evidence uploaded
+                        responsible: buyer
+                        status: pending
+                        due_at: null
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: null
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                      - code: completion_confirmed
+                        label: Handover confirmed by both parties
+                        responsible: both
+                        status: pending
+                        due_at: null
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: null
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                      - code: payout_released
+                        label: Seller proceeds released
+                        responsible: staff
+                        status: pending
+                        due_at: null
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: null
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                    pickup: null
+                    counterparty: { role: seller, first_name: Sana, city: Lahore, full_name: null, business_name: null }
+                    invoices:
+                      - { id: e4a9c2d7-1f63-4b85-9c0e-7a2d5f8b1e36, kind: buyer_invoice, number: INV-000031, issued_at: "2026-12-24T13:00:01Z" }
+                    uploads: []
+                    dispute: null
+                    can_open_dispute: true
+                    messages: []
+                    payout: null
+                    server_time: "2026-12-24T13:05:00Z"
+                seller_in_handover:
+                  summary: The seller, after payment was confirmed and the pickup agreed
+                  value:
+                    id: 8c1f4a6e-2b7d-4e90-b3a5-6d0e9f1c2b74
+                    role: seller
+                    lot:
+                      auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+                      lot_number: 24
+                      slug: 024-2022-honda-civic-rs
+                      title: 2022 Honda Civic RS
+                      year: 2022
+                      make: Honda
+                      model: Civic
+                      trim: RS
+                      city: Lahore
+                      mileage_km: 38400
+                      transmission: cvt
+                      fuel_type: petrol
+                      body_type: sedan
+                      cover:
+                        id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+                        alt: 2022 Honda Civic RS in Meteoroid Grey, front three-quarter view
+                        caption: null
+                        category: exterior
+                        slot: front_three_quarter
+                        width: 1920
+                        height: 1280
+                        placeholder_color: "#5B6064"
+                        is_illustrative: true
+                        credit: { author: Example Photographer, license: CC BY-SA 4.0, source_url: "https://commons.wikimedia.org/wiki/File:Example.jpg" }
+                        sources:
+                          - { url: "https://media.alder.example/lots/024/front-three-quarter-640.webp", width: 640, height: 427 }
+                          - { url: "https://media.alder.example/lots/024/front-three-quarter-1920.webp", width: 1920, height: 1280 }
+                      phase: closed
+                      display_price: { kind: sold_for, amount: { amount: "8475000.00", currency: PKR } }
+                      bid_count: 15
+                      reserve_status: reserve_met
+                      starts_at: "2026-12-17T13:00:00Z"
+                      ends_at: "2026-12-24T13:00:00Z"
+                      extended: false
+                      result: sold
+                      closed_at: "2026-12-24T13:00:01Z"
+                      watching: false
+                      is_demo: true
+                    status: in_handover
+                    created_at: "2026-12-24T13:00:01Z"
+                    completed_at: null
+                    cancel_reason: null
+                    buyer_costs: null
+                    seller_proceeds:
+                      sale_price: { amount: "8475000.00", currency: PKR }
+                      commission: { amount: "169500.00", currency: PKR }
+                      fixed_fees: { amount: "3000.00", currency: PKR }
+                      taxes: { amount: "0.00", currency: PKR }
+                      net_proceeds: { amount: "8302500.00", currency: PKR }
+                      lines:
+                        - { code: hammer, label: Winning bid, direction: add, amount: { amount: "8475000.00", currency: PKR }, detail: null }
+                        - { code: seller_commission, label: Seller commission, direction: subtract, amount: { amount: "169500.00", currency: PKR }, detail: 2% of the winning bid }
+                        - { code: "fee:documentation", label: Documentation and handover fee, direction: subtract, amount: { amount: "3000.00", currency: PKR }, detail: Fixed amount }
+                      excluded_costs:
+                        - Transfer fee, token tax and any registration charges payable to the provincial excise authority
+                        - Transport or delivery from the pickup city
+                        - Insurance
+                        - Any tax the buyer or seller owes directly to a tax authority
+                      fee_schedule: { code: PK-SAMPLE, version: 1, label: Sample fee schedule (demo), is_sample: true }
+                    payment:
+                      status: received
+                      due_at: "2026-12-27T13:00:01Z"
+                      paid_at: "2026-12-25T07:12:40Z"
+                      overdue: false
+                      can_pay: false
+                      unavailable_reason: not_buyer
+                      order: null
+                    checklist:
+                      - code: payment
+                        label: Payment received
+                        responsible: buyer
+                        status: done
+                        due_at: "2026-12-27T13:00:01Z"
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: "2026-12-25T07:12:40Z"
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                      - code: pickup_arranged
+                        label: Pickup arranged
+                        responsible: both
+                        status: done
+                        due_at: null
+                        buyer_confirmed_at: "2026-12-25T09:30:00Z"
+                        seller_confirmed_at: "2026-12-25T08:00:00Z"
+                        completed_at: "2026-12-25T09:30:00Z"
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                      - code: documents_ready
+                        label: Ownership documents ready
+                        responsible: seller
+                        status: done
+                        due_at: null
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: "2026-12-26T10:00:00Z"
+                        completed_at: "2026-12-26T10:00:00Z"
+                        note: Registration book, both keys and the service book are ready.
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                      - code: vehicle_collected
+                        label: Vehicle collected
+                        responsible: both
+                        status: in_progress
+                        due_at: "2027-01-01T07:12:40Z"
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: null
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: true
+                      - code: transfer_submitted
+                        label: Transfer application submitted
+                        responsible: buyer
+                        status: pending
+                        due_at: "2027-01-24T07:12:40Z"
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: null
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                      - code: transfer_completed
+                        label: Transfer evidence uploaded
+                        responsible: buyer
+                        status: pending
+                        due_at: "2027-01-24T07:12:40Z"
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: null
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                      - code: completion_confirmed
+                        label: Handover confirmed by both parties
+                        responsible: both
+                        status: pending
+                        due_at: null
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: null
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                      - code: payout_released
+                        label: Seller proceeds released
+                        responsible: staff
+                        status: pending
+                        due_at: null
+                        buyer_confirmed_at: null
+                        seller_confirmed_at: null
+                        completed_at: null
+                        note: null
+                        has_evidence: false
+                        evidence_asset_id: null
+                        can_act: false
+                    pickup:
+                      listed_address: House 27, Street 4, Phase 5, DHA, Lahore
+                      pickup_at: "2026-12-27T06:00:00Z"
+                      location: House 27, Street 4, Phase 5, DHA, Lahore
+                      contact_note: Please call from the main gate when you arrive.
+                      proposed_by: seller
+                      proposed_at: "2026-12-25T08:00:00Z"
+                      buyer_accepted_at: "2026-12-25T09:30:00Z"
+                      seller_accepted_at: "2026-12-25T08:00:00Z"
+                      agreed: true
+                      can_change: true
+                    counterparty: { role: buyer, first_name: Ayesha, city: Lahore, full_name: Ayesha Khan, business_name: null }
+                    invoices:
+                      - { id: 1b8d5f2e-7c49-4a03-8e6b-4f9a2c7d0e15, kind: seller_statement, number: STM-000031, issued_at: "2026-12-24T13:00:01Z" }
+                    uploads: []
+                    dispute: null
+                    can_open_dispute: true
+                    messages: []
+                    payout:
+                      status: not_due
+                      released_at: null
+                      reference: null
+                      destination_ready: true
+                      destination_last4: "6702"
+                    server_time: "2026-12-26T12:00:00Z"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/settlements/{id}/checkout:
+    parameters:
+      - $ref: '#/components/parameters/SettlementId'
+    post:
+      operationId: createSettlementCheckout
+      tags: [settlement]
+      summary: Open the payment provider's page for the amount due
+      description: |
+        Creates an order with the payment provider for the buyer's total and returns the
+        address of the provider's hosted page. Send the browser to `redirect_url`. While
+        an order is open for the settlement, calling again returns that same order, so a
+        double click or a reload cannot create two payments.
+
+        This call never reports a payment. Card details are entered on the provider's page
+        and never reach this API. Afterwards the provider sends the buyer back to the
+        settlement page, which reads `GET /v1/me/settlements/{id}/payment` until a verified
+        result has arrived.
+
+        - `409 payments_unavailable`: no payment provider is enabled in this deployment.
+          Nothing was created and the buyer cannot pay here.
+        - `409 already_paid`: the payment has been confirmed.
+        - `409 settlement_not_payable`: the settlement is on hold, cancelled or refunded.
+        - `403 forbidden`: the caller is the seller.
+
+        In a local demo deployment the provider is a sandbox, the order is marked
+        `sandbox` and no money moves. Its hosted page is the web application's
+        `/dev/sandbox-payments/{token}`, which is what `redirect_url` then holds; that
+        page reads and completes the payment through `getDevSandboxPayment` and
+        `decideDevSandboxPayment`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200':
+          description: The open order and where to send the buyer. Nothing has been paid.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckoutSession' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`payments_unavailable`, `already_paid` or `settlement_not_payable`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://alder.example/problems/conflict
+                title: Conflict with the current state
+                status: 409
+                code: payments_unavailable
+                detail: Online payment is not available here yet. Nothing has been charged.
+                request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/settlements/{id}/payment:
+    parameters:
+      - $ref: '#/components/parameters/SettlementId'
+    get:
+      operationId: getSettlementPayment
+      tags: [settlement]
+      summary: Get where the payment of a settlement stands
+      description: |
+        What the page the buyer returns to after paying should show. `status` becomes
+        `received` only when a verified event from the payment provider, or reconciliation
+        with it, confirms the payment. Arriving back from the provider's page is not
+        proof of payment, and neither is a receipt: until confirmation the status stays
+        `pending` and the page says that it is waiting for the provider.
+
+        Poll while the status is `pending`. A buyer who has paid and sees no change can
+        upload a receipt (`createUpload` with the purpose `payment_receipt`): it helps staff
+        to investigate and does not change the status by itself. The seller may ask too,
+        and learns the status without the order.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The payment as the server knows it.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SettlementPayment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/settlements/{id}/pickup:
+    parameters:
+      - $ref: '#/components/parameters/SettlementId'
+    put:
+      operationId: setSettlementPickup
+      tags: [settlement]
+      summary: Propose a pickup time and place, or accept the one proposed
+      description: |
+        Send the time, place and note the caller agrees to. There is no separate accept:
+
+        - When the values equal the arrangement as it stands, the caller's acceptance is
+          recorded. Text is compared after trimming.
+        - Otherwise they replace the arrangement as the caller's proposal, the caller's
+          acceptance is recorded and the other party's is cleared.
+
+        So nobody can accept terms they have not seen: if the other party changed the
+        arrangement in the meantime, what the caller sent no longer matches and becomes a
+        counter-proposal instead. When both have accepted the same values, `agreed`
+        becomes true and the step `pickup_arranged` is done.
+
+        Possible once payment is confirmed and until the vehicle has been collected, and
+        not while the settlement is on hold (`409 pickup_not_available`). `pickup_at` must
+        be in the future.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PickupInput' }
+      responses:
+        '200':
+          description: The settlement with the arrangement as it now stands.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SettlementDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/settlements/{id}/steps/{code}/confirm:
+    parameters:
+      - $ref: '#/components/parameters/SettlementId'
+      - name: code
+        in: path
+        required: true
+        description: The handover step to confirm.
+        schema: { $ref: '#/components/schemas/HandoverStepCode' }
+    post:
+      operationId: confirmSettlementStep
+      tags: [settlement]
+      summary: Confirm a handover step
+      description: |
+        Records the caller's confirmation of a step they are responsible for:
+
+        | Step | Who confirms |
+        |---|---|
+        | `documents_ready` | the seller |
+        | `vehicle_collected` | the buyer and the seller, each for themselves |
+        | `transfer_submitted` | the buyer |
+        | `transfer_completed` | the buyer, with evidence |
+        | `completion_confirmed` | the buyer and the seller, each for themselves |
+
+        A step for both parties is done when both have confirmed. Confirming a step the
+        caller has already confirmed succeeds and changes nothing.
+
+        The other steps are never confirmed here (`409 step_not_confirmable`): `payment`
+        follows the payment provider, `pickup_arranged` follows the pickup arrangement and
+        `payout_released` is recorded by finance staff.
+
+        - `403 forbidden`: the step is the other party's.
+        - `409 step_not_ready`: the step cannot be confirmed yet, for example collection
+          before payment is confirmed. `can_act` in the checklist says which steps can.
+        - `409 settlement_on_hold`: a dispute or default review is open, or the settlement
+          is cancelled or refunded.
+        - `422 evidence_required`: the step needs evidence and none was sent.
+
+        `evidence_asset_id` names an upload the caller made for this settlement with the
+        purpose `handover_evidence` or `transfer_evidence`; any other asset fails validation
+        on that property. The other party may open the evidence.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StepConfirmationInput' }
+      responses:
+        '200':
+          description: The settlement after the confirmation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SettlementDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/settlements/{id}/disputes:
+    parameters:
+      - $ref: '#/components/parameters/SettlementId'
+    post:
+      operationId: openSettlementDispute
+      tags: [settlement]
+      summary: Raise a dispute about a sale
+      description: |
+        Either party can raise a dispute: the vehicle or its documents differ materially
+        from the lot page as published, the vehicle was not handed over or not collected,
+        or something else went wrong with the sale. It opens a case for staff, puts the
+        settlement on hold (`disputed`) and tells both parties. The seller's proceeds may
+        be held while it is open.
+
+        Staff compare what happened with the lot page as frozen at publication, the
+        published answers and the handover record. Their decision and its reason are
+        recorded, and both parties are told.
+
+        `evidence_asset_ids` names uploads the caller made for this settlement with the
+        purpose `dispute_evidence`; any other asset fails validation on that entry. They
+        are read by staff, not by the other party.
+
+        Afterwards each party can write to staff in the case with `sendSettlementMessage`.
+
+        - `409 dispute_already_open`: the settlement has an open dispute.
+        - `409 dispute_not_available`: the settlement is completed, cancelled or refunded.
+          Contact support instead.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DisputeInput' }
+      responses:
+        '201':
+          description: The dispute was opened and the settlement is on hold.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SettlementDispute' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/settlements/{id}/messages:
+    parameters:
+      - $ref: '#/components/parameters/SettlementId'
+    post:
+      operationId: sendSettlementMessage
+      tags: [settlement]
+      summary: Write to staff in a case about the sale
+      description: |
+        Adds a message from the caller to a case staff are working on for this sale: the
+        open dispute, or a default review or settlement exception in which staff have
+        written to the parties. It is how a party answers staff, adds to what they said
+        when they raised a dispute, or explains a late payment.
+
+        The message becomes part of the case's record, which cannot be edited, and comes
+        back in the settlement's `messages`. Staff read it. The other party does not:
+        staff decide what to pass on. Files are added with `createUpload` and the purpose
+        `dispute_evidence`, which staff see with the settlement.
+
+        - `case_number` must name a case of this settlement that the caller can see: the
+          one in `dispute`, or one that a message in `messages` belongs to. Any other
+          number fails validation on that property.
+        - `409 case_closed`: the case is resolved or dismissed. Contact support instead.
+
+        Messages are rate limited per account.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SettlementMessageInput' }
+      responses:
+        '201':
+          description: The message was added to the case.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SettlementMessage' }
+              example:
+                case_number: 1043
+                case_type: dispute
+                sent_by: buyer
+                body: The collection receipt I uploaded today shows the odometer at 52,180 km.
+                sent_at: "2026-12-27T10:15:00Z"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/invoices/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Identifier of an invoice or statement, from the settlement's `invoices`.
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getInvoice
+      tags: [settlement]
+      summary: Get an invoice or seller statement as it was issued
+      description: |
+        The frozen document: it is stored when it is issued and returned unchanged ever
+        after, whatever happens to the settlement, the fee schedule or the accounts. A
+        buyer invoice is readable by the buyer and a seller statement by the seller;
+        anyone else receives `404`.
+
+        It is a record of the sale and its charges, not a receipt: it does not say whether
+        the amount has been paid. Read that from the settlement.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The document as issued.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invoice' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  parameters:
+    SettlementId:
+      name: id
+      in: path
+      required: true
+      description: Identifier of a settlement in which the caller is the buyer or the seller.
+      schema: { type: string, format: uuid }
+  schemas:
+    # Enumerations
+    SettlementStatus:
+      type: string
+      description: |
+        `awaiting_payment`: the buyer has not started paying. `payment_pending`: an order
+        is open with the provider and no verified result has arrived. `paid`: payment is
+        confirmed. `in_handover`: the parties are working through the checklist.
+        `completed`: both confirmed the handover. `default_review`: the payment deadline
+        passed and staff are reviewing. `disputed`: a dispute is open. `cancelled`: the
+        sale was cancelled. `refunded`: the payment was returned.
+
+        `default_review` and `disputed` are holds: the settlement waits for a case to be
+        resolved and then returns to the status it had before, or is cancelled.
+      enum:
+        - awaiting_payment
+        - payment_pending
+        - paid
+        - in_handover
+        - completed
+        - default_review
+        - disputed
+        - cancelled
+        - refunded
+    SettlementRole:
+      type: string
+      description: A side of the sale.
+      enum: [buyer, seller]
+    SettlementActor:
+      type: string
+      description: Who did something in a case about the sale - one of its two sides, or staff.
+      enum: [buyer, seller, staff]
+    SettlementPaymentStatus:
+      type: string
+      description: |
+        Where the buyer's payment stands. `not_started`: no order has been opened.
+        `pending`: an order is open and the provider has not confirmed a result.
+        `received`: confirmed by a verified provider event or by reconciliation. `failed`:
+        the last attempt failed or was abandoned, and the amount is still owed.
+        `partially_refunded` and `refunded`: money was returned through the provider.
+      enum: [not_started, pending, received, failed, partially_refunded, refunded]
+    PaymentUnavailableReason:
+      type: string
+      description: |
+        Why the caller cannot start a payment. `not_buyer`: the caller is the seller.
+        `already_paid`: payment is confirmed. `payments_unavailable`: no provider is
+        enabled in this deployment. `on_hold`: a dispute or default review is open.
+        `settlement_closed`: the settlement is cancelled or refunded.
+      enum: [not_buyer, already_paid, payments_unavailable, on_hold, settlement_closed]
+    PaymentOrderStatus:
+      type: string
+      description: The state of one order with the payment provider. Only `succeeded` means money was received.
+      enum: [created, pending, succeeded, failed, cancelled, refunded, partially_refunded]
+    PaymentEventOutcome:
+      type: string
+      description: |
+        What was done with an event from the payment provider. `applied`: the payment order
+        changed. `stale`: an event created later had already been applied. `mismatch`: the
+        event disagrees with its order on the reference, the amount or the currency.
+        `unknown_order`: no such payment order exists. `ignored`: the event did not need to
+        change anything. Only `applied` changes anything.
+      enum: [applied, stale, mismatch, unknown_order, ignored]
+    HandoverStepCode:
+      type: string
+      enum:
+        - payment
+        - pickup_arranged
+        - documents_ready
+        - vehicle_collected
+        - transfer_submitted
+        - transfer_completed
+        - completion_confirmed
+        - payout_released
+    HandoverResponsible:
+      type: string
+      description: Who moves a step forward. `staff` and `system` steps are never confirmed by a party.
+      enum: [buyer, seller, both, staff, system]
+    HandoverStepStatus:
+      type: string
+      description: '`waived` steps were set aside by staff; `blocked` steps wait for a hold to end.'
+      enum: [pending, in_progress, done, waived, blocked]
+    PayoutStatus:
+      type: string
+      description: |
+        `not_due`: the handover is not complete, or the sale was cancelled or refunded and
+        there are no proceeds. `due`: ready for finance staff to release. `held`: withheld
+        during a dispute or review. `released`: finance staff have recorded the transfer to
+        the seller's active payout destination.
+      enum: [not_due, due, held, released]
+    InvoiceKind:
+      type: string
+      enum: [buyer_invoice, seller_statement]
+    DisputeReason:
+      type: string
+      description: |
+        `not_as_described`: the vehicle differs materially from the lot page.
+        `documents_problem`: documents are missing or differ from what was described.
+        `not_handed_over`: the seller did not hand the vehicle over. `not_collected`: the
+        buyer did not collect it. `transfer_not_completed`: the registration was not
+        transferred. `payment_problem`: something is wrong with the payment or the
+        proceeds.
+      enum:
+        - not_as_described
+        - documents_problem
+        - not_handed_over
+        - not_collected
+        - transfer_not_completed
+        - payment_problem
+        - other
+    # Lists
+    SettlementSummary:
+      type: object
+      description: A settlement as it appears in the buyer's wins and the seller's sales.
+      required:
+        - id
+        - role
+        - lot
+        - status
+        - winning_bid
+        - total
+        - payment_status
+        - payment_due_at
+        - paid_at
+        - next_step
+        - needs_action
+        - created_at
+        - completed_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/SettlementRole' }
+        lot: { $ref: '#/components/schemas/LotCard' }
+        status: { $ref: '#/components/schemas/SettlementStatus' }
+        winning_bid: { $ref: '#/components/schemas/Money' }
+        total:
+          description: |
+            The caller's side of the statement: for the buyer the total payable, for the
+            seller the net proceeds.
+          allOf:
+            - $ref: '#/components/schemas/SignedMoney'
+        payment_status: { $ref: '#/components/schemas/SettlementPaymentStatus' }
+        payment_due_at: { type: string, format: date-time }
+        paid_at: { type: string, format: date-time, nullable: true }
+        next_step:
+          type: object
+          nullable: true
+          description: The first handover step that is neither done nor waived. Null when none remains.
+          required: [code, label, responsible]
+          additionalProperties: false
+          properties:
+            code: { $ref: '#/components/schemas/HandoverStepCode' }
+            label: { type: string }
+            responsible: { $ref: '#/components/schemas/HandoverResponsible' }
+        needs_action:
+          type: boolean
+          description: True when something is waiting for the caller, such as a payment to make or a step to confirm.
+        created_at: { type: string, format: date-time, description: When the auction closed and the settlement was opened. }
+        completed_at: { type: string, format: date-time, nullable: true }
+      example:
+        id: 8c1f4a6e-2b7d-4e90-b3a5-6d0e9f1c2b74
+        role: buyer
+        lot:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+          year: 2022
+          make: Honda
+          model: Civic
+          trim: RS
+          city: Lahore
+          mileage_km: 38400
+          transmission: cvt
+          fuel_type: petrol
+          body_type: sedan
+          cover:
+            id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+            alt: 2022 Honda Civic RS in Meteoroid Grey, front three-quarter view
+            caption: null
+            category: exterior
+            slot: front_three_quarter
+            width: 1920
+            height: 1280
+            placeholder_color: "#5B6064"
+            is_illustrative: true
+            credit: { author: Example Photographer, license: CC BY-SA 4.0, source_url: "https://commons.wikimedia.org/wiki/File:Example.jpg" }
+            sources:
+              - { url: "https://media.alder.example/lots/024/front-three-quarter-640.webp", width: 640, height: 427 }
+              - { url: "https://media.alder.example/lots/024/front-three-quarter-1920.webp", width: 1920, height: 1280 }
+          phase: closed
+          display_price: { kind: sold_for, amount: { amount: "8475000.00", currency: PKR } }
+          bid_count: 15
+          reserve_status: reserve_met
+          starts_at: "2026-12-17T13:00:00Z"
+          ends_at: "2026-12-24T13:00:00Z"
+          extended: false
+          result: sold
+          closed_at: "2026-12-24T13:00:01Z"
+          watching: true
+          is_demo: true
+        status: awaiting_payment
+        winning_bid: { amount: "8475000.00", currency: PKR }
+        total: { amount: "8559750.00", currency: PKR }
+        payment_status: not_started
+        payment_due_at: "2026-12-27T13:00:01Z"
+        paid_at: null
+        next_step: { code: payment, label: Payment received, responsible: buyer }
+        needs_action: true
+        created_at: "2026-12-24T13:00:01Z"
+        completed_at: null
+    SettlementSummaryList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SettlementSummary' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # The settlement
+    SettlementDetail:
+      type: object
+      description: One settlement from the caller's side of the sale.
+      required:
+        - id
+        - role
+        - lot
+        - status
+        - created_at
+        - completed_at
+        - cancel_reason
+        - buyer_costs
+        - seller_proceeds
+        - payment
+        - checklist
+        - pickup
+        - counterparty
+        - invoices
+        - uploads
+        - dispute
+        - can_open_dispute
+        - messages
+        - payout
+        - server_time
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        role:
+          description: The caller's side. It decides which of the properties below are set.
+          allOf:
+            - $ref: '#/components/schemas/SettlementRole'
+        lot: { $ref: '#/components/schemas/LotCard' }
+        status: { $ref: '#/components/schemas/SettlementStatus' }
+        created_at: { type: string, format: date-time, description: When the auction closed and the settlement was opened. }
+        completed_at: { type: string, format: date-time, nullable: true }
+        cancel_reason:
+          type: string
+          nullable: true
+          description: Why the sale was cancelled, in words meant for both parties. Null unless it was.
+        buyer_costs:
+          description: |
+            The buyer's statement, fixed when the settlement was opened: the winning bid,
+            the buyer fee, any tax and the total payable. Set for the buyer, null for the
+            seller.
+          oneOf:
+            - $ref: '#/components/schemas/BuyerCostBreakdown'
+            - $ref: '#/components/schemas/NullValue'
+        seller_proceeds:
+          description: |
+            The seller's statement, fixed when the settlement was opened: the winning bid,
+            each deduction and the net proceeds. Set for the seller, null for the buyer.
+          oneOf:
+            - $ref: '#/components/schemas/SellerProceedsBreakdown'
+            - $ref: '#/components/schemas/NullValue'
+        payment: { $ref: '#/components/schemas/SettlementPayment' }
+        checklist:
+          type: array
+          description: The handover steps, in order. Both parties see the same steps.
+          items: { $ref: '#/components/schemas/HandoverStep' }
+        pickup:
+          description: The pickup arrangement. Null until payment is confirmed.
+          oneOf:
+            - $ref: '#/components/schemas/SettlementPickup'
+            - $ref: '#/components/schemas/NullValue'
+        counterparty: { $ref: '#/components/schemas/SettlementCounterparty' }
+        invoices:
+          type: array
+          description: The caller's own documents for this sale. The other party's are not listed.
+          items: { $ref: '#/components/schemas/InvoiceRef' }
+        uploads:
+          type: array
+          description: |
+            The caller's own uploads for this settlement, newest first: payment receipts,
+            handover and transfer evidence, dispute evidence. The other party's uploads are
+            not listed; evidence they attached to a step is reached through that step.
+          items: { $ref: '#/components/schemas/MediaAsset' }
+        dispute:
+          description: The most recent dispute about this sale, open or decided. Null when there has been none.
+          oneOf:
+            - $ref: '#/components/schemas/SettlementDispute'
+            - $ref: '#/components/schemas/NullValue'
+        can_open_dispute: { type: boolean, description: True when `openSettlementDispute` would be accepted now. }
+        messages:
+          type: array
+          description: |
+            The correspondence about this sale in a dispute, a default review or another
+            case, oldest first: what staff have written to the two parties, which both
+            read, and what the caller has written to staff, which the other party does not
+            see. Internal notes are never part of this list.
+          items: { $ref: '#/components/schemas/SettlementMessage' }
+        payout:
+          description: The release of the seller's proceeds. Set for the seller, null for the buyer.
+          oneOf:
+            - $ref: '#/components/schemas/SettlementPayout'
+            - $ref: '#/components/schemas/NullValue'
+        server_time:
+          type: string
+          format: date-time
+          description: The server clock when the settlement was read. Deadlines are judged against it, not the browser clock.
+    SettlementPayment:
+      type: object
+      description: |
+        The buyer's payment. Only a verified event from the payment provider, or
+        reconciliation with it, moves `status` to `received`.
+      required: [status, due_at, paid_at, overdue, can_pay, unavailable_reason, order]
+      additionalProperties: false
+      properties:
+        status: { $ref: '#/components/schemas/SettlementPaymentStatus' }
+        due_at: { type: string, format: date-time, description: The payment deadline set by the fee schedule. }
+        paid_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the provider confirmed the payment. Null until then.
+        overdue: { type: boolean, description: True when `due_at` has passed and the payment is not confirmed. }
+        can_pay:
+          type: boolean
+          description: True when the caller is the buyer and `createSettlementCheckout` would open or return an order.
+        unavailable_reason:
+          description: Why `can_pay` is false. Null when it is true.
+          oneOf:
+            - $ref: '#/components/schemas/PaymentUnavailableReason'
+            - $ref: '#/components/schemas/NullValue'
+        order:
+          description: The buyer's latest order with the provider. Null for the seller, and until the buyer opens one.
+          oneOf:
+            - $ref: '#/components/schemas/PaymentOrderSummary'
+            - $ref: '#/components/schemas/NullValue'
+      example:
+        status: pending
+        due_at: "2026-12-27T13:00:01Z"
+        paid_at: null
+        overdue: false
+        can_pay: true
+        unavailable_reason: null
+        order:
+          id: 9a4e7c1b-3d58-4f26-b0c9-5e1f8a2d6c47
+          provider: sandbox
+          sandbox: true
+          status: pending
+          amount: { amount: "8559750.00", currency: PKR }
+          refunded: { amount: "0.00", currency: PKR }
+          failure_reason: null
+          created_at: "2026-12-25T07:10:05Z"
+          updated_at: "2026-12-25T07:11:30Z"
+    PaymentOrderSummary:
+      type: object
+      description: One order placed with the payment provider. It holds no card or bank details.
+      required: [id, provider, sandbox, status, amount, refunded, failure_reason, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        provider:
+          type: string
+          pattern: '^[a-z0-9_]+$'
+          description: The provider's key, as in `GET /v1/meta`.
+        sandbox:
+          type: boolean
+          description: True when the order was placed with the local payment sandbox. No money moves.
+        status: { $ref: '#/components/schemas/PaymentOrderStatus' }
+        amount: { $ref: '#/components/schemas/Money' }
+        refunded:
+          description: The part of `amount` that was returned. Zero unless a refund was made.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        failure_reason:
+          type: string
+          nullable: true
+          description: Why the attempt failed, in words safe to show the buyer.
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CheckoutSession:
+      type: object
+      description: An open order and the provider's page for it. It says nothing about whether the buyer has paid.
+      required: [order_id, provider, sandbox, status, amount, redirect_url, created_at]
+      additionalProperties: false
+      properties:
+        order_id: { type: string, format: uuid }
+        provider: { type: string, pattern: '^[a-z0-9_]+$' }
+        sandbox: { type: boolean, description: True for the local payment sandbox. No money moves. }
+        status: { $ref: '#/components/schemas/PaymentOrderStatus' }
+        amount: { $ref: '#/components/schemas/Money' }
+        redirect_url:
+          type: string
+          format: uri
+          description: The provider's hosted payment page. Navigate the browser to it.
+        created_at: { type: string, format: date-time }
+      example:
+        order_id: 9a4e7c1b-3d58-4f26-b0c9-5e1f8a2d6c47
+        provider: sandbox
+        sandbox: true
+        status: created
+        amount: { amount: "8559750.00", currency: PKR }
+        redirect_url: https://pay.sandbox.alder.example/session/psb_9a4e7c1b3d58
+        created_at: "2026-12-25T07:10:05Z"
+    HandoverStep:
+      type: object
+      description: One step of the handover checklist that buyer and seller share.
+      required:
+        - code
+        - label
+        - responsible
+        - status
+        - due_at
+        - buyer_confirmed_at
+        - seller_confirmed_at
+        - completed_at
+        - note
+        - has_evidence
+        - evidence_asset_id
+        - can_act
+      additionalProperties: false
+      properties:
+        code: { $ref: '#/components/schemas/HandoverStepCode' }
+        label: { type: string }
+        responsible: { $ref: '#/components/schemas/HandoverResponsible' }
+        status: { $ref: '#/components/schemas/HandoverStepStatus' }
+        due_at: { type: string, format: date-time, nullable: true }
+        buyer_confirmed_at: { type: string, format: date-time, nullable: true }
+        seller_confirmed_at: { type: string, format: date-time, nullable: true }
+        completed_at: { type: string, format: date-time, nullable: true }
+        note:
+          type: string
+          nullable: true
+          description: The latest note left with a confirmation, by a party or by staff. Both parties can read it.
+        has_evidence:
+          type: boolean
+          description: True when evidence is attached, whether or not the caller may open it.
+        evidence_asset_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The attached evidence, when the caller may open it with `getMediaAccess`. Null otherwise.
+        can_act: { type: boolean, description: True when the caller can confirm this step now with `confirmSettlementStep`. }
+      example:
+        code: vehicle_collected
+        label: Vehicle collected
+        responsible: both
+        status: in_progress
+        due_at: "2027-01-01T07:12:40Z"
+        buyer_confirmed_at: null
+        seller_confirmed_at: "2026-12-27T06:40:00Z"
+        completed_at: null
+        note: Collected with both keys and the registration book.
+        has_evidence: false
+        evidence_asset_id: null
+        can_act: true
+    StepConfirmationInput:
+      type: object
+      additionalProperties: false
+      properties:
+        note: { type: string, minLength: 1, maxLength: 1000, description: A note for the other party and staff. }
+        evidence_asset_id:
+          type: string
+          format: uuid
+          description: Evidence for the step. Required for `transfer_completed`.
+      example:
+        note: Transfer letter issued by the excise office today.
+        evidence_asset_id: d2b6f4a8-9c1e-4735-8a5d-0e7f3c9b1a24
+    SettlementPickup:
+      type: object
+      description: |
+        The collection of the vehicle, agreed between buyer and seller. It is visible to
+        the two of them and to authorised staff, and to nobody else.
+      required:
+        - listed_address
+        - pickup_at
+        - location
+        - contact_note
+        - proposed_by
+        - proposed_at
+        - buyer_accepted_at
+        - seller_accepted_at
+        - agreed
+        - can_change
+      additionalProperties: false
+      properties:
+        listed_address:
+          type: string
+          nullable: true
+          description: The pickup address the seller gave on the listing. Null when none was given.
+        pickup_at: { type: string, format: date-time, nullable: true, description: The time proposed or agreed. Null until someone proposes. }
+        location: { type: string, nullable: true, description: The place proposed or agreed. }
+        contact_note: { type: string, nullable: true, description: How to reach the proposer on the day. }
+        proposed_by:
+          description: Whose proposal the current values are. Null until someone proposes.
+          oneOf:
+            - $ref: '#/components/schemas/SettlementRole'
+            - $ref: '#/components/schemas/NullValue'
+        proposed_at: { type: string, format: date-time, nullable: true }
+        buyer_accepted_at: { type: string, format: date-time, nullable: true }
+        seller_accepted_at: { type: string, format: date-time, nullable: true }
+        agreed: { type: boolean, description: True when both parties have accepted the current values. }
+        can_change: { type: boolean, description: True while `setSettlementPickup` is possible. }
+    PickupInput:
+      type: object
+      required: [pickup_at, location]
+      additionalProperties: false
+      properties:
+        pickup_at: { type: string, format: date-time, description: Must be in the future. }
+        location: { type: string, minLength: 3, maxLength: 300 }
+        contact_note: { type: string, nullable: true, minLength: 1, maxLength: 500 }
+      example:
+        pickup_at: "2026-12-27T06:00:00Z"
+        location: House 27, Street 4, Phase 5, DHA, Lahore
+        contact_note: Please call from the main gate when you arrive.
+    SettlementCounterparty:
+      type: object
+      description: |
+        The other party of the sale. Before payment is confirmed only a first name and a
+        city are shown. No contact details are shared here at any time: the parties
+        exchange what they choose through the pickup arrangement.
+      required: [role, first_name, city, full_name, business_name]
+      additionalProperties: false
+      properties:
+        role: { $ref: '#/components/schemas/SettlementRole' }
+        first_name: { type: string }
+        city: { type: string, nullable: true }
+        full_name:
+          type: string
+          nullable: true
+          description: The other party's name as needed for the transfer. Null until payment is confirmed.
+        business_name:
+          type: string
+          nullable: true
+          description: The trading name of a dealer. Null for an individual and until payment is confirmed.
+    InvoiceRef:
+      type: object
+      required: [id, kind, number, issued_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/InvoiceKind' }
+        number: { type: string }
+        issued_at: { type: string, format: date-time }
+    SettlementPayout:
+      type: object
+      description: The release of the seller's proceeds, the last step of the handover. Shown to the seller only.
+      required: [status, released_at, reference, destination_ready, destination_last4]
+      additionalProperties: false
+      properties:
+        status: { $ref: '#/components/schemas/PayoutStatus' }
+        released_at: { type: string, format: date-time, nullable: true }
+        reference:
+          type: string
+          nullable: true
+          description: The bank transfer reference recorded by finance staff. Null until release.
+        destination_ready:
+          type: boolean
+          description: True when the seller has an active payout destination. Proceeds cannot be released without one.
+        destination_last4:
+          type: string
+          nullable: true
+          pattern: '^[A-Z0-9]{4}$'
+          description: The last four characters of the account the proceeds were, or will be, sent to.
+
+    # Disputes
+    SettlementDispute:
+      type: object
+      description: A dispute about the sale, as both parties may see it.
+      required: [case_number, status, reason_code, opened_by, opened_at, details, resolved_at, resolution]
+      additionalProperties: false
+      properties:
+        case_number: { type: integer, minimum: 1, description: Reference to quote in correspondence. }
+        status: { $ref: '#/components/schemas/CaseStatus' }
+        reason_code: { $ref: '#/components/schemas/DisputeReason' }
+        opened_by: { $ref: '#/components/schemas/SettlementActor' }
+        opened_at: { type: string, format: date-time }
+        details:
+          type: string
+          nullable: true
+          description: |
+            What the caller wrote when they opened the dispute. Null for the other party,
+            who learns of the dispute but not of its wording.
+        resolved_at: { type: string, format: date-time, nullable: true }
+        resolution:
+          type: string
+          nullable: true
+          description: The decision and its reason, in words meant for both parties. Null until the dispute is decided.
+      example:
+        case_number: 1043
+        status: open
+        reason_code: not_as_described
+        opened_by: buyer
+        opened_at: "2026-12-27T07:05:00Z"
+        details: The odometer reads 52,180 km at collection. The lot page states 38,400 km.
+        resolved_at: null
+        resolution: null
+    SettlementCaseType:
+      type: string
+      description: The kinds of staff case a sale can have.
+      enum: [dispute, settlement_exception, default_review]
+    SettlementMessage:
+      type: object
+      description: |
+        A message in a case about the sale: from staff to the two parties, or from the
+        caller to staff. A member of staff is never named, and a message the other party
+        wrote is never shown.
+      required: [case_number, case_type, sent_by, body, sent_at]
+      additionalProperties: false
+      properties:
+        case_number: { type: integer, minimum: 1 }
+        case_type: { $ref: '#/components/schemas/SettlementCaseType' }
+        sent_by:
+          description: '`staff`, or the caller''s own side of the sale.'
+          allOf:
+            - $ref: '#/components/schemas/SettlementActor'
+        body: { type: string }
+        sent_at: { type: string, format: date-time }
+      example:
+        case_number: 1043
+        case_type: dispute
+        sent_by: staff
+        body: We have asked the inspector for the odometer photograph taken on 10 December and will write again by Tuesday.
+        sent_at: "2026-12-27T09:40:00Z"
+    SettlementMessageInput:
+      type: object
+      required: [case_number, body]
+      additionalProperties: false
+      properties:
+        case_number:
+          type: integer
+          minimum: 1
+          description: The case to write in, from `dispute.case_number` or from a message in `messages`.
+        body:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: What the caller wants staff to know, in their own words.
+      example:
+        case_number: 1043
+        body: The collection receipt I uploaded today shows the odometer at 52,180 km.
+
+    DisputeInput:
+      type: object
+      required: [reason_code, details]
+      additionalProperties: false
+      properties:
+        reason_code: { $ref: '#/components/schemas/DisputeReason' }
+        details:
+          type: string
+          minLength: 10
+          maxLength: 4000
+          description: What happened, in the caller's own words.
+        evidence_asset_ids:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items: { type: string, format: uuid }
+      example:
+        reason_code: not_as_described
+        details: The odometer reads 52,180 km at collection. The lot page states 38,400 km.
+        evidence_asset_ids: [d2b6f4a8-9c1e-4735-8a5d-0e7f3c9b1a24]
+
+    # Invoices
+    InvoiceParty:
+      type: object
+      description: A party to the sale, named as far as the reader of the document may know them.
+      required: [role, name, city]
+      additionalProperties: false
+      properties:
+        role: { $ref: '#/components/schemas/SettlementRole' }
+        name: { type: string }
+        city: { type: string, nullable: true }
+    Invoice:
+      type: object
+      description: |
+        A buyer invoice or a seller statement exactly as it was issued. `buyer_costs` is
+        set on a buyer invoice and `seller_proceeds` on a seller statement; each carries
+        the lines, the totals, the costs outside them and the fee schedule that was
+        applied.
+      required:
+        - id
+        - kind
+        - number
+        - issued_at
+        - settlement_id
+        - issuer
+        - recipient
+        - counterparty
+        - lot
+        - chassis_number_masked
+        - auction_closed_at
+        - buyer_costs
+        - seller_proceeds
+        - terms
+        - is_demo
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/InvoiceKind' }
+        number: { type: string }
+        issued_at: { type: string, format: date-time }
+        settlement_id: { type: string, format: uuid }
+        issuer:
+          type: object
+          description: The marketplace, as it was named when the document was issued.
+          required: [name, legal_entity, support_email]
+          additionalProperties: false
+          properties:
+            name: { type: string }
+            legal_entity: { type: string }
+            support_email: { type: string, format: email }
+        recipient:
+          description: The party the document was issued to, by full name.
+          allOf:
+            - $ref: '#/components/schemas/InvoiceParty'
+        counterparty:
+          description: The other party, named only as far as the recipient was allowed to know them when the document was issued.
+          allOf:
+            - $ref: '#/components/schemas/InvoiceParty'
+        lot:
+          description: The lot that was sold.
+          allOf:
+            - $ref: '#/components/schemas/LotRef'
+        chassis_number_masked:
+          type: string
+          nullable: true
+          pattern: '^\*{6}[A-Z0-9-]{1,6}$'
+          description: A fixed mask followed by the last six characters of the vehicle's chassis number, as on the lot page.
+        auction_closed_at:
+          type: string
+          format: date-time
+          description: When the auction closed and the sale was recorded.
+        buyer_costs:
+          oneOf:
+            - $ref: '#/components/schemas/BuyerCostBreakdown'
+            - $ref: '#/components/schemas/NullValue'
+        seller_proceeds:
+          oneOf:
+            - $ref: '#/components/schemas/SellerProceedsBreakdown'
+            - $ref: '#/components/schemas/NullValue'
+        terms:
+          description: The terms the recipient accepted for this sale, buyer terms on an invoice and seller terms on a statement.
+          allOf:
+            - $ref: '#/components/schemas/TermsDocumentRef'
+        is_demo:
+          type: boolean
+          description: True for a document of a seeded demonstration sale. It records no real transaction.
+      example:
+        id: e4a9c2d7-1f63-4b85-9c0e-7a2d5f8b1e36
+        kind: buyer_invoice
+        number: INV-000031
+        issued_at: "2026-12-24T13:00:01Z"
+        settlement_id: 8c1f4a6e-2b7d-4e90-b3a5-6d0e9f1c2b74
+        issuer:
+          name: Alder Motor Auctions
+          legal_entity: Alder Motor Auctions (working name, no registered entity yet)
+          support_email: support@alder.example
+        recipient: { role: buyer, name: Ayesha Khan, city: Lahore }
+        counterparty: { role: seller, name: Sana, city: Lahore }
+        lot:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+        chassis_number_masked: "******204531"
+        auction_closed_at: "2026-12-24T13:00:01Z"
+        buyer_costs:
+          amount: { amount: "8475000.00", currency: PKR }
+          buyer_fee: { amount: "84750.00", currency: PKR }
+          taxes: { amount: "0.00", currency: PKR }
+          total: { amount: "8559750.00", currency: PKR }
+          lines:
+            - { code: hammer, label: Winning bid, direction: add, amount: { amount: "8475000.00", currency: PKR }, detail: null }
+            - { code: buyer_fee, label: Buyer fee, direction: add, amount: { amount: "84750.00", currency: PKR }, detail: 1% of the winning bid }
+          excluded_costs:
+            - Transfer fee, token tax and any registration charges payable to the provincial excise authority
+            - Transport or delivery from the pickup city
+            - Insurance
+            - Any tax the buyer or seller owes directly to a tax authority
+          fee_schedule: { code: PK-SAMPLE, version: 1, label: Sample fee schedule (demo), is_sample: true }
+        seller_proceeds: null
+        terms: { kind: buyer_terms, version: 0.1-draft, title: Buyer Terms, needs_legal_review: true }
+        is_demo: true

@@ -1,0 +1,2885 @@
+# Staff operations: the queue overview, cases, two-person approvals, payout destinations,
+# settlements, payment reconciliation, search across records and the audit log.
+#
+# Operations carry the tag of the domain that implements them: the `admin` domain
+# (declared here) serves /v1/admin/overview, /cases, /approvals, /search and /audit-log;
+# `vehicles` serves /v1/admin/payout-destinations; `settlement` serves
+# /v1/admin/settlements and /v1/admin/payments.
+#
+# The rules common to every /v1/admin operation are in the description of the `admin`
+# tag below. The other staff fragments are admin-reviews.yaml and admin-auctions.yaml.
+#
+# Shared with those fragments: the AdminForbidden response, the AdminId parameter and
+# the schemas AdminReason, AdminReasonInput, AdminAuditEntry, AdminApproval,
+# AdminApprovalRef, AdminCaseRef, AdminCaseSummary, AdminSettlementRef.
+tags:
+  - name: admin
+    description: |
+      The staff console's own records, served by the `admin` domain: the queue overview,
+      cases, two-person approvals, search across records and the audit log. The public
+      support form (`POST /v1/support/requests`) belongs here as well, because it opens
+      a case.
+
+      Rules for every `/v1/admin` operation, whichever domain serves it:
+
+      - **Staff session.** The session's roles must grant the permission the operation
+        names, and the session must have passed a second factor. Without the permission
+        the answer is `403 forbidden`, which is also what an account that is not staff
+        receives. With the permission but without a verified second factor it is
+        `403 mfa_required`. Permissions are checked on the server for every request.
+        What a console shows or hides is not access control.
+      - **Fresh verification.** A few operations move money or grant power. They say so,
+        and they also need proof given in the last few minutes that the member of staff
+        is still the person at the keyboard: `403 reauth_required` without it.
+      - **Reasons.** A request that changes anything carries a `reason` of at least 10
+        characters, in the member of staff's own words. It is stored in the audit log with
+        who acted, when and on which record, in the same transaction as the change. Audit
+        entries cannot be edited or deleted. Where the person affected is shown the
+        reason, the operation says so.
+      - **Private data.** Staff responses can hold private data that the role needs. They
+        never hold a password hash, a session token, a signing or encryption secret, or a
+        full bank account or national identity number: those two appear as their last four
+        characters. Private documents are never embedded. They are fetched one at a time
+        through `GET /v1/admin/media/{asset_id}/access`, and every fetch is audited.
+      - **Withheld fields.** A record that several roles may read lists in `withheld` the
+        parts that were left out for this session. A withheld value is null, and `withheld`
+        is what tells "hidden from you" apart from "there is none".
+paths:
+  /v1/admin/overview:
+    get:
+      operationId: getAdminOverview
+      tags: [admin]
+      summary: Get the size of every staff queue and the health signals
+      description: |
+        What is waiting for staff, and whether the platform is keeping up with itself.
+
+        Each queue count is the number of records waiting in that queue now. A count is
+        null when the session's roles do not grant the permission named for it, so a
+        console shows exactly the queues its user can work.
+
+        The health signals are shown to every member of staff. They are counted from the
+        database when the request arrives, so they describe this moment. Any of them
+        staying above zero means something needs attention that no queue will surface.
+
+        Permission: any staff role.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Queue sizes and health signals.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminOverview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/cases:
+    get:
+      operationId: listAdminCases
+      tags: [admin]
+      summary: List cases
+      description: |
+        Reports, support requests, suspicious-bidding reviews, disputes, settlement
+        exceptions and default reviews. The most urgent come first, and the oldest first
+        within a priority.
+
+        A session works the case types its roles allow:
+
+        | Type | Permission |
+        |---|---|
+        | `report` | `reports.handle` |
+        | `support_request` | `support.handle` |
+        | `suspicious_bidding` | `bidding.review_suspicious` |
+        | `dispute` | `disputes.handle` |
+        | `settlement_exception` | `settlements.manage` |
+        | `default_review` | `settlements.manage` |
+
+        Without `type` the list holds every type the session may work. Asking for a type it
+        may not work is refused with `403 forbidden`.
+
+        Permission: at least one of the permissions in the table.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/AdminCaseType' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/CaseStatus' }
+        - name: active
+          in: query
+          description: |
+            With `true`, only cases that still need work: `open`, `in_review` and
+            `awaiting_approval`, as the queues of `getAdminOverview` count them. It cannot
+            be combined with `status`.
+          schema: { type: boolean }
+        - name: assigned_to
+          in: query
+          description: Only cases assigned to this member of staff.
+          schema: { type: string, format: uuid }
+        - name: unassigned
+          in: query
+          description: With `true`, only cases assigned to nobody. It cannot be combined with `assigned_to`.
+          schema: { type: boolean }
+        - name: q
+          in: query
+          description: Matches the case number, the title and the summary. Blank is ignored.
+          schema: { type: string, maxLength: 80 }
+          example: "1042"
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of cases.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCaseList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/cases/{id}:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    get:
+      operationId: getAdminCase
+      tags: [admin]
+      summary: Get a case with its history and linked records
+      description: |
+        The case, every event in its history, oldest first, and the records it is about:
+        the account, the lot, the settlement, the report or support request that opened
+        it, and the suspicious-bidding flags attached to it.
+
+        Permission: the permission of the case's type (see `listAdminCases`). A case of
+        another type is refused with `403 forbidden`.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The case.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCase' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/cases/{id}/events:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: addAdminCaseEvent
+      tags: [admin]
+      summary: Add a note or a message to a case
+      description: |
+        Appends to the case history, which cannot be edited afterwards. With
+        `visible_to_parties` false the event is an internal `note`. With it true the event
+        is a `message` that the people involved can read: the buyer and the seller of the
+        settlement, or the person who sent the report or support request.
+
+        The text is itself the record, so this is the one staff request without a separate
+        `reason`: the audit entry carries the text. A resolved or dismissed case still
+        accepts notes and messages: a follow-up is part of the record.
+
+        How a message reaches the people involved depends on the case. The buyer and the
+        seller of a settlement read it on the settlement's page. The person who sent a
+        report or a support request has no such page, so the message is sent to them by
+        email, to the address the report or the request came from.
+
+        `422 message_not_allowed`: the case has nobody a message could reach. A
+        `suspicious_bidding` case has no parties to write to: the accounts under review
+        are never told about it through the case. A `report` or `support_request` case
+        cannot be written to while this deployment has no email sender, or when it was
+        opened without an address. `detail` says which. Add a note instead.
+
+        Permission: the permission of the case's type (see `listAdminCases`).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminCaseEventInput' }
+      responses:
+        '201':
+          description: The event as stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCaseEvent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/cases/{id}/assign:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: assignAdminCase
+      tags: [admin]
+      summary: Assign a case to a member of staff, or to nobody
+      description: |
+        Sets who is responsible for the case and records the change in its history. A null
+        `assignee_id` returns the case to the unassigned queue.
+
+        - `409 case_closed`: the case is resolved or dismissed.
+        - `422 assignee_not_eligible`: the account is not an active member of staff whose
+          roles grant the permission of the case's type.
+
+        Permission: the permission of the case's type (see `listAdminCases`).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminCaseAssignInput' }
+            example:
+              assignee_id: 4b94da8a-cca1-4964-ab89-000fa5585647
+              reason: Taking this over while the original handler is away.
+      responses:
+        '200':
+          description: The case after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCase' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/cases/{id}/status:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: setAdminCaseStatus
+      tags: [admin]
+      summary: Move an open case between its working statuses
+      description: |
+        Moves a case between `open`, `in_review` and `awaiting_approval`. Use
+        `awaiting_approval` while the outcome depends on a two-person approval that is
+        still pending, such as the requested cancellation of a live lot.
+
+        A case is closed only by `resolveAdminCase`, and a closed case does not reopen:
+        `409 case_closed`.
+
+        Permission: the permission of the case's type (see `listAdminCases`).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminCaseStatusInput' }
+            example:
+              status: in_review
+              reason: Comparing the gallery with the seller's description.
+      responses:
+        '200':
+          description: The case after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCase' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/cases/{id}/resolve:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: resolveAdminCase
+      tags: [admin]
+      summary: Close a case with an outcome, or dismiss it
+      description: |
+        Records the decision and carries out what it means, in one transaction: either the
+        case is closed and the outcome has taken effect, or nothing has changed.
+
+        With `dismiss` true the case is closed as `dismissed`: it needed no decision, for
+        example a duplicate, or a payment that arrived while the default was under
+        review. `resolution_code` must be left out. Whatever was waiting for the case is
+        released: a settlement leaves its hold and continues from the status it had
+        before, and flags are marked reviewed. Otherwise the case is closed as `resolved`
+        and `resolution_code` is required. It must be an outcome of the case's type:
+
+        | Case type | `resolution_code` | What it does |
+        |---|---|---|
+        | `dispute` | `uphold_buyer_refund` | The buyer's complaint is upheld. The settlement is cancelled, the seller is not paid, and what the buyer paid is recorded as due back. Finance issues the refund with `refundAdminSettlement`. |
+        | `dispute` | `uphold_seller_continue` | The complaint is not upheld. The settlement leaves its hold and continues from the status it had before the dispute. |
+        | `dispute` | `mutual_cancel` | Buyer and seller have agreed to undo the sale. The settlement is cancelled and any payment is recorded as due back, as above. |
+        | `default_review` | `extend_deadline` | The buyer has until `payment_due_at` to pay and the settlement returns to `awaiting_payment`. `payment_due_at` is required and must be in the future. |
+        | `default_review` | `cancel_sale_buyer_default` | The sale is cancelled because the buyer did not pay. |
+        | `settlement_exception` | `retry` | The step that failed is queued again. |
+        | `settlement_exception` | `cancel` | The settlement is cancelled and any payment is recorded as due back, as above. |
+        | `settlement_exception` | `manual_reconcile` | Staff have cleared up the difference with the provider outside the platform. The order is read from the provider again, and the case closes only if the two records then agree. |
+        | `suspicious_bidding` | `no_action` | The pattern was reviewed and needs no action. |
+        | `suspicious_bidding` | `warn` | The accounts under review are sent a warning. |
+        | `suspicious_bidding` | `suspend_accounts` | The accounts under review are suspended. This also needs `users.suspend`. |
+        | `report` | `no_action` | The report did not show a problem. |
+        | `report` | `listing_corrected` | The problem was real and has been put right, for example by taking an image down. |
+        | `report` | `auction_cancellation_requested` | The report justifies cancelling the lot, and cancellation has been requested through `cancelAdminAuction`. |
+        | `support_request` | `answered` | The request was answered. |
+
+        What a resolution never does:
+
+        - **A default never charges anyone and never passes the sale on.** Cancelling a
+          sale for buyer default leaves the vehicle unsold in that auction. The buyer is
+          not charged a penalty, the next-highest bidder is not charged, and the lot is
+          not offered to them. The seller may list the vehicle again.
+        - **It never moves money.** An outcome that owes the buyer a refund records it as
+          due. Finance requests it from the payment provider with fresh verification, and
+          the settlement shows `refunded` only once the provider has confirmed it.
+        - Suspending accounts stops them bidding from then on. Bids already accepted stay
+          in the ledger, and a lot is cancelled only through `cancelAdminAuction`.
+        - Every `suspicious_bidding` outcome marks the attached flags as reviewed. The
+          `report` and `support_request` outcomes record what was done and change nothing
+          else.
+
+        The buyer and the seller are both shown the decision on a dispute together with
+        its reason, so write the reason for them.
+
+        Problems:
+
+        - `400 validation_failed`: `resolution_code` is missing, or was sent together
+          with `dismiss`; `payment_due_at` is missing with `extend_deadline`, was sent
+          with another code, or is not in the future.
+        - `409 case_closed`: the case is already resolved or dismissed.
+        - `422 resolution_not_applicable`: the code is not an outcome of this case's type.
+        - `422 resolution_blocked`: the outcome cannot take effect, for example a refund
+          after the seller's proceeds have been released, or `manual_reconcile` while the
+          provider still disagrees. It is also the answer when this deployment has
+          nothing that could carry out the outcomes of the case's type, or when the case
+          is about the member of staff or a lot they sell or act for: somebody else has
+          to decide it. `detail` says what stands in the way, and nothing has changed.
+
+        Permission: the permission of the case's type (see `listAdminCases`).
+        `suspend_accounts` needs `users.suspend` as well: `403 forbidden` without it.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminCaseResolveInput' }
+            examples:
+              extend_deadline:
+                summary: Give a buyer in default more time to pay
+                value:
+                  resolution_code: extend_deadline
+                  reason: The buyer's bank released the transfer a day late and has sent us proof.
+                  payment_due_at: "2026-12-29T13:00:00Z"
+              dismiss:
+                summary: Dismiss a duplicate report
+                value:
+                  dismiss: true
+                  reason: Duplicate of case 1042, which covers the same photographs.
+      responses:
+        '200':
+          description: The closed case.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCase' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/approvals:
+    get:
+      operationId: listAdminApprovals
+      tags: [admin]
+      summary: List two-person approval requests
+      description: |
+        Requests for the two actions that one person may never carry out alone, newest
+        first:
+
+        | Action | What it authorises | Request or withdraw with | Approve or reject with |
+        |---|---|---|---|
+        | `cancel_live_auction` | Cancelling a lot that has opened for bidding | `auctions.request_live_cancellation` | `auctions.approve_live_cancellation` |
+        | `change_payout_destination` | Making a seller's new payout destination active | `payout_destinations.request_change` | `payout_destinations.approve_change` |
+
+        A session sees the requests of an action when it holds either permission of that
+        action. Asking for an action it holds neither for is refused with `403 forbidden`.
+        A request stays open for 24 hours. One that nobody decides before `expires_at`
+        becomes `expired`.
+
+        Permission: at least one of the four permissions in the table.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/AdminApprovalStatus' }
+        - name: action
+          in: query
+          schema: { $ref: '#/components/schemas/AdminApprovalAction' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of approval requests.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminApprovalList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/approvals/{id}:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    get:
+      operationId: getAdminApproval
+      tags: [admin]
+      summary: Get a two-person approval request
+      description: |
+        The request with the lot or the payout destination it is about, who asked and
+        why, and the decision once there is one. `can_decide` says whether this session
+        could approve or reject it now.
+
+        Permission: either permission of the request's action (see `listAdminApprovals`).
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The approval request.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminApproval' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/approvals/{id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: approveAdminApproval
+      tags: [admin]
+      summary: Approve a two-person request, which carries out its action
+      description: |
+        The second seat. Approving and acting are one transaction: the approval is
+        recorded and the lot is cancelled, or the payout destination becomes active (and
+        the seller's previous one is superseded), or nothing changes at all. There is no
+        approved request waiting to be carried out later.
+
+        - `409 same_person_approval`: the person who made the request cannot approve it.
+          The database refuses the same person in both seats as well, and that includes
+          an `admin`, who holds both permissions.
+        - `409 approval_not_pending`: the request was already approved, rejected or
+          withdrawn.
+        - `409 approval_expired`: `expires_at` has passed. The request is now `expired`
+          and a new one is needed.
+        - `409 approval_not_executable`: the action is no longer possible, for example
+          the auction has closed in the meantime, or this deployment has nothing that
+          could carry the action out. The request stays pending. Reject it. The same
+          answer is given when the approver is a party: the seller of the lot or of the
+          payout destination, somebody who acts for the seller of the lot, or a bidder
+          on it. The request then waits for another member of staff.
+
+        The person who made the request is told of the decision by email.
+
+        Permission: the approve permission of the request's action,
+        `auctions.approve_live_cancellation` or `payout_destinations.approve_change`,
+        with a fresh verification (`403 reauth_required` without one).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReasonInput' }
+            example:
+              reason: Confirmed with the seller by telephone. The collision report matches the request.
+      responses:
+        '200':
+          description: The approved request. `executed_at` is set, because the action has been carried out.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminApproval' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            The request cannot be approved by this person or in its current state:
+            `same_person_approval`, `approval_not_pending`, `approval_expired` or
+            `approval_not_executable`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                same_person_approval:
+                  summary: The requester tried to approve their own request
+                  value:
+                    type: https://alder.example/problems/conflict
+                    title: Conflict with the current state
+                    status: 409
+                    code: same_person_approval
+                    detail: You made this request, so a different member of staff has to approve it.
+                    request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/approvals/{id}/reject:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: rejectAdminApproval
+      tags: [admin]
+      summary: Reject a two-person request
+      description: |
+        Closes the request without carrying out its action. A rejected cancellation leaves
+        the auction running. A rejected payout destination becomes `rejected`, and the
+        seller's current destination stays in use. The person who made the request is told
+        of the decision by email.
+
+        - `409 same_person_approval`: the person who made the request cannot decide it.
+          They withdraw it instead, with `withdrawAdminApproval`.
+        - `409 approval_not_pending`: the request was already approved, rejected or
+          withdrawn.
+        - `409 approval_expired`: `expires_at` has passed, so there is nothing left to
+          reject.
+
+        Permission: the approve permission of the request's action:
+        `auctions.approve_live_cancellation` or `payout_destinations.approve_change`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReasonInput' }
+            example:
+              reason: The account title does not match the seller's legal name.
+      responses:
+        '200':
+          description: The rejected request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminApproval' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/approvals/{id}/withdraw:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: withdrawAdminApproval
+      tags: [admin]
+      summary: Take back a two-person request you made
+      description: |
+        Closes a pending request as `withdrawn` without carrying out its action, for
+        example because it was made by mistake or is no longer needed. Only the person
+        who made the request can withdraw it. Anyone else receives `403 forbidden`, and
+        rejects the request instead if they hold the approve permission.
+
+        A withdrawn cancellation leaves the auction running. A payout destination whose
+        request is withdrawn stays `pending_approval`, and approval can be requested for
+        it again.
+
+        - `409 approval_not_pending`: the request was already approved, rejected or
+          withdrawn.
+        - `409 approval_expired`: `expires_at` has passed, so there is nothing left to
+          withdraw.
+
+        Permission: the request permission of the request's action:
+        `auctions.request_live_cancellation` or `payout_destinations.request_change`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReasonInput' }
+            example:
+              reason: The seller has confirmed the car is undamaged. The report was about another vehicle.
+      responses:
+        '200':
+          description: The withdrawn request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminApproval' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/payout-destinations:
+    get:
+      operationId: listAdminPayoutDestinations
+      tags: [vehicles]
+      summary: List sellers' payout destinations
+      description: |
+        The bank accounts sellers have asked to be paid to, newest request first. A
+        destination a seller adds or changes waits as `pending_approval` and is not used
+        until two different members of staff have approved it. `status=pending_approval`
+        is the queue: the destinations whose `approval` is still null wait for the first
+        seat, `requestAdminPayoutDestinationApproval`.
+
+        The account number is stored encrypted and only its last four characters are ever
+        returned.
+
+        Permission: `payout_destinations.request_change` or
+        `payout_destinations.approve_change`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/PayoutDestinationStatus' }
+          example: pending_approval
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of payout destinations.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPayoutDestinationList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/payout-destinations/{id}/request-approval:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: requestAdminPayoutDestinationApproval
+      tags: [vehicles]
+      summary: Take the first seat in approving a payout destination
+      description: |
+        Finance has checked the destination, normally that the account title matches the
+        seller's legal or business name, and asks for it to become active. This creates
+        the `change_payout_destination` approval request. The destination stays
+        `pending_approval`, and the seller's current destination stays in use, until a
+        different member of staff approves the request with `approveAdminApproval`.
+
+        - `409 decision_not_applicable`: the destination is not `pending_approval`.
+        - `409 approval_already_pending`: a request for this destination is already
+          waiting for its second seat.
+        - `403 forbidden`: the destination is the caller's own. Nobody takes a seat in
+          the approval of their own bank account.
+
+        Permission: `payout_destinations.request_change`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReasonInput' }
+            example:
+              reason: Account title matches the seller's legal name on her verified profile.
+      responses:
+        '201':
+          description: The approval request, waiting for a second member of staff.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminApproval' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/settlements:
+    get:
+      operationId: listAdminSettlements
+      tags: [settlement]
+      summary: List settlements
+      description: |
+        One settlement exists for every lot that sold. They are listed by payment due
+        time, earliest first, so that what is closest to its deadline is on top.
+        `payout_status=due` is the queue of proceeds waiting to be released.
+
+        Permission: `settlements.manage`, `disputes.handle` or `records.view`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/SettlementStatus' }
+        - name: payout_status
+          in: query
+          schema: { $ref: '#/components/schemas/PayoutStatus' }
+        - name: q
+          in: query
+          description: |
+            Matches the lot number, an invoice or statement number, and the name or email
+            address of the buyer or the seller. Blank is ignored.
+          schema: { type: string, maxLength: 80 }
+          example: "24"
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of settlements.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSettlementList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/settlements/{id}:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    get:
+      operationId: getAdminSettlement
+      tags: [settlement]
+      summary: Get a settlement with both sides, its payments and its cases
+      description: |
+        Both statements exactly as the buyer and the seller see them, the payment orders
+        and every provider event received for them, the handover checklist, the pickup
+        the parties are arranging, the payout, the evidence the parties uploaded and the
+        cases opened about the sale.
+
+        A session that holds only `records.view` does not receive the payout destination
+        or the pickup addresses. They are null and named in `withheld`.
+
+        Reading a settlement is recorded in the audit log (`record.viewed`).
+
+        Permission: `settlements.manage`, `disputes.handle` or `records.view`.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The settlement.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSettlement' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/settlements/{id}/payout:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: decideAdminSettlementPayout
+      tags: [settlement]
+      summary: Hold the seller's proceeds or record their release
+      description: |
+        The platform does not move the proceeds itself. `release` records that finance has
+        sent them to the seller's active payout destination by bank transfer, and
+        `reference` is the bank's reference for that transfer. Record it only after the
+        transfer has been sent. `hold` stops the proceeds from being released until staff
+        release them, and takes no `reference`. A sale that was cancelled or refunded has no
+        proceeds to hold or to release: `409 payout_not_due`.
+
+        A release is refused unless all of the following hold. The database enforces the
+        first two as well.
+
+        - The buyer's payment is confirmed: `422 payment_not_confirmed`.
+        - The seller has an active payout destination: `422 payout_destination_missing`.
+        - The payout is `due` or `held`. While it is `not_due`, because the handover is
+          not complete, the answer is `409 payout_not_due`.
+        - No dispute or default review is open on the settlement:
+          `409 settlement_on_hold`.
+
+        A payout that is already `released` cannot be held or released again:
+        `409 payout_already_released`. While the provider is carrying out a refund on the
+        settlement a release waits for it, and is then decided on what the refund left.
+
+        A member of staff who is a party to the sale, or on the seller's team, cannot decide
+        about it: `403 forbidden`.
+
+        Permission: `payouts.release`, with a fresh verification (`403 reauth_required`
+        without one).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminPayoutInput' }
+            example:
+              action: release
+              reference: MZN-TRF-20261231-004417
+              reason: Both parties confirmed the handover on 30 December.
+      responses:
+        '200':
+          description: The settlement after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSettlement' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/settlements/{id}/refund:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: refundAdminSettlement
+      tags: [settlement]
+      summary: Ask the payment provider to refund the buyer
+      description: |
+        Requests a refund of `amount` from the provider that took the buyer's payment. The
+        amount may be part of what was paid. The response shows the settlement as it
+        stands once the provider has answered: `refunded` on the payment order grows only
+        by what the provider has confirmed, and a refund the provider is still processing
+        appears later, through its signed event or reconciliation.
+
+        - `409 no_refundable_payment`: the settlement has no payment that succeeded.
+        - `409 payout_already_released`: the seller's proceeds have been sent, so the
+          money is no longer held for this sale.
+        - `409 payments_unavailable`: no payment provider is configured in this
+          deployment.
+        - `409 settlement_on_hold`: a dispute or default review is open on the
+          settlement. Money does not move while a case is undecided: decide the case
+          first.
+        - `422 refund_exceeds_payment`: `amount` is more than was paid and not yet
+          refunded.
+        - `403 forbidden`: the member of staff is a party to the sale, or on the seller's
+          team.
+
+        The request is recorded in the audit log before the provider is asked, so that no
+        money is returned without a record of who asked for it and why.
+
+        Permission: `refunds.issue`, with a fresh verification (`403 reauth_required`
+        without one).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminRefundInput' }
+            example:
+              amount: "8559750"
+              reason: Dispute upheld. The chassis number does not match the lot page.
+      responses:
+        '200':
+          description: The settlement after the provider answered.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSettlement' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/settlements/{id}/reconcile:
+    parameters:
+      - $ref: '#/components/parameters/AdminId'
+    post:
+      operationId: reconcileAdminSettlement
+      tags: [settlement]
+      summary: Read the settlement's payments from the provider and apply what it reports
+      description: |
+        Asks the payment provider for its own record of every payment order of the
+        settlement and applies it under the same rules as a signed webhook event: the
+        order, the amount and the currency must match, and nothing older than what is
+        already applied is used. It is the remedy when an event did not arrive. It never
+        marks anything paid on a member of staff's word.
+
+        The response says, order by order, what the provider reported and what was done
+        with it. An order the provider and the platform still disagree about is reported
+        as `mismatch`, changes nothing and stays in `listAdminPaymentDiscrepancies`.
+
+        `409 payments_unavailable`: no payment provider is configured in this deployment.
+
+        Permission: `settlements.manage`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReasonInput' }
+            example:
+              reason: The buyer sent a payment receipt but no event has arrived for the order.
+      responses:
+        '200':
+          description: What reconciliation found, and the settlement afterwards.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminReconciliationResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/payments/reconciliation:
+    get:
+      operationId: listAdminPaymentDiscrepancies
+      tags: [settlement]
+      summary: List payment orders whose provider record disagrees with ours
+      description: |
+        Payment orders that the last reconciliation, or a provider event, could not bring
+        into agreement, longest-standing first. An order leaves the list when a later
+        reconciliation finds the two records equal, and only then: closing its
+        `settlement_exception` case, which each one gets when it is first found, does not
+        take it off. A payment the provider holds for an order that is not on record has no
+        entry here, only a case.
+
+        Permission: `settlements.manage`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of discrepancies.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPaymentDiscrepancyList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/search:
+    get:
+      operationId: searchAdminRecords
+      tags: [admin]
+      summary: Search users, listings, auctions, settlements and cases
+      description: |
+        One search box over the records staff look up most. What `q` matches depends on
+        the kind of record:
+
+        | Type | Matches |
+        |---|---|
+        | `user` | The whole email address, the whole phone number, or part of the display name or the legal name |
+        | `listing` | Lot number, the whole chassis number or its last six characters, or part of the make, model and trim |
+        | `auction` | Lot number (`24`, `024` or `Lot 24`), or part of the make, model and trim |
+        | `settlement` | Lot number, or the whole invoice or statement number |
+        | `case` | Case number, or part of the title |
+
+        An email address, a phone number and a chassis number are matched whole and never
+        in part, so the search cannot be used to collect them. A chassis number is
+        compared through its keyed index: the number itself is not read.
+
+        Results are grouped by type in the order of the table and are newest first within
+        a type. A result names the record and nothing more: it never carries a chassis or
+        registration number, a phone number, a legal name or a reserve, whatever `q`
+        matched on. Open the record through its own endpoint, which applies that record's
+        permission. Users are included only when the session also holds `users.view`,
+        and cases only of the types the session may work (see `listAdminCases`).
+
+        Every search is recorded in the audit log with the kind of query (an email
+        address, a phone number, a number, an identifier or words) and never with `q`
+        itself.
+
+        Permission: `records.view`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: What to look for.
+          schema: { type: string, minLength: 2, maxLength: 80 }
+          example: civic
+        - name: types
+          in: query
+          description: Kinds of record to search. All of them when left out.
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 5
+            items: { $ref: '#/components/schemas/AdminSearchType' }
+          example: [auction, listing]
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of matching records.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSearchResultList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/admin/audit-log:
+    get:
+      operationId: listAdminAuditLog
+      tags: [admin]
+      summary: Read the audit log, newest first
+      description: |
+        The append-only record of staff actions, bid decisions and financial transitions.
+        Metadata was redacted when it was written: it never holds a reserve value, a
+        chassis or registration number, a bank account or identity number, a credential
+        or the content of a document.
+
+        The log is paged by entry id, not by page number, so pages stay exact while new
+        entries are being written. Send `next_before` of one page as `before` to get the
+        next, older page.
+
+        Reading the log is itself recorded, as `audit_log.viewed` with the filters used.
+        There is no operation that changes or removes an entry, and the database refuses
+        both to every role.
+
+        Permission: `audit_log.view`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: target_type
+          in: query
+          description: |
+            Kind of record acted on, such as `auction`, `bid`, `listing`, `media_asset`,
+            `user`, `seller_profile`, `bidder_profile`, `settlement`, `payment_order`,
+            `payout_destination`, `dual_approval` or `case`.
+          schema: { type: string, pattern: '^[a-z][a-z0-9_]*$', maxLength: 40 }
+          example: auction
+        - name: target_id
+          in: query
+          description: Identifier of the record acted on. It needs `target_type`.
+          schema: { type: string, minLength: 1, maxLength: 64 }
+          example: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        - name: actor
+          in: query
+          description: Only entries for actions by this account.
+          schema: { type: string, format: uuid }
+        - name: action
+          in: query
+          description: Exact action name, such as `auction.cancelled` or `document.accessed`.
+          schema: { type: string, pattern: '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$', maxLength: 80 }
+          example: auction.published
+        - name: before
+          in: query
+          description: Only entries older than the entry with this id.
+          schema: { type: integer, format: int64, minimum: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: Up to `limit` entries, newest first.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAuditLogPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  responses:
+    AdminForbidden:
+      description: |
+        The session may not do this. `forbidden`: its roles do not grant the permission
+        the operation names, which includes every account that is not staff.
+        `mfa_required`: the roles grant it, but this session has not passed a second
+        factor. `reauth_required`: the operation needs a fresh verification and the
+        last one is too old. On a request that changes something, also `csrf_invalid`
+        (the `X-CSRF-Token` header is missing or does not belong to the session) and
+        `cross_origin_forbidden` (a browser sent the request from another site).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          examples:
+            forbidden:
+              summary: The session's roles do not grant the permission
+              value:
+                type: https://alder.example/problems/forbidden
+                title: Not allowed
+                status: 403
+                code: forbidden
+                detail: You do not have permission to do this.
+                request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+            mfa_required:
+              summary: A staff account whose session has not verified a second factor
+              value:
+                type: https://alder.example/problems/forbidden
+                title: Not allowed
+                status: 403
+                code: mfa_required
+                detail: Verify your second factor to use the staff console.
+                request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+  parameters:
+    AdminId:
+      name: id
+      in: path
+      required: true
+      description: Identifier of the record the path names.
+      schema: { type: string, format: uuid }
+  schemas:
+    # Shared by every staff fragment
+    AdminReason:
+      type: string
+      minLength: 10
+      maxLength: 1000
+      description: |
+        Why the member of staff is doing this, in their own words. Surrounding space is
+        ignored when the length is checked. It is stored in the audit log with the action.
+      example: Listing approved on 12 December and the seller confirmed the one-week schedule.
+    AdminReasonInput:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason: { $ref: '#/components/schemas/AdminReason' }
+
+    # Overview
+    AdminOverview:
+      type: object
+      required: [queues, health, generated_at]
+      additionalProperties: false
+      properties:
+        queues: { $ref: '#/components/schemas/AdminQueueCounts' }
+        health: { $ref: '#/components/schemas/AdminHealthSignals' }
+        generated_at: { type: string, format: date-time }
+      example:
+        queues:
+          seller_reviews: null
+          bidder_reviews: null
+          listing_reviews: null
+          media_redaction_reviews: null
+          auctions_awaiting_approval: null
+          questions_to_moderate: 3
+          reports: 1
+          suspicious_bidding: null
+          disputes: null
+          settlement_exceptions: null
+          default_reviews: null
+          pending_approvals: null
+          support_requests: 2
+          payout_destinations: null
+        health:
+          overdue_auctions: 0
+          failed_jobs: 0
+          stalled_jobs: 0
+          unreconciled_payments: 0
+          failed_emails: 0
+          expiring_approvals: 0
+        generated_at: "2026-12-23T11:00:00Z"
+    AdminQueueCounts:
+      type: object
+      description: |
+        Records waiting in each staff queue. A count is null when the session's roles do
+        not grant the permission named for it.
+      required:
+        - seller_reviews
+        - bidder_reviews
+        - listing_reviews
+        - media_redaction_reviews
+        - auctions_awaiting_approval
+        - questions_to_moderate
+        - reports
+        - suspicious_bidding
+        - disputes
+        - settlement_exceptions
+        - default_reviews
+        - pending_approvals
+        - support_requests
+        - payout_destinations
+      additionalProperties: false
+      properties:
+        seller_reviews:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Seller profiles awaiting a decision. Needs `sellers.review`.
+        bidder_reviews:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Bidder profiles awaiting a decision. Needs `bidders.review`.
+        listing_reviews:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Submitted listings awaiting review. Needs `listings.review`.
+        media_redaction_reviews:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: |
+            Processed photographs of submitted listings whose redaction review is
+            `not_reviewed` or `required`. Needs `media.review`.
+        auctions_awaiting_approval:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Draft auctions that have not been published. Needs `auctions.manage`.
+        questions_to_moderate:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Questions with a question or an answer awaiting moderation. Needs `questions.moderate`.
+        reports:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: '`report` cases that are not closed. Needs `reports.handle`.'
+        suspicious_bidding:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: '`suspicious_bidding` cases that are not closed. Needs `bidding.review_suspicious`.'
+        disputes:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: '`dispute` cases that are not closed. Needs `disputes.handle`.'
+        settlement_exceptions:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: '`settlement_exception` cases that are not closed. Needs `settlements.manage`.'
+        default_reviews:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: '`default_review` cases that are not closed. Needs `settlements.manage`.'
+        pending_approvals:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: |
+            Pending two-person requests of the actions the session may request or approve.
+            Null when it holds none of the four approval permissions.
+        support_requests:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: '`support_request` cases that are not closed. Needs `support.handle`.'
+        payout_destinations:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: |
+            Payout destinations that are `pending_approval` and for which nobody has
+            requested approval yet. Needs `payout_destinations.request_change`.
+    AdminHealthSignals:
+      type: object
+      description: Signs that the platform is not keeping up with itself. All of them are zero when it is.
+      required: [overdue_auctions, failed_jobs, stalled_jobs, unreconciled_payments, failed_emails, expiring_approvals]
+      additionalProperties: false
+      properties:
+        overdue_auctions:
+          type: integer
+          minimum: 0
+          description: |
+            Auctions whose deadline has passed and whose close is not committed yet.
+            Workers close a lot within about a second, so a number that stays above zero
+            means the closing worker is not running.
+        failed_jobs:
+          type: integer
+          minimum: 0
+          description: |
+            Background jobs whose last attempt failed: those waiting to be retried and
+            those that have used up their attempts.
+        stalled_jobs:
+          type: integer
+          minimum: 0
+          description: |
+            Background jobs nothing is working through: due for more than five minutes
+            without a worker taking them, or running for more than five minutes. A
+            number that stays above zero means no worker is running, or none knows how
+            to do the job.
+        unreconciled_payments:
+          type: integer
+          minimum: 0
+          description: |
+            Payments on which the provider and the platform disagree: those with a
+            provider event of the last seven days that was recorded as a mismatch or as
+            naming no order of ours, and that no later event has been applied to.
+            `listAdminPaymentDiscrepancies` lists the orders concerned.
+        failed_emails:
+          type: integer
+          minimum: 0
+          description: Emails of the last 24 hours whose delivery failed, which includes a deployment without an email sender.
+        expiring_approvals:
+          type: integer
+          minimum: 0
+          description: Pending two-person requests that expire within the next two hours.
+
+    # Cases
+    AdminCaseType:
+      type: string
+      enum: [report, suspicious_bidding, dispute, settlement_exception, default_review, support_request]
+    CaseStatus:
+      type: string
+      description: |
+        `open` and `in_review`: with staff. `awaiting_approval`: a decision waits for a
+        second member of staff. These three are working statuses. `resolved` (decided) and
+        `dismissed` (closed without a decision) are final.
+      enum: [open, in_review, awaiting_approval, resolved, dismissed]
+    AdminCaseActorKind:
+      type: string
+      description: |
+        The kind of party that opened a case or added an event to it. `system` covers
+        automatic checks, such as an overdue payment.
+      enum: [user, staff, system]
+    AdminCasePriority:
+      type: string
+      enum: [low, normal, high, urgent]
+    AdminCaseResolutionCode:
+      type: string
+      description: The outcome of a resolved case. Each code belongs to one case type or more, as `resolveAdminCase` documents.
+      enum:
+        - uphold_buyer_refund
+        - uphold_seller_continue
+        - mutual_cancel
+        - extend_deadline
+        - cancel_sale_buyer_default
+        - retry
+        - cancel
+        - manual_reconcile
+        - no_action
+        - warn
+        - suspend_accounts
+        - listing_corrected
+        - auction_cancellation_requested
+        - answered
+    AdminCaseRef:
+      type: object
+      description: The minimum needed to name a case and link to it.
+      required: [id, case_number, type, status]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        case_number: { type: integer, minimum: 1 }
+        type: { $ref: '#/components/schemas/AdminCaseType' }
+        status: { $ref: '#/components/schemas/CaseStatus' }
+      example:
+        id: 3bac3577-dd3e-4881-ae8d-a12f40a50d80
+        case_number: 1042
+        type: report
+        status: in_review
+    AdminCaseSummary:
+      type: object
+      description: A case as it appears in a queue.
+      required:
+        - id
+        - case_number
+        - type
+        - status
+        - priority
+        - title
+        - summary
+        - subject_user
+        - auction
+        - listing_id
+        - settlement
+        - assigned_to
+        - opened_by_kind
+        - created_at
+        - updated_at
+        - resolved_at
+        - resolution_code
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        case_number:
+          type: integer
+          minimum: 1
+          description: The reference people quote in correspondence.
+        type: { $ref: '#/components/schemas/AdminCaseType' }
+        status: { $ref: '#/components/schemas/CaseStatus' }
+        priority: { $ref: '#/components/schemas/AdminCasePriority' }
+        title: { type: string }
+        summary: { type: string, nullable: true }
+        subject_user:
+          description: The account the case is about. Null when it is about no single account.
+          oneOf:
+            - $ref: '#/components/schemas/AdminUserRef'
+            - $ref: '#/components/schemas/NullValue'
+        auction:
+          description: The lot the case is about, if any.
+          oneOf:
+            - $ref: '#/components/schemas/AdminAuctionRef'
+            - $ref: '#/components/schemas/NullValue'
+        listing_id: { type: string, format: uuid, nullable: true }
+        settlement:
+          description: The settlement the case is about, if any.
+          oneOf:
+            - $ref: '#/components/schemas/AdminSettlementRef'
+            - $ref: '#/components/schemas/NullValue'
+        assigned_to:
+          description: The member of staff responsible. Null while the case is unassigned.
+          oneOf:
+            - $ref: '#/components/schemas/AdminStaffRef'
+            - $ref: '#/components/schemas/NullValue'
+        opened_by_kind:
+          description: Who opened the case.
+          allOf:
+            - $ref: '#/components/schemas/AdminCaseActorKind'
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time, nullable: true }
+        resolution_code:
+          description: Set when the case was resolved. Null while it is open, and for a dismissed case.
+          oneOf:
+            - $ref: '#/components/schemas/AdminCaseResolutionCode'
+            - $ref: '#/components/schemas/NullValue'
+      example:
+        id: 3bac3577-dd3e-4881-ae8d-a12f40a50d80
+        case_number: 1042
+        type: report
+        status: in_review
+        priority: normal
+        title: "Report on Lot 024: misleading photos"
+        summary: The gallery shows alloy wheels, but the description says the car is on steel wheels.
+        subject_user: null
+        auction:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+          status: live
+        listing_id: aa17f04c-81f9-4715-8ca0-1e94aaecf795
+        settlement: null
+        assigned_to: { id: 4b94da8a-cca1-4964-ab89-000fa5585647, display_name: Ali (Support) }
+        opened_by_kind: user
+        created_at: "2026-12-23T11:20:05Z"
+        updated_at: "2026-12-23T11:31:40Z"
+        resolved_at: null
+        resolution_code: null
+    AdminCaseList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminCaseSummary' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    AdminCaseReport:
+      type: object
+      description: The report about a lot that opened the case.
+      required: [reason_code, details, reporter, reporter_email, created_at]
+      additionalProperties: false
+      properties:
+        reason_code: { $ref: '#/components/schemas/ReportReason' }
+        details: { type: string }
+        reporter:
+          description: The account that sent the report. Null when it was sent without a session.
+          oneOf:
+            - $ref: '#/components/schemas/AdminUserRef'
+            - $ref: '#/components/schemas/NullValue'
+        reporter_email:
+          type: string
+          format: email
+          nullable: true
+          description: The address a visitor without a session left for the reply.
+        created_at: { type: string, format: date-time }
+    AdminCaseSupportRequest:
+      type: object
+      description: The message from the public support form that opened the case.
+      required: [name, email, topic, message, user, created_at]
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        email: { type: string, format: email }
+        topic: { $ref: '#/components/schemas/SupportTopic' }
+        message: { type: string }
+        user:
+          description: The account the message was sent from. Null when it was sent without a session.
+          oneOf:
+            - $ref: '#/components/schemas/AdminUserRef'
+            - $ref: '#/components/schemas/NullValue'
+        created_at: { type: string, format: date-time }
+    AdminCaseResolution:
+      type: object
+      description: How a case was closed.
+      required: [dismissed, code, reason, resolved_by, resolved_at]
+      additionalProperties: false
+      properties:
+        dismissed: { type: boolean, description: True when the case was closed as `dismissed` without an outcome. }
+        code:
+          description: The outcome. Null exactly when `dismissed` is true.
+          oneOf:
+            - $ref: '#/components/schemas/AdminCaseResolutionCode'
+            - $ref: '#/components/schemas/NullValue'
+        reason: { type: string }
+        resolved_by: { $ref: '#/components/schemas/AdminStaffRef' }
+        resolved_at: { type: string, format: date-time }
+    AdminCaseEventKind:
+      type: string
+      description: |
+        `note` is internal. `message` is correspondence: from staff to the people involved,
+        or from one of them to staff. `evidence` is a file one of them attached. The other
+        kinds are written by the system as the case moves.
+      enum: [opened, note, message, status_change, assignment, decision, evidence]
+    AdminCaseEvent:
+      type: object
+      description: One entry in the history of a case. Entries are never edited or removed.
+      required: [id, kind, actor, actor_kind, body, visible_to_parties, metadata, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/AdminCaseEventKind' }
+        actor:
+          description: The account that acted. Null for the system and for a visitor without a session.
+          oneOf:
+            - $ref: '#/components/schemas/AdminUserRef'
+            - $ref: '#/components/schemas/NullValue'
+        actor_kind: { $ref: '#/components/schemas/AdminCaseActorKind' }
+        body: { type: string, nullable: true }
+        visible_to_parties:
+          type: boolean
+          description: |
+            True when the buyer and seller, or the person who opened the case, can read the
+            entry. It is false for a message a party sent to staff (`actor_kind` `user`),
+            which is shown to staff and to its author and never to the other party.
+        metadata:
+          type: object
+          description: |
+            Facts about the entry whose shape depends on `kind`: the old and new status,
+            the new assignee, the outcome, or the identifier of an evidence asset.
+          additionalProperties: true
+        created_at: { type: string, format: date-time }
+      example:
+        id: c06ba7f5-47ac-418f-9fea-cc0cb5ecf080
+        kind: note
+        actor:
+          id: 4b94da8a-cca1-4964-ab89-000fa5585647
+          display_name: Ali (Support)
+          email: support@demo.alder.example
+        actor_kind: staff
+        body: The alloy wheels are in every exterior photograph. Asked the reviewer to check the description.
+        visible_to_parties: false
+        metadata: {}
+        created_at: "2026-12-23T11:31:40Z"
+    AdminCase:
+      type: object
+      description: A case with its history and the records it is about.
+      required:
+        - id
+        - case_number
+        - type
+        - status
+        - priority
+        - title
+        - summary
+        - details
+        - subject_user
+        - auction
+        - listing_id
+        - settlement
+        - assigned_to
+        - opened_by
+        - opened_by_kind
+        - report
+        - support_request
+        - flags
+        - resolution
+        - events
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        case_number: { type: integer, minimum: 1 }
+        type: { $ref: '#/components/schemas/AdminCaseType' }
+        status: { $ref: '#/components/schemas/CaseStatus' }
+        priority: { $ref: '#/components/schemas/AdminCasePriority' }
+        title: { type: string }
+        summary: { type: string, nullable: true }
+        details:
+          type: object
+          description: |
+            Facts recorded when the case was opened. Their shape depends on the case type:
+            for example what a dispute is about, or how overdue a payment was.
+          additionalProperties: true
+        subject_user:
+          oneOf:
+            - $ref: '#/components/schemas/AdminUserRef'
+            - $ref: '#/components/schemas/NullValue'
+        auction:
+          oneOf:
+            - $ref: '#/components/schemas/AdminAuctionRef'
+            - $ref: '#/components/schemas/NullValue'
+        listing_id: { type: string, format: uuid, nullable: true }
+        settlement:
+          oneOf:
+            - $ref: '#/components/schemas/AdminSettlementRef'
+            - $ref: '#/components/schemas/NullValue'
+        assigned_to:
+          oneOf:
+            - $ref: '#/components/schemas/AdminStaffRef'
+            - $ref: '#/components/schemas/NullValue'
+        opened_by:
+          description: The account that opened the case. Null for the system and for a visitor without a session.
+          oneOf:
+            - $ref: '#/components/schemas/AdminUserRef'
+            - $ref: '#/components/schemas/NullValue'
+        opened_by_kind: { $ref: '#/components/schemas/AdminCaseActorKind' }
+        report:
+          description: Set for a `report` case.
+          oneOf:
+            - $ref: '#/components/schemas/AdminCaseReport'
+            - $ref: '#/components/schemas/NullValue'
+        support_request:
+          description: Set for a `support_request` case.
+          oneOf:
+            - $ref: '#/components/schemas/AdminCaseSupportRequest'
+            - $ref: '#/components/schemas/NullValue'
+        flags:
+          type: array
+          description: The suspicious-bidding flags attached to the case. Empty for the other case types.
+          items: { $ref: '#/components/schemas/AdminBiddingFlag' }
+        resolution:
+          description: Null while the case is open.
+          oneOf:
+            - $ref: '#/components/schemas/AdminCaseResolution'
+            - $ref: '#/components/schemas/NullValue'
+        events:
+          type: array
+          description: The whole history, oldest first.
+          items: { $ref: '#/components/schemas/AdminCaseEvent' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      example:
+        id: 3bac3577-dd3e-4881-ae8d-a12f40a50d80
+        case_number: 1042
+        type: report
+        status: in_review
+        priority: normal
+        title: "Report on Lot 024: misleading photos"
+        summary: The gallery shows alloy wheels, but the description says the car is on steel wheels.
+        details: {}
+        subject_user: null
+        auction:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+          status: live
+        listing_id: aa17f04c-81f9-4715-8ca0-1e94aaecf795
+        settlement: null
+        assigned_to: { id: 4b94da8a-cca1-4964-ab89-000fa5585647, display_name: Ali (Support) }
+        opened_by: null
+        opened_by_kind: user
+        report:
+          reason_code: misleading_photos
+          details: The gallery shows alloy wheels, but the description says the car is on steel wheels.
+          reporter: null
+          reporter_email: visitor@example.com
+          created_at: "2026-12-23T11:20:05Z"
+        support_request: null
+        flags: []
+        resolution: null
+        events:
+          - id: 23e14397-b7fc-4b87-91e1-de3e52ea8904
+            kind: opened
+            actor: null
+            actor_kind: user
+            body: null
+            visible_to_parties: true
+            metadata: {}
+            created_at: "2026-12-23T11:20:05Z"
+          - id: c06ba7f5-47ac-418f-9fea-cc0cb5ecf080
+            kind: note
+            actor:
+              id: 4b94da8a-cca1-4964-ab89-000fa5585647
+              display_name: Ali (Support)
+              email: support@demo.alder.example
+            actor_kind: staff
+            body: The alloy wheels are in every exterior photograph. Asked the reviewer to check the description.
+            visible_to_parties: false
+            metadata: {}
+            created_at: "2026-12-23T11:31:40Z"
+        created_at: "2026-12-23T11:20:05Z"
+        updated_at: "2026-12-23T11:31:40Z"
+    AdminCaseEventInput:
+      type: object
+      required: [body, visible_to_parties]
+      additionalProperties: false
+      properties:
+        body: { type: string, minLength: 1, maxLength: 4000 }
+        visible_to_parties:
+          type: boolean
+          description: False for an internal note. True for a message the people involved can read.
+      example:
+        body: Thank you for the report. The seller has confirmed the car is fitted with the alloy wheels shown.
+        visible_to_parties: true
+    AdminCaseAssignInput:
+      type: object
+      required: [assignee_id, reason]
+      additionalProperties: false
+      properties:
+        assignee_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The member of staff to make responsible. Null to leave the case unassigned.
+        reason: { $ref: '#/components/schemas/AdminReason' }
+    AdminCaseStatusInput:
+      type: object
+      required: [status, reason]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [open, in_review, awaiting_approval]
+          description: The working status to move to.
+        reason: { $ref: '#/components/schemas/AdminReason' }
+    AdminCaseResolveInput:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        resolution_code:
+          description: Required unless `dismiss` is true, and then it must be left out.
+          allOf:
+            - $ref: '#/components/schemas/AdminCaseResolutionCode'
+        dismiss:
+          type: boolean
+          description: True to close the case as `dismissed`, without an outcome. Left out, the case is resolved.
+        reason: { $ref: '#/components/schemas/AdminReason' }
+        payment_due_at:
+          type: string
+          format: date-time
+          description: The buyer's new payment deadline. Required with `extend_deadline` and refused with any other code.
+
+    # Two-person approvals
+    AdminApprovalAction:
+      type: string
+      enum: [cancel_live_auction, change_payout_destination]
+    AdminApprovalStatus:
+      type: string
+      description: |
+        `pending` waits for the second seat. `approved` was carried out. `rejected` was
+        refused by the second seat, `withdrawn` was taken back by the person who asked
+        and `expired` ran out of time. None of those three changed anything.
+      enum: [pending, approved, rejected, withdrawn, expired]
+    AdminApprovalRef:
+      type: object
+      description: The minimum needed to name an approval request and link to it.
+      required: [id, action, status]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        action: { $ref: '#/components/schemas/AdminApprovalAction' }
+        status: { $ref: '#/components/schemas/AdminApprovalStatus' }
+    AdminApproval:
+      type: object
+      description: |
+        A request for an action that needs two people: the one who asks and a different
+        one who approves.
+      required:
+        - id
+        - action
+        - target_type
+        - target_id
+        - auction
+        - payout_destination
+        - reason
+        - requested_by
+        - requested_at
+        - status
+        - decided_by
+        - decided_at
+        - decision_reason
+        - executed_at
+        - expires_at
+        - can_decide
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        action: { $ref: '#/components/schemas/AdminApprovalAction' }
+        target_type: { type: string, enum: [auction, payout_destination] }
+        target_id: { type: string, format: uuid }
+        auction:
+          description: The lot to cancel. Set exactly when `action` is `cancel_live_auction`.
+          oneOf:
+            - $ref: '#/components/schemas/AdminAuctionRef'
+            - $ref: '#/components/schemas/NullValue'
+        payout_destination:
+          description: The destination to activate. Set exactly when `action` is `change_payout_destination`.
+          oneOf:
+            - $ref: '#/components/schemas/AdminPayoutDestination'
+            - $ref: '#/components/schemas/NullValue'
+        reason: { type: string, description: Why the action was requested. }
+        requested_by: { $ref: '#/components/schemas/AdminStaffRef' }
+        requested_at: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/AdminApprovalStatus' }
+        decided_by:
+          description: Who approved or rejected. Never the person in `requested_by`. Null for a withdrawn or expired request.
+          oneOf:
+            - $ref: '#/components/schemas/AdminStaffRef'
+            - $ref: '#/components/schemas/NullValue'
+        decided_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the request was approved, rejected or withdrawn.
+        decision_reason: { type: string, nullable: true, description: 'The reason given with the approval, the rejection or the withdrawal.' }
+        executed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the action was carried out. Set together with an approval, and never otherwise.
+        expires_at:
+          type: string
+          format: date-time
+          description: A request still pending at this time can no longer be approved.
+        can_decide:
+          type: boolean
+          description: |
+            True when this session could approve or reject now: the request is pending and
+            not expired, the session holds the approve permission of its action and it did
+            not make the request.
+      example:
+        id: b8e3d7e9-0884-42be-b100-fbe4105b793a
+        action: cancel_live_auction
+        target_type: auction
+        target_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        auction:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+          status: live
+        payout_destination: null
+        reason: The seller has told us the car was damaged in a collision this morning and can no longer be sold as described.
+        requested_by: { id: a03ab08e-137c-42cd-be05-3827df29b22d, display_name: Imran (Auctions) }
+        requested_at: "2026-12-23T11:40:00Z"
+        status: pending
+        decided_by: null
+        decided_at: null
+        decision_reason: null
+        executed_at: null
+        expires_at: "2026-12-24T11:40:00Z"
+        can_decide: false
+    AdminApprovalList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminApproval' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # Payout destinations
+    AdminPayoutDestinationRef:
+      type: object
+      description: Names a payout destination. The account number appears as its last four characters only.
+      required: [id, bank_name, account_title, iban_last4, status]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        bank_name: { type: string }
+        account_title: { type: string }
+        iban_last4: { type: string, pattern: '^[0-9A-Z]{4}$' }
+        status: { $ref: '#/components/schemas/PayoutDestinationStatus' }
+      example:
+        id: f9c06e7d-b371-476d-abac-fe5b829fb2d6
+        bank_name: Meezan Bank (demo)
+        account_title: Sana Javed
+        iban_last4: "4417"
+        status: active
+    AdminPayoutDestination:
+      type: object
+      description: |
+        A bank account a seller asked to be paid to. Its details cannot be edited: a
+        change is a new destination that goes through approval again.
+      required:
+        - id
+        - seller
+        - seller_legal_name
+        - seller_business_name
+        - method
+        - bank_name
+        - account_title
+        - iban_last4
+        - status
+        - approval
+        - replaces
+        - requested_at
+        - activated_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        seller: { $ref: '#/components/schemas/AdminUserRef' }
+        seller_legal_name:
+          type: string
+          nullable: true
+          description: From the seller profile, to compare with `account_title`.
+        seller_business_name: { type: string, nullable: true }
+        method: { $ref: '#/components/schemas/PayoutMethod' }
+        bank_name: { type: string }
+        account_title: { type: string, description: 'The name the account is held in, as the seller entered it.' }
+        iban_last4:
+          type: string
+          pattern: '^[0-9A-Z]{4}$'
+          description: Last four characters of the account number. The full number is never returned.
+        status: { $ref: '#/components/schemas/PayoutDestinationStatus' }
+        approval:
+          description: The approval request for this destination. Null until the first seat has been taken.
+          oneOf:
+            - $ref: '#/components/schemas/AdminApprovalRef'
+            - $ref: '#/components/schemas/NullValue'
+        replaces:
+          description: The seller's active destination, which this one would supersede. Null for a first destination.
+          oneOf:
+            - $ref: '#/components/schemas/AdminPayoutDestinationRef'
+            - $ref: '#/components/schemas/NullValue'
+        requested_at: { type: string, format: date-time, description: When the seller submitted it. }
+        activated_at: { type: string, format: date-time, nullable: true }
+      example:
+        id: 2a0b67d3-3fec-4a0e-a249-064bfbba177d
+        seller:
+          id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+          display_name: Sana Javed
+          email: sana.seller@demo.alder.example
+        seller_legal_name: Sana Javed
+        seller_business_name: null
+        method: bank_transfer
+        bank_name: Habib Bank (demo)
+        account_title: Sana Javed
+        iban_last4: "9025"
+        status: pending_approval
+        approval: null
+        replaces:
+          id: f9c06e7d-b371-476d-abac-fe5b829fb2d6
+          bank_name: Meezan Bank (demo)
+          account_title: Sana Javed
+          iban_last4: "4417"
+          status: active
+        requested_at: "2026-12-22T08:15:00Z"
+        activated_at: null
+    AdminPayoutDestinationList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminPayoutDestination' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # Settlements
+    AdminSettlementRef:
+      type: object
+      description: The minimum needed to name a settlement and link to it.
+      required: [id, status, payout_status]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/SettlementStatus' }
+        payout_status: { $ref: '#/components/schemas/PayoutStatus' }
+    AdminSettlementSummary:
+      type: object
+      required:
+        - id
+        - auction
+        - buyer
+        - seller
+        - status
+        - payout_status
+        - winning_bid
+        - buyer_total
+        - seller_net_proceeds
+        - payment_due_at
+        - paid_at
+        - completed_at
+        - open_cases
+        - created_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        auction: { $ref: '#/components/schemas/AdminAuctionRef' }
+        buyer: { $ref: '#/components/schemas/AdminUserRef' }
+        seller: { $ref: '#/components/schemas/AdminUserRef' }
+        status: { $ref: '#/components/schemas/SettlementStatus' }
+        payout_status: { $ref: '#/components/schemas/PayoutStatus' }
+        winning_bid: { $ref: '#/components/schemas/Money' }
+        buyer_total:
+          description: What the buyer pays, the winning bid plus the buyer fee and taxes.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        seller_net_proceeds:
+          description: What the seller receives, the winning bid less commission, fixed fees and taxes.
+          allOf:
+            - $ref: '#/components/schemas/SignedMoney'
+        payment_due_at: { type: string, format: date-time }
+        paid_at: { type: string, format: date-time, nullable: true }
+        completed_at: { type: string, format: date-time, nullable: true }
+        open_cases: { type: integer, minimum: 0, description: Cases about this settlement that are not closed. }
+        created_at: { type: string, format: date-time }
+      example:
+        id: 634db982-c6e3-4a59-a367-01913c42ff6a
+        auction:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+          status: closed
+        buyer:
+          id: 84e809d9-ed91-4de7-b252-bc7a7dfde3b3
+          display_name: Ayesha Khan
+          email: ayesha.buyer@demo.alder.example
+        seller:
+          id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+          display_name: Sana Javed
+          email: sana.seller@demo.alder.example
+        status: in_handover
+        payout_status: not_due
+        winning_bid: { amount: "8475000.00", currency: PKR }
+        buyer_total: { amount: "8559750.00", currency: PKR }
+        seller_net_proceeds: { amount: "8302500.00", currency: PKR }
+        payment_due_at: "2026-12-27T13:00:01Z"
+        paid_at: "2026-12-24T15:12:41Z"
+        completed_at: null
+        open_cases: 0
+        created_at: "2026-12-24T13:00:01Z"
+    AdminSettlementList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminSettlementSummary' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    AdminSettlementParty:
+      type: object
+      description: The buyer or the seller of a settlement, with what staff need to reach them.
+      required: [user, legal_name, phone, city]
+      additionalProperties: false
+      properties:
+        user: { $ref: '#/components/schemas/AdminUserRef' }
+        legal_name: { type: string, nullable: true }
+        phone: { type: string, nullable: true, pattern: '^\+[1-9][0-9]{7,14}$' }
+        city: { type: string, nullable: true }
+    AdminSettlementPayout:
+      type: object
+      description: The seller's proceeds and where they stand.
+      required: [status, amount, destination, reference, released_at, released_by]
+      additionalProperties: false
+      properties:
+        status: { $ref: '#/components/schemas/PayoutStatus' }
+        amount:
+          description: The seller's net proceeds. Nothing is due while it is not above zero.
+          allOf:
+            - $ref: '#/components/schemas/SignedMoney'
+        destination:
+          description: |
+            Where the proceeds go: the destination they were released to or, before that,
+            the seller's active one. Null when the seller has none, and when withheld.
+          oneOf:
+            - $ref: '#/components/schemas/AdminPayoutDestinationRef'
+            - $ref: '#/components/schemas/NullValue'
+        reference:
+          type: string
+          nullable: true
+          description: The bank's reference for the transfer, recorded at release.
+        released_at: { type: string, format: date-time, nullable: true }
+        released_by:
+          oneOf:
+            - $ref: '#/components/schemas/AdminStaffRef'
+            - $ref: '#/components/schemas/NullValue'
+    AdminPaymentOrder:
+      type: object
+      description: |
+        An order placed with the payment provider for the buyer's total. No card or bank
+        details are stored with it.
+      required:
+        - id
+        - settlement_id
+        - kind
+        - provider
+        - sandbox
+        - provider_ref
+        - amount
+        - status
+        - refunded
+        - failure_reason
+        - last_provider_status
+        - last_provider_event_at
+        - last_reconciled_at
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        settlement_id: { type: string, format: uuid }
+        kind: { type: string, enum: [buyer_payment] }
+        provider: { type: string, pattern: '^[a-z][a-z0-9_]*$' }
+        sandbox: { type: boolean, description: True when the order was placed with the local payment sandbox. No money moves. }
+        provider_ref:
+          type: string
+          nullable: true
+          description: The provider's reference for the payment. Null until the provider has issued one.
+        amount: { $ref: '#/components/schemas/Money' }
+        status: { $ref: '#/components/schemas/PaymentOrderStatus' }
+        refunded:
+          description: What the provider has confirmed as refunded. Zero when nothing was.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        failure_reason: { type: string, nullable: true }
+        last_provider_status:
+          type: string
+          nullable: true
+          description: The status in the provider's own vocabulary, as last reported.
+        last_provider_event_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: The provider's time of the newest event applied. An older event is recorded as stale and changes nothing.
+        last_reconciled_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AdminPaymentEvent:
+      type: object
+      description: |
+        An event received from the payment provider, with what was done with it. Each is
+        stored once, however often the provider delivers it.
+      required:
+        - provider
+        - provider_event_id
+        - event_type
+        - provider_ref
+        - order_id
+        - provider_created_at
+        - amount
+        - outcome
+        - note
+        - received_at
+      additionalProperties: false
+      properties:
+        provider: { type: string, pattern: '^[a-z][a-z0-9_]*$' }
+        provider_event_id: { type: string }
+        event_type: { type: string, description: 'The type of the event as it was received, for example `payment_succeeded`.' }
+        provider_ref: { type: string, nullable: true }
+        order_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The payment order the event was matched to. Null when it matched none.
+        provider_created_at: { type: string, format: date-time, nullable: true }
+        amount:
+          description: The amount the event carried. Null when it carried none.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        outcome: { $ref: '#/components/schemas/PaymentEventOutcome' }
+        note: { type: string, nullable: true }
+        received_at: { type: string, format: date-time }
+    AdminHandoverStep:
+      type: object
+      description: One step of the checklist the buyer and the seller work through after payment.
+      required:
+        - code
+        - label
+        - responsible
+        - sort_order
+        - status
+        - due_at
+        - buyer_confirmed_at
+        - seller_confirmed_at
+        - completed_at
+        - completed_by
+        - note
+        - evidence_asset_id
+      additionalProperties: false
+      properties:
+        code: { $ref: '#/components/schemas/HandoverStepCode' }
+        label: { type: string, description: The name of the step as the parties see it. }
+        responsible: { $ref: '#/components/schemas/HandoverResponsible' }
+        sort_order: { type: integer }
+        status: { $ref: '#/components/schemas/HandoverStepStatus' }
+        due_at: { type: string, format: date-time, nullable: true }
+        buyer_confirmed_at: { type: string, format: date-time, nullable: true }
+        seller_confirmed_at: { type: string, format: date-time, nullable: true }
+        completed_at: { type: string, format: date-time, nullable: true }
+        completed_by:
+          oneOf:
+            - $ref: '#/components/schemas/AdminUserRef'
+            - $ref: '#/components/schemas/NullValue'
+        note: { type: string, nullable: true }
+        evidence_asset_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Evidence uploaded for the step. Fetch it through `GET /v1/admin/media/{asset_id}/access`.
+    AdminSettlementPickup:
+      type: object
+      description: |
+        The collection of the vehicle, as buyer and seller arrange it between them. The
+        two addresses are private to the parties and to staff working the settlement.
+      required:
+        - listed_address
+        - pickup_at
+        - location
+        - contact_note
+        - proposed_by
+        - proposed_at
+        - buyer_accepted_at
+        - seller_accepted_at
+        - agreed
+      additionalProperties: false
+      properties:
+        listed_address:
+          type: string
+          nullable: true
+          description: The pickup address the seller gave on the listing. Null when none was given, and when withheld.
+        pickup_at: { type: string, format: date-time, nullable: true, description: The time proposed or agreed. Null until someone proposes. }
+        location:
+          type: string
+          nullable: true
+          description: The place proposed or agreed. Null until someone proposes, and when withheld.
+        contact_note: { type: string, nullable: true, description: How to reach the proposer on the day. }
+        proposed_by:
+          description: Whose proposal the current values are. Null until someone proposes.
+          oneOf:
+            - $ref: '#/components/schemas/SettlementRole'
+            - $ref: '#/components/schemas/NullValue'
+        proposed_at: { type: string, format: date-time, nullable: true }
+        buyer_accepted_at: { type: string, format: date-time, nullable: true }
+        seller_accepted_at: { type: string, format: date-time, nullable: true }
+        agreed: { type: boolean, description: True when both parties have accepted the current values. }
+    AdminSettlement:
+      type: object
+      description: A settlement as staff see it, both sides at once.
+      required:
+        - id
+        - auction
+        - listing_id
+        - winning_bid_id
+        - buyer
+        - seller
+        - status
+        - status_before_hold
+        - currency
+        - buyer_statement
+        - seller_statement
+        - payment_due_at
+        - paid_at
+        - buyer_confirmed_at
+        - seller_confirmed_at
+        - completed_at
+        - cancel_reason
+        - invoices
+        - payout
+        - payment_orders
+        - provider_events
+        - checklist
+        - pickup
+        - evidence
+        - cases
+        - withheld
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        auction: { $ref: '#/components/schemas/AdminAuctionRef' }
+        listing_id: { type: string, format: uuid }
+        winning_bid_id: { type: string, format: uuid }
+        buyer: { $ref: '#/components/schemas/AdminSettlementParty' }
+        seller: { $ref: '#/components/schemas/AdminSettlementParty' }
+        status: { $ref: '#/components/schemas/SettlementStatus' }
+        status_before_hold:
+          description: Where the settlement returns to when a dispute or default review ends without cancelling it.
+          oneOf:
+            - $ref: '#/components/schemas/SettlementStatus'
+            - $ref: '#/components/schemas/NullValue'
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        buyer_statement:
+          description: What the buyer owes, itemised exactly as the buyer sees it. The amounts never change.
+          allOf:
+            - $ref: '#/components/schemas/BuyerCostBreakdown'
+        seller_statement:
+          description: What the seller receives, itemised exactly as the seller sees it. The amounts never change.
+          allOf:
+            - $ref: '#/components/schemas/SellerProceedsBreakdown'
+        payment_due_at: { type: string, format: date-time }
+        paid_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the provider confirmed the buyer's payment.
+        buyer_confirmed_at: { type: string, format: date-time, nullable: true, description: When the buyer confirmed the handover. }
+        seller_confirmed_at: { type: string, format: date-time, nullable: true, description: When the seller confirmed the handover. }
+        completed_at: { type: string, format: date-time, nullable: true }
+        cancel_reason: { type: string, nullable: true }
+        invoices:
+          type: array
+          items: { $ref: '#/components/schemas/InvoiceRef' }
+        payout: { $ref: '#/components/schemas/AdminSettlementPayout' }
+        payment_orders:
+          type: array
+          description: Newest first. At most one of them is open at a time.
+          items: { $ref: '#/components/schemas/AdminPaymentOrder' }
+        provider_events:
+          type: array
+          description: Every provider event received for these orders, oldest first.
+          items: { $ref: '#/components/schemas/AdminPaymentEvent' }
+        checklist:
+          type: array
+          description: The handover steps in order.
+          items: { $ref: '#/components/schemas/AdminHandoverStep' }
+        pickup: { $ref: '#/components/schemas/AdminSettlementPickup' }
+        evidence:
+          type: array
+          description: |
+            Files the parties uploaded for the handover, the transfer, a payment or a
+            dispute. Each is fetched through `GET /v1/admin/media/{asset_id}/access`.
+          items: { $ref: '#/components/schemas/AdminDocumentRef' }
+        cases:
+          type: array
+          description: Disputes, default reviews and exceptions about this sale, newest first.
+          items: { $ref: '#/components/schemas/AdminCaseSummary' }
+        withheld:
+          type: array
+          description: |
+            Parts left out for this session. `payout_destination` stands for
+            `payout.destination`, and `pickup_address` for `pickup.listed_address` and
+            `pickup.location`. Each is null when named here.
+          items:
+            type: string
+            enum: [payout_destination, pickup_address]
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      example:
+        id: 634db982-c6e3-4a59-a367-01913c42ff6a
+        auction:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+          status: closed
+        listing_id: aa17f04c-81f9-4715-8ca0-1e94aaecf795
+        winning_bid_id: 5546df18-327d-4a27-a591-2195f5d191ab
+        buyer:
+          user:
+            id: 84e809d9-ed91-4de7-b252-bc7a7dfde3b3
+            display_name: Ayesha Khan
+            email: ayesha.buyer@demo.alder.example
+          legal_name: Ayesha Khan
+          phone: "+923005550124"
+          city: Lahore
+        seller:
+          user:
+            id: c9cfd599-bb46-4619-8e6b-710a1182c27f
+            display_name: Sana Javed
+            email: sana.seller@demo.alder.example
+          legal_name: Sana Javed
+          phone: "+923215550187"
+          city: Lahore
+        status: in_handover
+        status_before_hold: null
+        currency: PKR
+        buyer_statement:
+          amount: { amount: "8475000.00", currency: PKR }
+          buyer_fee: { amount: "84750.00", currency: PKR }
+          taxes: { amount: "0.00", currency: PKR }
+          total: { amount: "8559750.00", currency: PKR }
+          lines:
+            - { code: hammer, label: Winning bid, direction: add, amount: { amount: "8475000.00", currency: PKR }, detail: null }
+            - { code: buyer_fee, label: Buyer fee, direction: add, amount: { amount: "84750.00", currency: PKR }, detail: 1% of the winning bid }
+          excluded_costs:
+            - Transfer fee, token tax and any registration charges payable to the provincial excise authority
+            - Transport or delivery from the pickup city
+            - Insurance
+            - Any tax the buyer or seller owes directly to a tax authority
+          fee_schedule: { code: PK-SAMPLE, version: 1, label: Sample fee schedule (demo), is_sample: true }
+        seller_statement:
+          sale_price: { amount: "8475000.00", currency: PKR }
+          commission: { amount: "169500.00", currency: PKR }
+          fixed_fees: { amount: "3000.00", currency: PKR }
+          taxes: { amount: "0.00", currency: PKR }
+          net_proceeds: { amount: "8302500.00", currency: PKR }
+          lines:
+            - { code: hammer, label: Winning bid, direction: add, amount: { amount: "8475000.00", currency: PKR }, detail: null }
+            - { code: seller_commission, label: Seller commission, direction: subtract, amount: { amount: "169500.00", currency: PKR }, detail: 2% of the winning bid }
+            - { code: "fee:documentation", label: Documentation and handover fee, direction: subtract, amount: { amount: "3000.00", currency: PKR }, detail: Fixed amount }
+          excluded_costs:
+            - Transfer fee, token tax and any registration charges payable to the provincial excise authority
+            - Transport or delivery from the pickup city
+            - Insurance
+            - Any tax the buyer or seller owes directly to a tax authority
+          fee_schedule: { code: PK-SAMPLE, version: 1, label: Sample fee schedule (demo), is_sample: true }
+        payment_due_at: "2026-12-27T13:00:01Z"
+        paid_at: "2026-12-24T15:12:41Z"
+        buyer_confirmed_at: null
+        seller_confirmed_at: null
+        completed_at: null
+        cancel_reason: null
+        invoices:
+          - { id: a9c67b50-07b5-435c-8bc9-a54d0649568e, kind: buyer_invoice, number: INV-2026-000031, issued_at: "2026-12-24T13:00:01Z" }
+          - { id: d74c9382-34e2-49b5-9293-87a63d3ce9f4, kind: seller_statement, number: STM-2026-000031, issued_at: "2026-12-24T13:00:01Z" }
+        payout:
+          status: not_due
+          amount: { amount: "8302500.00", currency: PKR }
+          destination:
+            id: f9c06e7d-b371-476d-abac-fe5b829fb2d6
+            bank_name: Meezan Bank (demo)
+            account_title: Sana Javed
+            iban_last4: "4417"
+            status: active
+          reference: null
+          released_at: null
+          released_by: null
+        payment_orders:
+          - id: 4064bd98-4871-4bff-abd9-f50667869067
+            settlement_id: 634db982-c6e3-4a59-a367-01913c42ff6a
+            kind: buyer_payment
+            provider: sandbox
+            sandbox: true
+            provider_ref: sbx_pay_7Q2M4K9T
+            amount: { amount: "8559750.00", currency: PKR }
+            status: succeeded
+            refunded: { amount: "0.00", currency: PKR }
+            failure_reason: null
+            last_provider_status: succeeded
+            last_provider_event_at: "2026-12-24T15:12:40Z"
+            last_reconciled_at: "2026-12-24T15:12:41Z"
+            created_at: "2026-12-24T15:10:22Z"
+            updated_at: "2026-12-24T15:12:41Z"
+        provider_events:
+          - provider: sandbox
+            provider_event_id: evt_sbx_01JFZ8PXA1
+            event_type: payment_pending
+            provider_ref: sbx_pay_7Q2M4K9T
+            order_id: 4064bd98-4871-4bff-abd9-f50667869067
+            provider_created_at: "2026-12-24T15:11:02Z"
+            amount: { amount: "8559750.00", currency: PKR }
+            outcome: applied
+            note: null
+            received_at: "2026-12-24T15:11:03Z"
+          - provider: sandbox
+            provider_event_id: evt_sbx_01JFZ8Q2M4
+            event_type: payment_succeeded
+            provider_ref: sbx_pay_7Q2M4K9T
+            order_id: 4064bd98-4871-4bff-abd9-f50667869067
+            provider_created_at: "2026-12-24T15:12:40Z"
+            amount: { amount: "8559750.00", currency: PKR }
+            outcome: applied
+            note: null
+            received_at: "2026-12-24T15:12:41Z"
+        checklist:
+          - code: payment
+            label: Payment received
+            responsible: buyer
+            sort_order: 1
+            status: done
+            due_at: "2026-12-27T13:00:01Z"
+            buyer_confirmed_at: null
+            seller_confirmed_at: null
+            completed_at: "2026-12-24T15:12:41Z"
+            completed_by: null
+            note: null
+            evidence_asset_id: null
+          - code: pickup_arranged
+            label: Pickup arranged
+            responsible: both
+            sort_order: 2
+            status: in_progress
+            due_at: null
+            buyer_confirmed_at: null
+            seller_confirmed_at: "2026-12-24T16:05:00Z"
+            completed_at: null
+            completed_by: null
+            note: null
+            evidence_asset_id: null
+          - code: documents_ready
+            label: Ownership documents ready
+            responsible: seller
+            sort_order: 3
+            status: pending
+            due_at: null
+            buyer_confirmed_at: null
+            seller_confirmed_at: null
+            completed_at: null
+            completed_by: null
+            note: null
+            evidence_asset_id: null
+          - code: vehicle_collected
+            label: Vehicle collected
+            responsible: both
+            sort_order: 4
+            status: pending
+            due_at: "2026-12-31T15:12:41Z"
+            buyer_confirmed_at: null
+            seller_confirmed_at: null
+            completed_at: null
+            completed_by: null
+            note: null
+            evidence_asset_id: null
+          - code: transfer_submitted
+            label: Transfer application submitted
+            responsible: buyer
+            sort_order: 5
+            status: pending
+            due_at: null
+            buyer_confirmed_at: null
+            seller_confirmed_at: null
+            completed_at: null
+            completed_by: null
+            note: null
+            evidence_asset_id: null
+          - code: transfer_completed
+            label: Transfer evidence uploaded
+            responsible: buyer
+            sort_order: 6
+            status: pending
+            due_at: "2027-01-23T15:12:41Z"
+            buyer_confirmed_at: null
+            seller_confirmed_at: null
+            completed_at: null
+            completed_by: null
+            note: null
+            evidence_asset_id: null
+          - code: completion_confirmed
+            label: Handover confirmed by both parties
+            responsible: both
+            sort_order: 7
+            status: pending
+            due_at: null
+            buyer_confirmed_at: null
+            seller_confirmed_at: null
+            completed_at: null
+            completed_by: null
+            note: null
+            evidence_asset_id: null
+          - code: payout_released
+            label: Seller proceeds released
+            responsible: staff
+            sort_order: 8
+            status: pending
+            due_at: null
+            buyer_confirmed_at: null
+            seller_confirmed_at: null
+            completed_at: null
+            completed_by: null
+            note: null
+            evidence_asset_id: null
+        pickup:
+          listed_address: House 14, Street 7, Phase 5, DHA, Lahore (demo address)
+          pickup_at: "2026-12-26T06:00:00Z"
+          location: House 14, Street 7, Phase 5, DHA, Lahore (demo address)
+          contact_note: Please call an hour before you arrive.
+          proposed_by: seller
+          proposed_at: "2026-12-24T16:05:00Z"
+          buyer_accepted_at: null
+          seller_accepted_at: "2026-12-24T16:05:00Z"
+          agreed: false
+        evidence: []
+        cases: []
+        withheld: []
+        created_at: "2026-12-24T13:00:01Z"
+        updated_at: "2026-12-24T16:05:00Z"
+    AdminPayoutInput:
+      type: object
+      required: [action, reason]
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum: [release, hold]
+          description: '`release` records that the proceeds have been sent. `hold` keeps them back.'
+        reference:
+          type: string
+          minLength: 3
+          maxLength: 80
+          description: The bank's reference for the transfer. Required with `release` and refused with `hold`.
+        reason: { $ref: '#/components/schemas/AdminReason' }
+    AdminRefundInput:
+      type: object
+      required: [amount, reason]
+      additionalProperties: false
+      properties:
+        amount:
+          description: How much to refund, in the settlement's currency. Greater than zero, and at most what was paid and not yet refunded.
+          allOf:
+            - $ref: '#/components/schemas/MoneyInput'
+        reason: { $ref: '#/components/schemas/AdminReason' }
+    AdminReconciledOrder:
+      type: object
+      description: What reconciliation found for one payment order.
+      required: [order_id, outcome, provider_status, note]
+      additionalProperties: false
+      properties:
+        order_id: { type: string, format: uuid }
+        outcome:
+          type: string
+          enum: [updated, unchanged, mismatch, provider_unavailable]
+          description: |
+            `updated`: the provider's record was applied and the order changed.
+            `unchanged`: the two records already agreed. `mismatch`: they disagree in a
+            way that cannot be applied, so nothing changed. `provider_unavailable`: the
+            provider did not answer, so nothing is known and nothing changed.
+        provider_status:
+          type: string
+          nullable: true
+          description: The status the provider reported, in its own vocabulary. Null when it did not answer.
+        note: { type: string, nullable: true, description: 'What differs, for a `mismatch`.' }
+      example:
+        order_id: 4064bd98-4871-4bff-abd9-f50667869067
+        outcome: updated
+        provider_status: succeeded
+        note: null
+    AdminReconciliationResult:
+      type: object
+      required: [orders, settlement]
+      additionalProperties: false
+      properties:
+        orders:
+          type: array
+          description: One entry for every payment order of the settlement.
+          items: { $ref: '#/components/schemas/AdminReconciledOrder' }
+        settlement:
+          description: The settlement after reconciliation.
+          allOf:
+            - $ref: '#/components/schemas/AdminSettlement'
+    AdminPaymentDiscrepancy:
+      type: object
+      description: A payment order on which the provider's record and the platform's disagree.
+      required: [order, auction, kind, detail, provider_status, detected_at]
+      additionalProperties: false
+      properties:
+        order: { $ref: '#/components/schemas/AdminPaymentOrder' }
+        auction: { $ref: '#/components/schemas/AdminAuctionRef' }
+        kind:
+          type: string
+          enum: [status_mismatch, amount_mismatch, currency_mismatch, not_found_at_provider, no_answer]
+          description: |
+            `status_mismatch`: the provider reports a status the order cannot move to.
+            `amount_mismatch` and `currency_mismatch`: the provider's payment is not for
+            what the order asked. `not_found_at_provider`: the provider has no such
+            payment. `no_answer`: the order has stayed `pending` beyond the time a payment
+            normally takes and the provider still reports it as processing. An order the
+            buyer opened and left, `created`, is not a disagreement and is not listed.
+        detail: { type: string, description: The difference in words. }
+        provider_status:
+          type: string
+          nullable: true
+          description: The status the provider last reported, in its own vocabulary. Null when it has never answered.
+        detected_at: { type: string, format: date-time }
+      example:
+        order:
+          id: fdec65fe-7212-4737-b222-d7283ab5a383
+          settlement_id: d4d49510-4513-49a4-9354-8b905e5c7474
+          kind: buyer_payment
+          provider: sandbox
+          sandbox: true
+          provider_ref: sbx_pay_3H8D2V6N
+          amount: { amount: "4524800.00", currency: PKR }
+          status: pending
+          refunded: { amount: "0.00", currency: PKR }
+          failure_reason: null
+          last_provider_status: processing
+          last_provider_event_at: "2026-12-23T07:41:00Z"
+          last_reconciled_at: "2026-12-23T10:40:10Z"
+          created_at: "2026-12-23T07:40:10Z"
+          updated_at: "2026-12-23T10:40:10Z"
+        auction:
+          auction_id: 0a3bf4d9-c097-4e13-89a5-b1d8560d8297
+          lot_number: 23
+          slug: 023-2021-toyota-yaris-ativ-x-cvt-1-5
+          title: 2021 Toyota Yaris ATIV X CVT 1.5
+          status: closed
+        kind: no_answer
+        detail: The order has been pending for three hours and the provider still reports the payment as processing.
+        provider_status: processing
+        detected_at: "2026-12-23T10:40:10Z"
+    AdminPaymentDiscrepancyList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminPaymentDiscrepancy' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # Search
+    AdminSearchType:
+      type: string
+      enum: [user, listing, auction, settlement, case]
+    AdminSearchResult:
+      type: object
+      description: A record that matched a search. It names the record without revealing its private fields.
+      required: [type, id, title, detail, status, lot_number, case_number, link_path]
+      additionalProperties: false
+      properties:
+        type: { $ref: '#/components/schemas/AdminSearchType' }
+        id: { type: string, format: uuid }
+        title:
+          type: string
+          description: 'The name of the record: a person''s display name, a vehicle name or a case title.'
+        detail:
+          type: string
+          nullable: true
+          description: A second line that tells similar records apart, such as an email address or the seller's name.
+        status:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*$'
+          description: The record's own status, in the vocabulary of its type.
+        lot_number:
+          type: integer
+          nullable: true
+          minimum: 1
+          description: Set for an auction, and for a listing or settlement that has a lot.
+        case_number: { type: integer, nullable: true, minimum: 1, description: Set for a case. }
+        link_path:
+          type: string
+          pattern: '^/admin/[a-z/]+/[0-9a-f-]{36}$'
+          description: |
+            The page of the staff console that shows the record: `/admin/users/{id}`,
+            `/admin/reviews/listings/{id}`, `/admin/auctions/{id}`,
+            `/admin/settlements/{id}` or `/admin/cases/{id}`. The page reads the record
+            through its own endpoint, which applies that record's permission.
+      example:
+        type: auction
+        id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        title: 2022 Honda Civic RS
+        detail: Seller Sana Javed, Lahore
+        status: live
+        lot_number: 24
+        case_number: null
+        link_path: /admin/auctions/0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+    AdminSearchResultList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminSearchResult' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # Audit log
+    AdminAuditEntry:
+      type: object
+      description: One entry of the append-only audit log.
+      required:
+        - id
+        - occurred_at
+        - actor
+        - actor_kind
+        - actor_roles
+        - action
+        - target_type
+        - target_id
+        - reason
+        - metadata
+        - request_id
+        - ip
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Position in the log. Entries are numbered in the order they were written.
+        occurred_at: { type: string, format: date-time }
+        actor:
+          description: The account that acted. Null for the system and for a payment provider.
+          oneOf:
+            - $ref: '#/components/schemas/AdminUserRef'
+            - $ref: '#/components/schemas/NullValue'
+        actor_kind:
+          type: string
+          enum: [user, staff, system, provider]
+          description: |
+            `user` is a buyer or seller acting on their own account, `staff` a member of
+            staff using a permission, `system` a worker and `provider` a payment provider
+            reporting an event.
+        actor_roles:
+          type: array
+          description: The staff roles the actor held at the time. Empty for anyone who is not staff.
+          items: { type: string, pattern: '^[a-z][a-z0-9_]*$' }
+        action:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$'
+          description: What happened, as `<subject>.<what was done>`.
+        target_type: { type: string, pattern: '^[a-z][a-z0-9_]*$' }
+        target_id: { type: string, description: Identifier of the record acted on. }
+        reason:
+          type: string
+          nullable: true
+          description: The reason the actor gave. Always present for a staff action that changed something.
+        metadata:
+          type: object
+          description: Further facts about the action, redacted before they were stored.
+          additionalProperties: true
+        request_id: { type: string, nullable: true, description: Links the entry to the request's log lines. }
+        ip: { type: string, nullable: true, description: Client address the request came from. }
+      example:
+        id: 48213
+        occurred_at: "2026-12-17T06:30:12Z"
+        actor:
+          id: a03ab08e-137c-42cd-be05-3827df29b22d
+          display_name: Imran (Auctions)
+          email: auctions@demo.alder.example
+        actor_kind: staff
+        actor_roles: [auction_manager]
+        action: auction.published
+        target_type: auction
+        target_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        reason: Listing approved on 12 December and the seller confirmed the one-week schedule.
+        metadata: { lot_number: 24 }
+        request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+        ip: 203.0.113.24
+    AdminAuditLogPage:
+      type: object
+      description: |
+        One page of the audit log. It is paged by entry id rather than by page number, so
+        it carries `next_before` instead of the `page` object of other lists.
+      required: [items, next_before]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AdminAuditEntry' }
+        next_before:
+          type: integer
+          format: int64
+          nullable: true
+          minimum: 1
+          description: Send as `before` for the next, older page. Null when there are no older entries.

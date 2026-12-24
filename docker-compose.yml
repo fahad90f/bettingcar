@@ -1,0 +1,133 @@
+# Local dependencies of Alder Motor Auctions. For development only: the credentials
+# below are placeholders that work nowhere else, and every port is bound to the
+# loopback interface.
+#
+#   docker compose up -d --wait                      PostgreSQL, MinIO, Mailpit
+#   docker compose --profile redis up -d --wait      ... and Redis
+#   docker compose --profile clamav up -d --wait     ... and ClamAV
+#
+# The defaults in .env.example need only PostgreSQL: files go to the file system,
+# mail is captured in the database and uploads get a signature check. MinIO, Mailpit,
+# Redis and ClamAV are here to exercise the drivers that staging and production use;
+# .env.example shows the settings for each.
+name: alder
+
+services:
+  postgres:
+    image: postgres:16
+    # The Go tests run side by side, each with a database and a pool of its own, and
+    # have been seen to use 140 connections at once. The default is 100.
+    command: ["postgres", "-c", "max_connections=300"]
+    environment:
+      POSTGRES_USER: alder
+      POSTGRES_PASSWORD: alder_local_only
+      POSTGRES_DB: alder_dev
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alder -d alder_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # S3-compatible object storage. API on :9000, console on :9001.
+  #
+  # MinIO keeps the bucket in the path, so the application needs S3_PATH_STYLE=true.
+  # A process on the host reaches it at S3_ENDPOINT=127.0.0.1:9000 (S3_USE_TLS=false),
+  # which is also where the browser fetches signed links from. A process inside this
+  # compose network reaches it as S3_ENDPOINT=minio:9000, a name the browser cannot
+  # resolve: set S3_PRESIGN_ENDPOINT=http://localhost:9000 there, so that signed links
+  # to private files are issued for the published port, and keep
+  # MEDIA_PUBLIC_BASE_URL=http://localhost:9000/alder-public for the public bucket.
+  minio:
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: alder_local
+      MINIO_ROOT_PASSWORD: alder_local_only
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Runs once: creates the two buckets. Originals and documents go to the private
+  # one, which stays closed; reviewed renditions go to the public one, which anyone
+  # may read.
+  minio-init:
+    image: minio/mc:RELEASE.2025-08-13T08-35-41Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: alder_local
+      MINIO_ROOT_PASSWORD: alder_local_only
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb --ignore-existing local/alder-private local/alder-public
+        mc anonymous set none local/alder-private
+        mc anonymous set download local/alder-public
+    restart: "no"
+
+  # Catches outgoing mail. SMTP on :1025, mailbox at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.29.7
+    environment:
+      MP_MAX_MESSAGES: "2000"
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Optional: shared rate limits (REDIS_URL=redis://127.0.0.1:6379/0). Nothing in it
+  # needs to survive a restart.
+  redis:
+    profiles: ["redis"]
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Optional: malware scanning of uploads (SCANNER=clamav, CLAMAV_ADDR=127.0.0.1:3310).
+  # The first start downloads the signature database, which takes a few minutes.
+  clamav:
+    profiles: ["clamav"]
+    image: clamav/clamav:1.5.5
+    ports:
+      - "127.0.0.1:3310:3310"
+    volumes:
+      - clamav-data:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 10m
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  minio-data:
+  clamav-data:

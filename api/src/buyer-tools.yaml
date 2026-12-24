@@ -1,0 +1,554 @@
+# Buyer tools: the watchlist, saved searches, questions to the seller, viewing requests
+# and reports about a lot.
+#
+# All of them belong to the `auctions` domain, whose tag is declared in catalogue.yaml.
+#
+# `GET /v1/auctions/{auction_id}/questions` is public. It is defined here because a path
+# lives in exactly one fragment and it shares its path with `askAuctionQuestion`.
+#
+# Shared schemas defined here: PublicQuestion, QuestionStatus, SavedSearch, ViewingRequest,
+# ViewingRequestStatus, ReportReason.
+paths:
+  /v1/auctions/{auction_id}/questions:
+    parameters:
+      - $ref: '#/components/parameters/AuctionId'
+    get:
+      operationId: listAuctionQuestions
+      tags: [auctions]
+      summary: List the published questions and answers of a lot, newest first
+      description: |
+        Only questions staff have published, each with its answer once that is published
+        too. The person who asked is never identified: `asked_by` is their alias in this
+        auction if they have bid on it, `Bidder` for an approved bidder who has not, and
+        `Member` for anyone else.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of questions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicQuestionList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      operationId: askAuctionQuestion
+      tags: [auctions]
+      summary: Ask a question about a lot
+      description: |
+        Stores a question for moderation. Nothing is shown publicly until staff publish it,
+        so `201` returns it with status `pending`. Questions can be asked while the lot is
+        upcoming or live (`409 questions_closed` afterwards).
+
+        The caller needs a verified email address (`403 verification_required`) and
+        cannot be the seller of the lot or a member of the seller's team (`403 forbidden`).
+
+        A question is published text, so one that carries a phone number, an email address
+        or a web address is refused with `400 validation_failed` (field code
+        `contact_details`). Questions are rate limited per account.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QuestionInput' }
+      responses:
+        '201':
+          description: The question was stored and awaits moderation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubmittedQuestion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/watchlist:
+    get:
+      operationId: listWatchlist
+      tags: [auctions]
+      summary: List the lots the caller watches, most recently added first
+      description: Lots stay on the watchlist after they close or are cancelled, until the caller removes them.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of watched lots. Every card has `watching` set to true.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LotCardList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/watchlist/{auction_id}:
+    parameters:
+      - $ref: '#/components/parameters/AuctionId'
+    put:
+      operationId: watchAuction
+      tags: [auctions]
+      summary: Add a lot to the watchlist
+      description: Idempotent. Watching a lot that is already watched succeeds and changes nothing.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200': { $ref: '#/components/responses/OkResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      operationId: unwatchAuction
+      tags: [auctions]
+      summary: Remove a lot from the watchlist
+      description: Idempotent. Removing a lot that is not watched succeeds and changes nothing.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200': { $ref: '#/components/responses/OkResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/saved-searches:
+    get:
+      operationId: listSavedSearches
+      tags: [auctions]
+      summary: List the caller's saved searches, newest first
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of saved searches.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedSearchList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      operationId: createSavedSearch
+      tags: [auctions]
+      summary: Save a catalogue search
+      description: |
+        Stores a set of catalogue filters under a name. The filters are validated like
+        the parameters of `GET /v1/auctions` and stored as the server normalised them.
+        `notify_in_app` and `notify_email` choose how the caller hears about newly
+        published lots that match; with both false the search sends nothing. A search
+        saved on the `results` view never matches a new lot. An account can hold 25 saved
+        searches (`409 saved_search_limit_reached`, with the `limit` in the problem).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SavedSearchInput' }
+      responses:
+        '201':
+          description: The saved search.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedSearch' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/saved-searches/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Identifier of one of the caller's saved searches.
+        schema: { type: string, format: uuid }
+    patch:
+      operationId: updateSavedSearch
+      tags: [auctions]
+      summary: Rename a saved search or change its filters or notifications
+      description: Only the properties sent are changed. `filters`, when sent, replaces the stored filters as a whole.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SavedSearchPatch' }
+            example:
+              notify_email: true
+      responses:
+        '200':
+          description: The saved search after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedSearch' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      operationId: deleteSavedSearch
+      tags: [auctions]
+      summary: Delete a saved search
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200': { $ref: '#/components/responses/OkResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auctions/{auction_id}/viewing-requests:
+    parameters:
+      - $ref: '#/components/parameters/AuctionId'
+    post:
+      operationId: createViewingRequest
+      tags: [auctions]
+      summary: Ask to view the vehicle before the auction ends
+      description: |
+        Sends the seller a request to see the vehicle in person. It is a request, not a
+        booking: the status stays `requested` until the seller confirms or declines it.
+
+        The caller needs a verified email address (`403 verification_required`) and
+        cannot be the seller of the lot or a member of the seller's team (`403 forbidden`).
+        The request is refused with `409` when the lot offers no viewings or is no longer
+        upcoming or live (`viewing_not_available`), and when the caller already has a
+        request for this lot that is `requested` or `confirmed` (`viewing_request_exists`).
+
+        The seller sees the request under the caller's alias in the auction, never under
+        a name, and is told by notification that a request is waiting. Nothing about
+        either account is passed to the other: what the two exchange is what they write.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ViewingRequestInput' }
+      responses:
+        '201':
+          description: The request was stored for the seller to answer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ViewingRequest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/viewing-requests:
+    get:
+      operationId: listMyViewingRequests
+      tags: [auctions]
+      summary: List the caller's viewing requests, newest first
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of viewing requests.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ViewingRequestList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auctions/{auction_id}/reports:
+    parameters:
+      - $ref: '#/components/parameters/AuctionId'
+    post:
+      operationId: reportAuction
+      tags: [auctions]
+      summary: Report a problem with a lot to staff
+      description: |
+        Anyone may report a lot. With a session the report is linked to the account and, as
+        for any POST, the `X-CSRF-Token` header is required. Without a session
+        `reporter_email` is required so staff can reply; leaving it out fails validation.
+
+        Reports are rate limited per client address. `201` means the report was stored for
+        review, not that anything has been decided.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuctionReportInput' }
+      responses:
+        '201':
+          description: The report was stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubmissionReceipt' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  schemas:
+    # Questions
+    PublicQuestion:
+      type: object
+      description: A published question and, once published, its answer. Neither names the person who asked.
+      required: [id, body, asked_by, asked_at, answer]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        body: { type: string }
+        asked_by:
+          type: string
+          pattern: '^(Bidder( [1-9][0-9]*)?|Member)$'
+          description: The asker's alias in this auction, or `Bidder` or `Member` when they have none.
+        asked_at: { type: string, format: date-time }
+        answer:
+          type: object
+          nullable: true
+          description: Null until an answer has been given and published.
+          required: [body, answered_by_role, answered_at]
+          additionalProperties: false
+          properties:
+            body: { type: string }
+            answered_by_role: { $ref: '#/components/schemas/QuestionAnswerRole' }
+            answered_at: { type: string, format: date-time }
+      example:
+        id: 3e8b1f72-6c4d-4b9a-a1e5-7d2c9f0b6a13
+        body: Has the timing chain ever been inspected or replaced?
+        asked_by: Bidder 2
+        asked_at: "2026-12-19T15:04:11Z"
+        answer:
+          body: It was checked at the 30,000 km service and needed no work. The invoice is in the service records.
+          answered_by_role: seller
+          answered_at: "2026-12-19T18:22:40Z"
+    PublicQuestionList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PublicQuestion' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    QuestionAnswerRole:
+      type: string
+      description: Whether the seller of the lot or a member of staff wrote the answer.
+      enum: [seller, staff]
+    QuestionStatus:
+      type: string
+      description: Moderation status of a question or of its answer. Only `published` content is public.
+      enum: [pending, published, rejected]
+    QuestionInput:
+      type: object
+      required: [body]
+      additionalProperties: false
+      properties:
+        body: { type: string, minLength: 5, maxLength: 1000 }
+      example:
+        body: Has the timing chain ever been inspected or replaced?
+    SubmittedQuestion:
+      type: object
+      description: The caller's own question. It is not public while its status is `pending` or `rejected`.
+      required: [id, auction_id, body, status, asked_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        auction_id: { type: string, format: uuid }
+        body: { type: string }
+        status:
+          description: Always `pending` for a question that has just been asked.
+          allOf:
+            - $ref: '#/components/schemas/QuestionStatus'
+        asked_at: { type: string, format: date-time }
+      example:
+        id: 3e8b1f72-6c4d-4b9a-a1e5-7d2c9f0b6a13
+        auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+        body: Has the timing chain ever been inspected or replaced?
+        status: pending
+        asked_at: "2026-12-19T15:04:11Z"
+
+    # Saved searches
+    SavedSearch:
+      type: object
+      required: [id, name, filters, notify_in_app, notify_email, last_notified_at, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        filters: { $ref: '#/components/schemas/CatalogueFilters' }
+        notify_in_app: { type: boolean }
+        notify_email: { type: boolean }
+        last_notified_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the caller was last told about a matching lot. Null if never.
+        created_at: { type: string, format: date-time }
+      example:
+        id: 9d4c7b2a-5e1f-4c3d-b6a8-1f0e2d3c4b5a
+        name: Civic in Lahore under 9 million
+        filters:
+          view: live
+          q: null
+          make: [Honda]
+          model: [Civic]
+          year_min: 2020
+          year_max: null
+          price_min: null
+          price_max: { amount: "9000000.00", currency: PKR }
+          city: [Lahore]
+          mileage_max: null
+          transmission: automatic
+          fuel_type: []
+          body_type: []
+          reserve: null
+          outcome: null
+        notify_in_app: true
+        notify_email: false
+        last_notified_at: null
+        created_at: "2026-12-20T08:30:00Z"
+    SavedSearchList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SavedSearch' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    SavedSearchInput:
+      type: object
+      required: [name, filters, notify_in_app, notify_email]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        filters: { $ref: '#/components/schemas/CatalogueFiltersInput' }
+        notify_in_app: { type: boolean }
+        notify_email: { type: boolean }
+      example:
+        name: Civic in Lahore under 9 million
+        filters:
+          view: live
+          make: [Honda]
+          model: [Civic]
+          year_min: 2020
+          price_max: "9000000"
+          city: [Lahore]
+          transmission: automatic
+        notify_in_app: true
+        notify_email: false
+    SavedSearchPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        filters: { $ref: '#/components/schemas/CatalogueFiltersInput' }
+        notify_in_app: { type: boolean }
+        notify_email: { type: boolean }
+
+    # Viewing requests
+    ViewingRequestStatus:
+      type: string
+      enum: [requested, confirmed, declined, cancelled]
+    ViewingRequestInput:
+      type: object
+      required: [preferred_window]
+      additionalProperties: false
+      properties:
+        preferred_window:
+          type: string
+          minLength: 3
+          maxLength: 200
+          description: When the caller could come, in their own words.
+        message: { type: string, maxLength: 1000 }
+      example:
+        preferred_window: Saturday or Sunday morning, any time before noon
+        message: I would like to bring my own mechanic.
+    ViewingRequest:
+      type: object
+      description: The caller's request to view a vehicle. Visible only to them, the seller and staff.
+      required: [id, lot, preferred_window, message, status, response_note, responded_at, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        lot: { $ref: '#/components/schemas/LotRef' }
+        preferred_window: { type: string }
+        message: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/ViewingRequestStatus' }
+        response_note:
+          type: string
+          nullable: true
+          description: The seller's reply. Null until the seller has answered.
+        responded_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+      example:
+        id: e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b
+        lot:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+        preferred_window: Saturday or Sunday morning, any time before noon
+        message: I would like to bring my own mechanic.
+        status: requested
+        response_note: null
+        responded_at: null
+        created_at: "2026-12-22T16:45:00Z"
+    ViewingRequestList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ViewingRequest' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # Reports
+    ReportReason:
+      type: string
+      enum: [inaccurate_description, misleading_photos, suspected_fraud, ownership_concern, other]
+    AuctionReportInput:
+      type: object
+      required: [reason_code, details]
+      additionalProperties: false
+      properties:
+        reason_code: { $ref: '#/components/schemas/ReportReason' }
+        details: { type: string, minLength: 10, maxLength: 2000 }
+        reporter_email:
+          type: string
+          format: email
+          minLength: 3
+          maxLength: 254
+          description: Required without a session. Ignored with one, where the account's address is used.
+      example:
+        reason_code: misleading_photos
+        details: The gallery shows alloy wheels, but the description says the car is on steel wheels.
+        reporter_email: visitor@example.com

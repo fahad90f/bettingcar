@@ -1,0 +1,1742 @@
+# Identity: the session, sign-up and sign-in, the second factor, passkeys, verification of
+# the email address and mobile number, password recovery, fresh verification and the
+# account's security settings.
+#
+# The account profile and bidder approval, which the identity domain also owns, are in
+# account.yaml.
+#
+# Shared schemas defined here: Session, SessionUser, StaffRole, StaffPermission, AuthResult, MfaMethod,
+# MessageDelivery, MessageDispatch, FreshAuth, EmailAddress, NewPassword, ReturnPath,
+# OneTimeCode. Shared header: SessionSetCookie.
+tags:
+  - name: identity
+    description: |
+      Accounts and how they prove who they are.
+
+      **Session.** A browser holds one opaque session cookie, HttpOnly and, outside local
+      development, `Secure`. `GET /v1/session` describes the session and carries the CSRF
+      token that every POST, PUT, PATCH and DELETE must send in `X-CSRF-Token`. Whenever
+      the authentication state changes (sign-up, sign-in, the second step, a fresh
+      verification, enrolling a second factor, a password change, password recovery,
+      sign-out) the server issues a new cookie and the CSRF token changes with it: read
+      `GET /v1/session` again.
+
+      **CSRF token.** A signed-in request sends the token of its session. A visitor has
+      a token too: `GET /v1/session` sets the HttpOnly cookie `alder_csrf`
+      (`__Host-alder_csrf` in production) and returns the token that belongs to it, and
+      every POST, PUT, PATCH and DELETE without a session must send that token, so
+      that signing in, signing up and the public forms cannot be driven from another
+      site. The one exception is the payment provider's webhook, which is signed
+      instead. The origin check (`cross_origin_forbidden`) applies to every request as
+      well.
+
+      **Suspended and closed accounts.** Only an `active` account has a session. When
+      staff suspend an account, or it is closed, its sessions end at once and every
+      request then answers `401 unauthenticated`. Signing in to a suspended account
+      answers `403 account_suspended`, and only once the password, passkey or second
+      factor has been accepted, so nobody but the account holder learns of it; a closed
+      account answers like an unknown one. Suspending a bidder approval or a seller
+      profile is the lesser measure: the account stays signed in and loses that role only.
+
+      **Fresh verification.** Changes that could hand the account, or its money, to someone
+      else need proof that the person at the keyboard is still the account holder: a
+      password (`POST /v1/auth/reauth`) or a passkey (`/v1/auth/passkeys/reauth/...`) given
+      ten minutes ago at most. Signing in counts. A passkey is sufficient on its own. A
+      password is sufficient only for an account without a confirmed authenticator app:
+      with one, the app's current code is required as well. `FreshAuth.fresh_until` says
+      how long the proof lasts. Operations that need it say so and answer
+      `403 reauth_required` without it.
+
+      **Second factors of staff accounts.** A staff account that already has a second
+      factor manages its factors (adding or removing a passkey or an authenticator app)
+      only in a session that has passed one: `403 mfa_required` otherwise. A staff
+      account that has none yet may enrol its first with a fresh verification, and
+      until it has, that is all its session is good for among the staff operations.
+
+      **Refusals that concern the session.** Every operation that needs a session can
+      answer with these, whatever else it documents:
+
+      | Status | `code` | Meaning | What the client does |
+      |---|---|---|---|
+      | 401 | `unauthenticated` | No session, or it expired or was revoked. | Send the visitor to sign in. |
+      | 403 | `csrf_invalid` | The `X-CSRF-Token` header is missing, or does not belong to this session or, without a session, to the visitor's `alder_csrf` cookie. | Read `GET /v1/session` and repeat the request once. |
+      | 403 | `cross_origin_forbidden` | A browser sent the state-changing request from another site. | Nothing: the request is not legitimate. |
+      | 403 | `verification_required` | The action needs a verified email address, or a verified mobile number where the operation says so. `detail` names what is missing, and the problem's `missing` member lists it as `email`, `phone` or both. | Offer `/verify/email` or `/verify/contact`. |
+      | 403 | `reauth_required` | The action needs a fresh verification. | Ask for the password or a passkey, then repeat the request. |
+      | 403 | `mfa_required` | The action needs a session that has passed a second factor. Every staff route does. | Enrol a second factor, or sign in again and complete the second step. |
+      | 403 | `forbidden` | The account may not do this at all. | Explain; a retry cannot succeed. |
+
+      A `401` on an attempt to authenticate carries its own code instead: `invalid_credentials`
+      or `invalid_code`, and an attempt that would otherwise succeed on a suspended account
+      answers `403 account_suspended`, whose `reason` member carries what staff wrote for
+      the account holder. Clients decide by `code`, never by the status alone.
+      Each refusal is a problem document like this one:
+
+      ```json
+      {
+        "type": "https://alder.example/problems/forbidden",
+        "title": "Not allowed",
+        "status": 403,
+        "code": "mfa_required",
+        "detail": "Sign in with your passkey or authenticator app to open the staff area.",
+        "request_id": "N5VQ2K7XJ3RWD6TZB4MHCYLA2P"
+      }
+      ```
+
+      **Secrets.** Passwords, one-time codes, tokens and recovery codes are accepted in
+      request bodies only. No response repeats them, with two exceptions that show a new
+      secret exactly once: the TOTP secret at enrolment and the recovery codes at
+      confirmation.
+
+      **Staff.** Staff review bidder approval profiles, look up, suspend and reinstate
+      accounts, and grant staff roles under `/v1/admin/bidder-profiles`, `/v1/admin/users`
+      and `/v1/admin/staff`. The rules for every `/v1/admin` operation are in the
+      description of the `admin` tag.
+
+      **Local development.** The `/v1/dev` operations (the mailbox of captured messages,
+      the seeded demo accounts and the demo sign-in) are registered only when
+      `APP_ENV=local` and `DEMO_MODE=true`. The automated test environment
+      (`APP_ENV=test`) can switch them on in the same way. In every other configuration
+      they do not exist, and each of them answers `404`. A staging or production process
+      refuses to start with demo mode on, with mail or text messages captured instead of
+      sent, with the payment sandbox configured, or against a database that is marked as
+      holding demo data.
+
+      Nothing under `/v1/dev` discloses a stored secret. There is deliberately no endpoint
+      that returns an authenticator secret, a recovery code or a password. A demo staff
+      account is entered through `signInAsDemoAccount`, which records the session's second
+      factor as satisfied by the demo method. The local payment sandbox belongs to the
+      same environment: its hosted payment pages, where a demo buyer chooses how a payment
+      ends, are HTML and are not part of this contract. They report the result the way a
+      real provider would, through the signed webhook (`receivePaymentWebhook`).
+paths:
+  /v1/session:
+    get:
+      operationId: getSession
+      tags: [identity]
+      summary: Describe the current session and get its CSRF token
+      description: |
+        Answers for visitors as well as signed-in accounts, so it never returns `401`: a
+        request without a valid session cookie gets `authenticated: false` and a
+        visitor's CSRF token, together with the `alder_csrf` cookie the token belongs to
+        when the browser does not hold one yet. An expired or revoked session cookie is
+        treated the same way and is cleared.
+
+        Call it on page load and again after anything that changes the authentication
+        state. The response is never cached.
+      security: []
+      responses:
+        '200':
+          description: The session as the server sees it now.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+              examples:
+                signed_in:
+                  summary: An approved bidder
+                  value:
+                    authenticated: true
+                    user:
+                      id: 2f6b9d3c-5a1e-4c7f-8b20-9e4d1a6c3f58
+                      display_name: Ayesha Khan
+                      email: ayesha.buyer@demo.alder.example
+                    roles: []
+                    permissions: []
+                    is_staff: false
+                    email_verified: true
+                    phone_verified: true
+                    mfa: { required: false, enrolled: false, verified: false }
+                    csrf_token: c2FtcGxlLWNzcmYtdG9rZW4tbm90LWEtc2VjcmV0
+                    bidder_status: approved
+                    seller_status: null
+                    unread_notifications: 2
+                visitor:
+                  summary: No session
+                  value:
+                    authenticated: false
+                    user: null
+                    roles: []
+                    permissions: []
+                    is_staff: false
+                    email_verified: false
+                    phone_verified: false
+                    mfa: { required: false, enrolled: false, verified: false }
+                    csrf_token: YW5vbnltb3VzLXNhbXBsZS10b2tlbi1ub3Qtc2VjcmV0
+                    bidder_status: null
+                    seller_status: null
+                    unread_notifications: 0
+                staff:
+                  summary: A reviewer whose session has passed a second factor
+                  value:
+                    authenticated: true
+                    user:
+                      id: bee2ee8d-a512-47e4-bc8d-fe9d18cd8204
+                      display_name: Rabia (Review)
+                      email: reviewer@demo.alder.example
+                    roles: [reviewer]
+                    permissions: [sellers.review, bidders.review, listings.review, media.review, documents.view_private]
+                    is_staff: true
+                    email_verified: true
+                    phone_verified: true
+                    mfa: { required: true, enrolled: true, verified: true }
+                    csrf_token: c3RhZmYtc2FtcGxlLWNzcmYtdG9rZW4tbm90LXNlY3JldA
+                    bidder_status: null
+                    seller_status: null
+                    unread_notifications: 0
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/sign-up:
+    post:
+      operationId: signUp
+      tags: [identity]
+      summary: Create an account and sign in to it
+      description: |
+        Creates the account, signs the caller in and sends a message to confirm the email
+        address. `next` is kept with that message's link and handed back by
+        `POST /v1/auth/email/verify`, so the visitor can return to the lot they came from.
+
+        The new account can browse and watch lots straight away. Asking questions, uploading
+        documents and applying to bid need the email address to be confirmed first.
+
+        The password must be 12 to 128 characters. There are no composition rules, and it is
+        used exactly as sent: never trimmed, truncated or case-folded. A password found in
+        a list of common or breached passwords fails validation on `password` with the
+        field code `too_common`, also when digits or symbols only pad it to length, and so
+        do a few characters repeated and a run of digits.
+
+        An address that already has an account is refused with `409 email_taken`. Account
+        creation is rate limited per client address.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SignUpInput' }
+            example:
+              email: new.buyer@demo.alder.example
+              password: correct horse battery staple
+              display_name: Danish Qureshi
+              next: /lots/024-2022-honda-civic-rs
+      responses:
+        '201':
+          description: The account exists and the caller is signed in to it.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionSetCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignUpResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/sign-in:
+    post:
+      operationId: signIn
+      tags: [identity]
+      summary: Sign in with an email address and password
+      description: |
+        `status: ok` means the caller is signed in and the response set the session cookie.
+
+        `status: mfa_required` means the password was right and the account has a confirmed
+        authenticator app. No session exists yet. The response sets a short-lived HttpOnly
+        cookie that holds the pending sign-in, and the caller completes it with one of
+        `mfa_methods`: `POST /v1/auth/mfa/totp`, `POST /v1/auth/mfa/recovery-code`, or, when
+        the account has one, a passkey through `/v1/auth/passkeys/login/...`.
+
+        A passkey by itself never adds a second step to a password sign-in: an account
+        whose only other credential is a passkey signs in with either. Such a session has
+        not passed a second factor, which matters to staff accounts only.
+
+        An unknown address, a wrong password and a closed account all answer
+        `401 invalid_credentials` with the same wording, so the response does not reveal
+        whether an account exists. A suspended account answers `403 account_suspended`,
+        and only when the password was right. Attempts are rate limited per client address
+        and per address signed in to; when either limit is reached the answer is `429`, for
+        known and unknown addresses alike.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SignInInput' }
+            example:
+              email: ayesha.buyer@demo.alder.example
+              password: correct horse battery staple
+      responses:
+        '200':
+          description: The password was accepted. `status` says whether a second step remains.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionSetCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResult' }
+              examples:
+                signed_in:
+                  summary: Signed in
+                  value: { status: ok, mfa_methods: [] }
+                second_step:
+                  summary: A second factor is required
+                  value: { status: mfa_required, mfa_methods: [totp, recovery_code] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: '`invalid_credentials`: the address and password were not accepted.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: https://alder.example/problems/unauthenticated
+                title: Sign-in required
+                status: 401
+                code: invalid_credentials
+                detail: The email address or password is not correct.
+                request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/mfa/totp:
+    post:
+      operationId: completeMfaWithTotp
+      tags: [identity]
+      summary: Complete a sign-in with a code from an authenticator app
+      description: |
+        The second step after `signIn` or `completePasswordRecovery` answered
+        `mfa_required`. The pending sign-in travels in the cookie that answer set, so the
+        body holds only the code.
+
+        A code is accepted once. A wrong or already used code answers `401 invalid_code`;
+        when the pending sign-in is missing or has expired the answer is
+        `401 unauthenticated` and the caller starts again from `signIn`. Attempts are rate
+        limited per pending sign-in and per account.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OneTimeCodeInput' }
+            example:
+              code: "492817"
+      responses:
+        '200':
+          description: The caller is signed in. `status` is `ok`.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionSetCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResult' }
+              example: { status: ok, mfa_methods: [] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: |
+            `invalid_code` when the code is wrong or was already used, or `unauthenticated`
+            when no sign-in is pending.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/mfa/recovery-code:
+    post:
+      operationId: completeMfaWithRecoveryCode
+      tags: [identity]
+      summary: Complete a sign-in with a one-time recovery code
+      description: |
+        For an account holder who cannot reach their authenticator app. It works like
+        `completeMfaWithTotp` with one of the recovery codes issued by `confirmTotp`. Each
+        code works once; the account holder is told by notification that one was used.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryCodeInput' }
+            example:
+              code: K7QMX-R2D9T
+      responses:
+        '200':
+          description: The caller is signed in. `status` is `ok`.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionSetCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResult' }
+              example: { status: ok, mfa_methods: [] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: |
+            `invalid_code` when the code is wrong or was already used, or `unauthenticated`
+            when no sign-in is pending.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/sign-out:
+    post:
+      operationId: signOut
+      tags: [identity]
+      summary: End the current session
+      description: |
+        Revokes the session on the server and clears the cookie. The session cannot be used
+        again, even by someone who copied the cookie. A request without a session answers
+        `401`: the caller is already signed out.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200': { $ref: '#/components/responses/OkResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/email/verify:
+    post:
+      operationId: verifyEmail
+      tags: [identity]
+      summary: Confirm an email address with the token from a link
+      description: |
+        Consumes the single-use token from a confirmation link. The same operation confirms
+        the address given at sign-up (`purpose: email_verify`) and a new address requested
+        with `requestEmailChange` (`purpose: email_change`), which replaces the old one at
+        this moment.
+
+        No session is needed, because the link may be opened in another browser, and none
+        is created: the token proves control of the mailbox, not of the account. `next` is
+        the path stored when the link was requested.
+
+        An unknown or already used token answers `422 invalid_token`, an expired one
+        `422 token_expired`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailVerifyInput' }
+            example:
+              token: 3q2-7wEDbnmRf0uT6iYhJkLpZxCvBnM1aSdFgHjKlQw
+      responses:
+        '200':
+          description: The address is confirmed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailVerification' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/email/resend:
+    post:
+      operationId: resendEmailVerification
+      tags: [identity]
+      summary: Send the email confirmation link again
+      description: |
+        Sends a new link to the signed-in account's address and withdraws the previous one.
+        The stored return path is kept. An address that is already confirmed answers
+        `409 already_verified`.
+
+        `202` means the message was accepted for delivery, not that it arrived. Read
+        `delivery`: `captured` and `unavailable` both mean that nothing left this
+        deployment.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '202':
+          description: A new link was issued. `delivery` says what happened to the message.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageDispatch' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/phone/start:
+    post:
+      operationId: startPhoneVerification
+      tags: [identity]
+      summary: Send a verification code to a mobile number
+      description: |
+        Stores the number on the account as unverified and sends it a six-digit code that
+        works until `expires_at`. Starting again withdraws the previous code.
+
+        Replacing a number that is already verified needs a fresh verification
+        (`403 reauth_required`); until the new number is verified the old one stays in
+        force.
+
+        `202` means the message was accepted for delivery. Read `delivery`: with
+        `unavailable` no code exists and the number cannot be verified in this deployment.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PhoneStartInput' }
+            example:
+              phone: "+923001234567"
+      responses:
+        '202':
+          description: A code was issued. `delivery` says what happened to the message.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageDispatch' }
+              example:
+                channel: sms
+                delivery: captured
+                expires_at: "2026-12-23T11:15:00Z"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/phone/verify:
+    post:
+      operationId: verifyPhone
+      tags: [identity]
+      summary: Verify the mobile number with the code that was sent
+      description: |
+        A wrong code answers `422 invalid_code`. After repeated wrong attempts, or once it
+        has expired, the code is withdrawn and the answer is `422 code_expired`: start
+        again.
+
+        A number can be verified on one account only. If another account already holds it,
+        the answer is `409 phone_in_use`. That is reported here, after the caller has
+        proved control of the number, and not by `startPhoneVerification`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OneTimeCodeInput' }
+            example:
+              code: "305918"
+      responses:
+        '200': { $ref: '#/components/responses/OkResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/recovery/start:
+    post:
+      operationId: startPasswordRecovery
+      tags: [identity]
+      summary: Ask for a link to set a new password
+      description: |
+        Always answers `202` with the same body, whether or not the address belongs to an
+        account, and gives no other sign of the difference, such as a slower answer. If it
+        belongs to an active account, a single-use link is sent that works until
+        `expires_at`; otherwise nothing is sent.
+
+        `delivery` describes this deployment's mail sender, never the account. Requests are
+        rate limited per client address and per address asked about.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryStartInput' }
+            example:
+              email: ayesha.buyer@demo.alder.example
+      responses:
+        '202':
+          description: The request was accepted. Nothing in the answer depends on the address.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageDispatch' }
+              example:
+                channel: email
+                delivery: queued
+                expires_at: "2026-12-23T11:30:00Z"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/recovery/complete:
+    post:
+      operationId: completePasswordRecovery
+      tags: [identity]
+      summary: Set a new password with the token from a recovery link
+      description: |
+        Sets the password, revokes every existing session of the account and tells the
+        account holder by notification. The new password follows the rules of `signUp`.
+
+        Recovery does not bypass a second factor. An account without one is signed in
+        (`status: ok`). An account with one gets `status: mfa_required` and completes the
+        sign-in exactly as after `signIn`.
+
+        An unknown or already used token answers `422 invalid_token`, an expired one
+        `422 token_expired`. Suspending or closing an account withdraws its recovery links,
+        so their tokens answer `422 invalid_token` as well.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryCompleteInput' }
+            example:
+              token: 9fXkP2mQ7vB4nT1cR8yW5zL0aJ6hG3dS-eUoIiKqNrM
+              new_password: a longer passphrase than before
+      responses:
+        '200':
+          description: The password was changed. `status` says whether a second step remains.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionSetCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResult' }
+              example: { status: ok, mfa_methods: [] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/reauth:
+    post:
+      operationId: reauthenticate
+      tags: [identity]
+      summary: Give a fresh verification with the account password
+      description: |
+        Proves that the person using the session is still the account holder. Afterwards
+        the operations that need a fresh verification succeed until `fresh_until`. The
+        session cookie is replaced and the CSRF token changes.
+
+        A password alone is enough only for an account without a confirmed authenticator
+        app. An account that has one sends the app's current `code` as well:
+        `422 code_required` when it is left out, `422 invalid_code` when it is wrong or
+        was already used. A session that gives the code has also passed a second factor.
+
+        A wrong password answers `422 invalid_credentials`; the session stays valid.
+        An account that has no password answers `409 password_not_set` and uses a passkey
+        instead. Attempts are rate limited per account.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReauthInput' }
+            example:
+              password: correct horse battery staple
+      responses:
+        '200':
+          description: The session now carries a fresh verification.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionSetCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FreshAuth' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/passkeys/login/options:
+    post:
+      operationId: beginPasskeyLogin
+      tags: [identity]
+      summary: Start a sign-in with a passkey
+      description: |
+        Returns the options for `navigator.credentials.get()`. The request names no
+        account: the browser offers the passkeys it holds for this site, so the answer
+        cannot reveal which addresses have one. The challenge is kept on the server under
+        `challenge_id` until `expires_at`.
+      security: []
+      responses:
+        '200':
+          description: Options for the browser, and the id to send back with its answer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PasskeyOptions' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/passkeys/login/verify:
+    post:
+      operationId: finishPasskeyLogin
+      tags: [identity]
+      summary: Complete a sign-in with a passkey
+      description: |
+        Verifies the browser's assertion against the stored challenge and signs the caller
+        in. The ceremony requires user verification (the device's PIN or biometric), so a
+        passkey proves possession and the user in one step: the session counts as having
+        passed a second factor and no further step follows. It also completes a sign-in
+        that is waiting at `mfa_required`.
+
+        An assertion that does not verify, or that belongs to a closed account, answers
+        `401 invalid_credentials`. A verified assertion for a suspended account answers
+        `403 account_suspended`. A challenge that is unknown, already used or expired
+        answers `422 challenge_expired`: start again from `beginPasskeyLogin`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeyAssertionInput' }
+      responses:
+        '200':
+          description: The caller is signed in. `status` is `ok`.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionSetCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResult' }
+              example: { status: ok, mfa_methods: [] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: '`invalid_credentials`: the passkey was not accepted.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/passkeys/reauth/options:
+    post:
+      operationId: beginPasskeyReauth
+      tags: [identity]
+      summary: Start a fresh verification with a passkey
+      description: |
+        Returns options for `navigator.credentials.get()` limited to the passkeys of the
+        signed-in account. An account without a passkey answers `409 no_passkeys`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200':
+          description: Options for the browser, and the id to send back with its answer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PasskeyOptions' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/auth/passkeys/reauth/verify:
+    post:
+      operationId: finishPasskeyReauth
+      tags: [identity]
+      summary: Complete a fresh verification with a passkey
+      description: |
+        The passkey counterpart of `reauthenticate`, with the same result. The ceremony
+        requires user verification, so the session has also passed a second factor. An
+        assertion that does not verify answers `422 invalid_credentials`, a stale
+        challenge `422 challenge_expired`; in both cases the session stays valid.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeyAssertionInput' }
+      responses:
+        '200':
+          description: The session now carries a fresh verification.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionSetCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FreshAuth' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/passkeys/register/options:
+    post:
+      operationId: beginPasskeyRegistration
+      tags: [identity]
+      summary: Start adding a passkey to the account
+      description: |
+        Returns the options for `navigator.credentials.create()`. They exclude the passkeys
+        the account already has, so the same authenticator is not registered twice.
+
+        Needs a fresh verification (`403 reauth_required`). An account can hold a limited
+        number of passkeys (`409 passkey_limit_reached`).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200':
+          description: Options for the browser, and the id to send back with its answer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PasskeyOptions' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/passkeys/register/verify:
+    post:
+      operationId: finishPasskeyRegistration
+      tags: [identity]
+      summary: Finish adding a passkey to the account
+      description: |
+        Verifies the browser's attestation against the stored challenge and saves the
+        passkey. The ceremony requires user verification, so the current session is
+        marked as having passed a second factor; it continues with a new cookie and CSRF
+        token. The account holder is told by notification.
+
+        An attestation that does not verify answers `422 passkey_verification_failed`, a
+        stale challenge `422 challenge_expired`, and a passkey that is already registered
+        `409 passkey_already_registered`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeyRegistrationInput' }
+      responses:
+        '201':
+          description: The passkey was saved.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionSetCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Passkey' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/passkeys:
+    get:
+      operationId: listPasskeys
+      tags: [identity]
+      summary: List the account's passkeys, newest first
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of passkeys.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PasskeyList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/passkeys/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Identifier of one of the account's passkeys.
+        schema: { type: string, format: uuid }
+    patch:
+      operationId: renamePasskey
+      tags: [identity]
+      summary: Rename a passkey
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeyPatch' }
+            example:
+              name: Work laptop
+      responses:
+        '200':
+          description: The passkey after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Passkey' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      operationId: deletePasskey
+      tags: [identity]
+      summary: Remove a passkey from the account
+      description: |
+        Needs a fresh verification (`403 reauth_required`). The account holder is told by
+        notification.
+
+        Refused with `409 last_sign_in_method` when the account has no password and this is
+        its only passkey, and with `409 second_factor_required` when a staff account would
+        be left without a second factor.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200': { $ref: '#/components/responses/OkResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/totp/enroll:
+    post:
+      operationId: enrollTotp
+      tags: [identity]
+      summary: Start setting up an authenticator app
+      description: |
+        Creates a new secret for a time-based one-time code (six digits, thirty seconds)
+        and returns it once, as text and as an `otpauth://` URI to draw as a QR code. The
+        factor does nothing until `confirmTotp` proves that the app produces the right
+        codes. Starting again replaces a secret that was never confirmed.
+
+        Needs a fresh verification (`403 reauth_required`). An account that already has a
+        confirmed authenticator answers `409 totp_already_enrolled`: remove it first.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200':
+          description: The secret to load into the authenticator app. It is not shown again.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TotpEnrollment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/totp/confirm:
+    post:
+      operationId: confirmTotp
+      tags: [identity]
+      summary: Confirm the authenticator app with its first code
+      description: |
+        Turns the pending secret into the account's second factor and returns a set of
+        recovery codes. They are shown this once, each works once, and only their hashes
+        are kept.
+
+        From now on a password sign-in answers `mfa_required`. The current session is
+        marked as having passed a second factor and continues with a new cookie and CSRF
+        token, and the account holder is told by notification.
+
+        A wrong code answers `422 invalid_code`. Without a pending secret the answer is
+        `409 totp_not_pending`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OneTimeCodeInput' }
+            example:
+              code: "492817"
+      responses:
+        '200':
+          description: The authenticator is active. Store the recovery codes now.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionSetCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TotpConfirmation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/totp:
+    delete:
+      operationId: disableTotp
+      tags: [identity]
+      summary: Remove the authenticator app from the account
+      description: |
+        Deletes the secret and the unused recovery codes. Needs a fresh verification
+        (`403 reauth_required`). The account holder is told by notification.
+
+        Removing a factor that does not exist succeeds and changes nothing. A staff account
+        must keep a second factor: without a passkey the answer is
+        `409 second_factor_required`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200': { $ref: '#/components/responses/OkResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/sessions:
+    get:
+      operationId: listSessions
+      tags: [identity]
+      summary: List the account's active sessions, most recently used first
+      description: Sessions that expired or were revoked are not listed. The session that makes the request has `current` set.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of sessions.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountSessionList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/sessions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Identifier of one of the account's sessions, from `listSessions`.
+        schema: { type: string, format: uuid }
+    delete:
+      operationId: revokeSession
+      tags: [identity]
+      summary: Sign one of the account's sessions out
+      description: |
+        Revoking another session needs a fresh verification (`403 reauth_required`).
+        Revoking the current one needs none and is the same as `signOut`. A session that is
+        already gone answers `404`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200': { $ref: '#/components/responses/OkResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/sessions/revoke-others:
+    post:
+      operationId: revokeOtherSessions
+      tags: [identity]
+      summary: Sign out everywhere except here
+      description: Revokes every session of the account but the current one. Needs a fresh verification (`403 reauth_required`).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200':
+          description: The other sessions were revoked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionsRevoked' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/password:
+    post:
+      operationId: changePassword
+      tags: [identity]
+      summary: Change the account password
+      description: |
+        Needs the current password as well as the new one, which follows the rules of
+        `signUp`. A wrong current password answers `422 invalid_credentials`; the session
+        stays valid. An account without a password (`409 password_not_set`) sets one
+        through password recovery.
+
+        The other sessions of the account are revoked unless `revoke_other_sessions` is
+        false. The current session continues with a new cookie and CSRF token, and the
+        account holder is told by notification.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePasswordInput' }
+            example:
+              current_password: correct horse battery staple
+              new_password: a longer passphrase than before
+      responses:
+        '200':
+          description: The password was changed.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionSetCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ok' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me/email-change:
+    post:
+      operationId: requestEmailChange
+      tags: [identity]
+      summary: Ask to change the account's email address
+      description: |
+        Sends a confirmation link to the new address. Nothing changes until that link is
+        opened and `verifyEmail` consumes its token; the current address is told by email
+        that a change was requested. A later request replaces an earlier one that was never
+        confirmed.
+
+        Needs a fresh verification (`403 reauth_required`). The address already in use by
+        the account answers `409 email_unchanged`, one that belongs to another account
+        `409 email_taken`.
+
+        `202` means the message was accepted for delivery. Read `delivery`: with
+        `unavailable` no link exists and the address cannot be changed in this deployment.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailChangeInput' }
+            example:
+              new_email: ayesha.khan@demo.alder.example
+      responses:
+        '202':
+          description: A confirmation link was issued for the new address.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageDispatch' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: |
+            `reauth_required` when the session carries no fresh verification, or another
+            refusal that concerns the session, such as `csrf_invalid`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                reauth_required:
+                  summary: The account holder must prove who they are again
+                  value:
+                    type: https://alder.example/problems/forbidden
+                    title: Not allowed
+                    status: 403
+                    code: reauth_required
+                    detail: Confirm your password or use a passkey to continue.
+                    request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+                csrf_invalid:
+                  summary: The CSRF token is missing or stale
+                  value:
+                    type: https://alder.example/problems/forbidden
+                    title: Not allowed
+                    status: 403
+                    code: csrf_invalid
+                    detail: This page is out of date. Reload it and try again.
+                    request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  headers:
+    SessionSetCookie:
+      description: |
+        Sets or replaces the session cookie: opaque, `HttpOnly`, `Path=/`, and `Secure`
+        outside local development. The CSRF token of the previous cookie stops working. A
+        sign-in that stops at `mfa_required` sets the short-lived cookie of the pending
+        sign-in instead.
+      schema: { type: string }
+      example: alder_session=Zm9yLWRvY3VtZW50YXRpb24tb25seQ; Path=/; HttpOnly; SameSite=Lax
+  schemas:
+    # Building blocks
+    EmailAddress:
+      type: string
+      format: email
+      minLength: 3
+      maxLength: 254
+      description: An email address. Compared without regard to case.
+      example: ayesha.buyer@demo.alder.example
+    NewPassword:
+      type: string
+      format: password
+      minLength: 12
+      maxLength: 128
+      description: |
+        A password being set: 12 to 128 characters of any kind, used exactly as sent. One
+        found in a list of common or breached passwords is refused.
+      example: correct horse battery staple
+    ReturnPath:
+      type: string
+      maxLength: 512
+      pattern: '^/([^/\\].*)?$'
+      description: |
+        A path on this site to return to, starting with a single slash. Absolute URLs,
+        `//host` and backslashes are refused.
+      example: /lots/024-2022-honda-civic-rs
+    OneTimeCode:
+      type: string
+      pattern: '^[0-9]{6}$'
+      description: A six-digit code from an authenticator app or a text message.
+      example: "492817"
+    StaffRole:
+      type: string
+      description: |
+        A staff role. An account holding any of them is a staff account and can never bid.
+
+        `support` reads records, moderates questions and handles reports and support
+        requests. `reviewer` reviews sellers, bidders, listings and media and may view
+        private documents. `auction_manager` drafts, publishes and cancels auctions.
+        `finance` works settlements, payouts and refunds. `compliance` reviews suspicious
+        bidding, handles disputes, suspends accounts and gives second approvals. `admin`
+        holds every permission.
+      enum: [support, reviewer, auction_manager, finance, compliance, admin]
+    StaffPermission:
+      type: string
+      pattern: '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'
+      description: |
+        One thing a member of staff may be allowed to do, such as `listings.review` or
+        `payouts.release`. Every staff operation names the permission it needs, and the
+        staff list shows what an account's roles grant together.
+      example: listings.review
+    MfaMethod:
+      type: string
+      description: |
+        A way to pass the second step of a sign-in: a code from an authenticator app, a
+        passkey, or a one-time recovery code.
+      enum: [totp, passkey, recovery_code]
+    MessageDelivery:
+      type: string
+      description: |
+        What happened to a message the server was asked to send. `queued`: handed to the
+        configured sender. `captured`: stored in the local mailbox of a development or demo
+        deployment, and nothing left the machine. `unavailable`: this deployment has no
+        sender for the channel, nothing was sent and no link or code exists. Never present
+        `captured` or `unavailable` as a message on its way.
+      enum: [queued, captured, unavailable]
+    MessageChannel:
+      type: string
+      description: How a message travels - by email, or as a text message to the mobile number.
+      enum: [email, sms]
+    MessageDispatch:
+      type: object
+      description: The outcome of asking for a link or a code to be sent.
+      required: [channel, delivery, expires_at]
+      additionalProperties: false
+      properties:
+        channel: { $ref: '#/components/schemas/MessageChannel' }
+        delivery: { $ref: '#/components/schemas/MessageDelivery' }
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the link or code stops working. Null when `delivery` is `unavailable`.
+      example:
+        channel: email
+        delivery: captured
+        expires_at: "2026-12-24T11:00:00Z"
+
+    # Session
+    SessionUser:
+      type: object
+      description: The signed-in account, as much as every page needs.
+      required: [id, display_name, email]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: string, minLength: 1, maxLength: 80 }
+        email: { $ref: '#/components/schemas/EmailAddress' }
+      example:
+        id: 2f6b9d3c-5a1e-4c7f-8b20-9e4d1a6c3f58
+        display_name: Ayesha Khan
+        email: ayesha.buyer@demo.alder.example
+    Session:
+      type: object
+      description: |
+        The session behind the request. For a visitor `authenticated` is false, `user` is
+        null and every flag reads as it would for an account that has verified nothing.
+      required:
+        - authenticated
+        - user
+        - roles
+        - permissions
+        - is_staff
+        - email_verified
+        - phone_verified
+        - mfa
+        - csrf_token
+        - bidder_status
+        - seller_status
+        - unread_notifications
+      additionalProperties: false
+      properties:
+        authenticated: { type: boolean }
+        user:
+          description: Null exactly when `authenticated` is false.
+          oneOf:
+            - $ref: '#/components/schemas/SessionUser'
+            - $ref: '#/components/schemas/NullValue'
+        roles:
+          type: array
+          description: Staff roles held by the account. Empty for buyers and sellers.
+          items: { $ref: '#/components/schemas/StaffRole' }
+        permissions:
+          type: array
+          description: |
+            Everything the account's staff roles grant together, so that the staff
+            console can hide what the server would refuse. Empty for buyers and sellers.
+            It is a hint for the interface, never access control: the server checks the
+            permission, and the second factor, on every request.
+          items: { $ref: '#/components/schemas/StaffPermission' }
+        is_staff: { type: boolean, description: True exactly when `roles` is not empty. }
+        email_verified: { type: boolean }
+        phone_verified: { type: boolean }
+        mfa:
+          type: object
+          required: [required, enrolled, verified]
+          additionalProperties: false
+          properties:
+            required:
+              type: boolean
+              description: True when the account must use a second factor. Every staff account must.
+            enrolled:
+              type: boolean
+              description: True when the account has a confirmed authenticator app or a passkey.
+            verified:
+              type: boolean
+              description: |
+                True when this session passed a second factor: it was started with a passkey,
+                or completed or later confirmed with a code. While `required` is true and
+                this is false, staff routes answer `403 mfa_required`.
+        csrf_token:
+          type: string
+          minLength: 16
+          maxLength: 256
+          description: |
+            Send it in `X-CSRF-Token` with every POST, PUT, PATCH and DELETE. It belongs to
+            the current session and changes whenever the session cookie does. A visitor
+            gets the token that belongs to the `alder_csrf` cookie, and it is required in
+            the same way on every state-changing request made without a session: signing
+            in, signing up, password recovery and the public forms.
+        bidder_status:
+          description: |
+            Where bidder approval stands. Null for a visitor and for an account that has
+            not saved a bidder profile.
+          oneOf:
+            - $ref: '#/components/schemas/BidderStatus'
+            - $ref: '#/components/schemas/NullValue'
+        seller_status:
+          description: |
+            Where seller verification stands. Null for a visitor and for an account that
+            has not saved a seller profile.
+          oneOf:
+            - $ref: '#/components/schemas/SellerStatus'
+            - $ref: '#/components/schemas/NullValue'
+        unread_notifications: { type: integer, minimum: 0 }
+
+    # Sign-up, sign-in and the second step
+    SignUpInput:
+      type: object
+      required: [email, password, display_name]
+      additionalProperties: false
+      properties:
+        email: { $ref: '#/components/schemas/EmailAddress' }
+        password: { $ref: '#/components/schemas/NewPassword' }
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: |
+            How the account holder is addressed. It is never public: on lot pages bidders
+            appear under auction aliases and sellers are not named.
+        next:
+          description: Where to send the visitor once the email address is confirmed.
+          allOf:
+            - $ref: '#/components/schemas/ReturnPath'
+    SignUpResult:
+      type: object
+      required: [user, verification_email]
+      additionalProperties: false
+      properties:
+        user: { $ref: '#/components/schemas/SessionUser' }
+        verification_email:
+          description: What happened to the message that carries the confirmation link.
+          allOf:
+            - $ref: '#/components/schemas/MessageDelivery'
+      example:
+        user:
+          id: 6d0c3b9e-8a2f-4e51-b7d4-1c9f5a3e7b20
+          display_name: Danish Qureshi
+          email: new.buyer@demo.alder.example
+        verification_email: captured
+    SignInInput:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email: { $ref: '#/components/schemas/EmailAddress' }
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 128
+          description: Used exactly as sent.
+    AuthResult:
+      type: object
+      description: |
+        The outcome of an accepted credential. `ok`: the caller is signed in. `mfa_required`:
+        one more step is needed and no session exists yet.
+      required: [status, mfa_methods]
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [ok, mfa_required] }
+        mfa_methods:
+          type: array
+          description: |
+            How the second step can be passed: `totp` and `recovery_code`, and `passkey`
+            when the account has one. Empty unless `status` is `mfa_required`.
+          items: { $ref: '#/components/schemas/MfaMethod' }
+    OneTimeCodeInput:
+      type: object
+      description: A six-digit code from an authenticator app or a text message.
+      required: [code]
+      additionalProperties: false
+      properties:
+        code: { $ref: '#/components/schemas/OneTimeCode' }
+    RecoveryCodeInput:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 8
+          maxLength: 64
+          description: One recovery code as it was issued. Spaces, dashes and letter case are ignored.
+
+    # Email address and mobile number
+    EmailVerifyInput:
+      type: object
+      required: [token]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 20
+          maxLength: 256
+          pattern: '^[A-Za-z0-9_-]+$'
+          description: The token from the confirmation link.
+    EmailVerification:
+      type: object
+      required: [purpose, email, next]
+      additionalProperties: false
+      properties:
+        purpose:
+          type: string
+          enum: [email_verify, email_change]
+          description: '`email_verify` confirmed the address of the account; `email_change` replaced it.'
+        email:
+          description: The address that is now confirmed.
+          allOf:
+            - $ref: '#/components/schemas/EmailAddress'
+        next:
+          description: The return path stored with the link. Null when there was none.
+          oneOf:
+            - $ref: '#/components/schemas/ReturnPath'
+            - $ref: '#/components/schemas/NullValue'
+      example:
+        purpose: email_verify
+        email: new.buyer@demo.alder.example
+        next: /lots/024-2022-honda-civic-rs
+    PhoneStartInput:
+      type: object
+      required: [phone]
+      additionalProperties: false
+      properties:
+        phone:
+          type: string
+          pattern: '^\+[1-9][0-9]{7,14}$'
+          description: A mobile number in E.164 form, with the country code and no spaces.
+    EmailChangeInput:
+      type: object
+      required: [new_email]
+      additionalProperties: false
+      properties:
+        new_email: { $ref: '#/components/schemas/EmailAddress' }
+
+    # Recovery, fresh verification and the password
+    RecoveryStartInput:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email: { $ref: '#/components/schemas/EmailAddress' }
+    RecoveryCompleteInput:
+      type: object
+      required: [token, new_password]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 20
+          maxLength: 256
+          pattern: '^[A-Za-z0-9_-]+$'
+          description: The token from the recovery link.
+        new_password: { $ref: '#/components/schemas/NewPassword' }
+    ReauthInput:
+      type: object
+      required: [password]
+      additionalProperties: false
+      properties:
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 128
+          description: The account's current password, used exactly as sent.
+        code:
+          description: |
+            The current code of the account's authenticator app. Required exactly when
+            the account has a confirmed one; ignored otherwise.
+          allOf:
+            - $ref: '#/components/schemas/OneTimeCode'
+    FreshAuth:
+      type: object
+      required: [fresh_until]
+      additionalProperties: false
+      properties:
+        fresh_until:
+          type: string
+          format: date-time
+          description: Until when operations that need a fresh verification will accept this session.
+      example:
+        fresh_until: "2026-12-23T11:10:00Z"
+    ChangePasswordInput:
+      type: object
+      required: [current_password, new_password]
+      additionalProperties: false
+      properties:
+        current_password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 128
+        new_password: { $ref: '#/components/schemas/NewPassword' }
+        revoke_other_sessions:
+          type: boolean
+          description: |
+            Sign the account out everywhere else. True when left out; send false only when
+            the account holder chose to stay signed in on their other devices.
+
+    # Passkeys
+    PasskeyOptions:
+      type: object
+      description: A WebAuthn ceremony the server has started.
+      required: [challenge_id, public_key, expires_at]
+      additionalProperties: false
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+          description: Identifies the stored challenge. Send it back with the browser's answer.
+        public_key:
+          type: object
+          additionalProperties: true
+          description: |
+            The WebAuthn options, passed through unchanged in the JSON form that
+            `PublicKeyCredential.parseCreationOptionsFromJSON()` and
+            `parseRequestOptionsFromJSON()` accept. Hand the result to
+            `navigator.credentials.create({ publicKey })` or `.get({ publicKey })`. Its
+            members follow the WebAuthn specification, not this API's naming.
+        expires_at: { type: string, format: date-time }
+      example:
+        challenge_id: 7e1a4c9d-3b6f-4a28-9d5e-0c2f8b7a6e13
+        public_key:
+          challenge: 0vP3mXk2Rq8sWc1ZbN6tYh4JdLe9uGoA5iFxKw7TnMc
+          timeout: 300000
+          rpId: localhost
+          userVerification: required
+        expires_at: "2026-12-23T11:05:00Z"
+    PasskeyAssertionInput:
+      type: object
+      required: [challenge_id, credential]
+      additionalProperties: false
+      properties:
+        challenge_id: { type: string, format: uuid }
+        credential:
+          type: object
+          additionalProperties: true
+          description: |
+            The result of `navigator.credentials.get()`, serialised with
+            `PublicKeyCredential.toJSON()` and passed through unchanged.
+      example:
+        challenge_id: 7e1a4c9d-3b6f-4a28-9d5e-0c2f8b7a6e13
+        credential:
+          id: Xk3vQ9mT2pLc7RwZ
+          rawId: Xk3vQ9mT2pLc7RwZ
+          type: public-key
+          response:
+            clientDataJSON: eyJ0eXBlIjoid2ViYXV0aG4uZ2V0In0
+            authenticatorData: SZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2MFAAAAAQ
+            signature: MEUCIQDexampleSignatureForDocumentationOnly
+            userHandle: L2a9PVoeTH-LIJ5NGmw_WA
+          clientExtensionResults: {}
+    PasskeyRegistrationInput:
+      type: object
+      required: [challenge_id, credential]
+      additionalProperties: false
+      properties:
+        challenge_id: { type: string, format: uuid }
+        credential:
+          type: object
+          additionalProperties: true
+          description: |
+            The result of `navigator.credentials.create()`, serialised with
+            `PublicKeyCredential.toJSON()` and passed through unchanged.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: A label to tell this passkey from others. Defaults to "Passkey".
+      example:
+        challenge_id: 7e1a4c9d-3b6f-4a28-9d5e-0c2f8b7a6e13
+        credential:
+          id: Xk3vQ9mT2pLc7RwZ
+          rawId: Xk3vQ9mT2pLc7RwZ
+          type: public-key
+          response:
+            clientDataJSON: eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIn0
+            attestationObject: o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YQ
+            transports: [internal]
+          clientExtensionResults: {}
+        name: Phone
+    Passkey:
+      type: object
+      required: [id, name, synced, created_at, last_used_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        synced:
+          type: boolean
+          description: True when the passkey's provider keeps it available on the account holder's other devices.
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time, nullable: true }
+      example:
+        id: a3c7e1f5-2d94-4b68-8f0a-5c9e2b7d4a16
+        name: Phone
+        synced: true
+        created_at: "2026-12-02T08:14:00Z"
+        last_used_at: "2026-12-23T07:55:12Z"
+    PasskeyList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Passkey' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    PasskeyPatch:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+
+    # Authenticator app
+    TotpEnrollment:
+      type: object
+      description: A secret that is waiting to be confirmed. Shown once, to the account holder only.
+      required: [secret, otpauth_uri]
+      additionalProperties: false
+      properties:
+        secret:
+          type: string
+          pattern: '^[A-Z2-7]{16,64}$'
+          description: The shared secret in Base32, for typing into an app that cannot scan.
+        otpauth_uri:
+          type: string
+          pattern: '^otpauth://totp/'
+          description: The same secret with its parameters, to draw as a QR code.
+      example:
+        secret: JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP
+        otpauth_uri: otpauth://totp/Alder%20Motor%20Auctions:ayesha.buyer%40demo.alder.example?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Alder%20Motor%20Auctions&algorithm=SHA1&digits=6&period=30
+    TotpConfirmation:
+      type: object
+      required: [recovery_codes]
+      additionalProperties: false
+      properties:
+        recovery_codes:
+          type: array
+          minItems: 1
+          description: One-time codes for signing in without the authenticator app. They are never shown again.
+          items: { type: string, minLength: 8, maxLength: 64 }
+      example:
+        recovery_codes:
+          - K7QMX-R2D9T
+          - 8WNPC-4HJ6V
+          - T3YFB-Q9LZ2
+          - M5XDR-7KC8P
+          - 2HVJW-N6TQ4
+          - C9LKZ-3RMX7
+          - Q4TPB-8WYD5
+          - 6NJRH-F2VC9
+          - X8DMQ-5ZKT3
+          - R2WCY-J7HN6
+
+    # Sessions
+    SessionMfaMethod:
+      type: string
+      description: |
+        The second factor a session has verified. `demo` exists in local demo deployments
+        only, where the demo sign-in records the second factor as satisfied.
+      enum: [totp, passkey, recovery_code, demo]
+    SessionAuthMethod:
+      type: string
+      description: How the session was started. `demo` exists in local demo deployments only.
+      enum: [password, passkey, recovery, demo]
+    AccountSession:
+      type: object
+      description: One active session of the account, for its security page.
+      required: [id, current, auth_method, mfa_verified, device, ip_address, created_at, last_seen_at, expires_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        current: { type: boolean, description: True for the session that made this request. }
+        auth_method: { $ref: '#/components/schemas/SessionAuthMethod' }
+        mfa_verified: { type: boolean, description: True when the session passed a second factor. }
+        device:
+          type: string
+          description: A short description of the browser and system, such as "Chrome on Windows".
+        ip_address:
+          type: string
+          nullable: true
+          description: The address the session was last used from.
+        created_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+        expires_at:
+          type: string
+          format: date-time
+          description: When the session ends if it is not used again.
+      example:
+        id: 4c8f2a6e-0b5d-4e19-9a73-d1e6f8b2c540
+        current: true
+        auth_method: password
+        mfa_verified: false
+        device: Chrome on Windows
+        ip_address: 203.0.113.24
+        created_at: "2026-12-23T07:55:12Z"
+        last_seen_at: "2026-12-23T11:00:00Z"
+        expires_at: "2026-12-24T11:00:00Z"
+    AccountSessionList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AccountSession' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    SessionsRevoked:
+      type: object
+      required: [revoked]
+      additionalProperties: false
+      properties:
+        revoked: { type: integer, minimum: 0, description: Number of sessions that were signed out. }
+      example:
+        revoked: 2

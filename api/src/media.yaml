@@ -1,0 +1,642 @@
+# Media: uploading photographs and documents, following them through quarantine, scanning
+# and processing, editing their captions, and opening a private original.
+#
+# Every upload goes through the API into a private quarantine. Nothing a user uploads is
+# served to the public as it arrived: published images are new files made from the
+# original after staff review.
+#
+# Shared schemas defined here: MediaPurpose, MediaAssetStatus, MediaScanStatus,
+# MediaRedactionStatus, MediaRedactionBox, UploadContentType, MediaAsset. Shared
+# parameter: MediaAssetId.
+tags:
+  - name: media
+    description: |
+      Uploads and the files made from them.
+
+      An upload takes two requests: `createUpload` reserves an asset and says where and
+      what to send, then `uploadContent` sends the file. The asset then moves through
+      these states by itself:
+
+      | `status` | Meaning |
+      |---|---|
+      | `pending_upload` | Reserved. No file has arrived. |
+      | `quarantined` | The file arrived and is held in private storage until it is checked. |
+      | `processing` | The file's real type was established and it passed the malware scan. Embedded metadata is being removed and renditions are being made. |
+      | `ready` | Usable. A private document can be opened by those entitled to it. A photograph waits for staff review. |
+      | `published` | A photograph that staff reviewed: number plates and personal details are hidden in the public renditions. |
+      | `rejected` | Refused. `reject_reason` says why. |
+      | `removed` | Withdrawn by its owner or by staff. |
+
+      Poll `getMediaAsset` while the status is `quarantined` or `processing`.
+
+      Staff review every photograph meant for the public for things that must be hidden,
+      reject or take down assets, and open private originals one at a time, under
+      `/v1/admin/media`. The rules for every `/v1/admin` operation are in the description
+      of the `admin` tag.
+paths:
+  /v1/uploads:
+    post:
+      operationId: createUpload
+      tags: [media]
+      summary: Reserve an upload and learn where to send the file
+      description: |
+        Creates an asset in the state `pending_upload` and returns the path to send the
+        file to, the largest size accepted and the content types accepted. The server
+        derives who may ever see the file from its `purpose`; the client cannot choose.
+
+        | `purpose` | Attach with | `category` | Accepted files |
+        |---|---|---|---|
+        | `listing_photo` | `listing_id` | required | JPEG, PNG, WebP |
+        | `listing_document_public` | `listing_id` | required | JPEG, PNG, WebP |
+        | `ownership_document`, `authority_document`, `inspection_report`, `service_evidence` | `listing_id` | not used | JPEG, PNG, WebP, PDF |
+        | `identity_document` | nothing | not used | JPEG, PNG, WebP, PDF |
+        | `handover_evidence`, `transfer_evidence`, `dispute_evidence`, `payment_receipt` | `settlement_id` | not used | JPEG, PNG, WebP, PDF |
+
+        The two `listing_*` purposes are the only ones that can become public, and only
+        after staff review. Everything else stays private for good.
+
+        - `slot` names the guided photograph a `listing_photo` fills (a `PhotoSlot.code`
+          from `GET /v1/meta`). Leave it out for an extra photograph.
+        - `content_type` and `byte_size` describe the file about to be sent. They are
+          checked against the limits here and against the file itself on arrival.
+        - The listing must belong to the caller and still be editable
+          (`409 listing_not_editable`). The caller must be a party to the settlement, which
+          must not be cancelled or refunded (`409 settlement_not_open`). A listing or
+          settlement the caller cannot see answers `404`.
+        - A listing holds a limited number of files (`409 media_limit_reached`).
+        - The caller needs a verified email address (`403 verification_required`).
+
+        A reservation that receives no file is discarded at `expires_at`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UploadInput' }
+            example:
+              purpose: listing_photo
+              listing_id: 5d2c8e1a-9f47-4b36-a0c5-3e7b1d9f6a42
+              category: exterior
+              slot: front_three_quarter
+              filename: IMG_2041.jpg
+              content_type: image/jpeg
+              byte_size: 4183220
+      responses:
+        '201':
+          description: The asset was reserved. Send the file next.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadTicket' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/uploads/{asset_id}/content:
+    parameters:
+      - $ref: '#/components/parameters/MediaAssetId'
+    put:
+      operationId: uploadContent
+      tags: [media]
+      summary: Send the file of a reserved upload
+      description: |
+        The request body is the file itself, not a form. `Content-Type` must be one of the
+        reservation's `accepted_content_types` and `Content-Length` must be present and no
+        larger than its `max_bytes`.
+
+        The file is stored in private quarantine and the asset moves to `quarantined`.
+        `200` means only that the file was received. The declared type is never trusted:
+        the type is read from the file's own signature, then the file is scanned and
+        processed in the background, and it can still end up `rejected`.
+
+        - `409 upload_already_received`: the asset already has a file. Reserve a new upload
+          to replace it.
+        - `413 payload_too_large`: the file is larger than `max_bytes`.
+        - `415 unsupported_media_type`: the `Content-Type` is not accepted for this upload.
+        - `422 file_type_mismatch`: the file is not what its `Content-Type` says, or is not
+          one of the accepted types.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+          application/pdf:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: The file was received and is waiting to be checked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaAsset' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/media/{asset_id}:
+    parameters:
+      - $ref: '#/components/parameters/MediaAssetId'
+    get:
+      operationId: getMediaAsset
+      tags: [media]
+      summary: Get one of the caller's uploads and its processing state
+      description: |
+        For the account that uploaded the asset. Anyone else receives `404`, whether or not
+        the asset exists.
+
+        `preview` appears once a photograph has been processed. Until staff publish the
+        photograph its rendition addresses are short-lived, work for the owner only and
+        show the picture before redaction.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The asset.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaAsset' }
+              examples:
+                published_photograph:
+                  summary: A guided photograph that staff have published
+                  value:
+                    id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+                    purpose: listing_photo
+                    visibility: public_after_review
+                    listing_id: 5d2c8e1a-9f47-4b36-a0c5-3e7b1d9f6a42
+                    settlement_id: null
+                    category: exterior
+                    slot: front_three_quarter
+                    status: published
+                    reject_reason: null
+                    removed_reason: null
+                    scan_status: clean
+                    redaction_status: redacted
+                    redaction_boxes: [{ x: 0.41, y: 0.58, w: 0.18, h: 0.07 }]
+                    original_filename: IMG_2041.jpg
+                    content_type: image/jpeg
+                    byte_size: 4183220
+                    width: 1920
+                    height: 1280
+                    alt_text: 2022 Honda Civic RS in Meteoroid Grey, front three-quarter view
+                    caption: null
+                    sort_order: 0
+                    preview:
+                      id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+                      alt: 2022 Honda Civic RS in Meteoroid Grey, front three-quarter view
+                      caption: null
+                      category: exterior
+                      slot: front_three_quarter
+                      width: 1920
+                      height: 1280
+                      placeholder_color: "#5B6064"
+                      is_illustrative: true
+                      credit: { author: Example Photographer, license: CC BY-SA 4.0, source_url: "https://commons.wikimedia.org/wiki/File:Example.jpg" }
+                      sources:
+                        - { url: "https://media.alder.example/lots/024/front-three-quarter-640.webp", width: 640, height: 427 }
+                        - { url: "https://media.alder.example/lots/024/front-three-quarter-1920.webp", width: 1920, height: 1280 }
+                    editable: false
+                    created_at: "2026-12-10T08:15:02Z"
+                    updated_at: "2026-12-12T07:20:44Z"
+                    published_at: "2026-12-12T07:20:44Z"
+                just_uploaded:
+                  summary: A photograph that has arrived and is waiting to be checked
+                  value:
+                    id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c04
+                    purpose: listing_photo
+                    visibility: public_after_review
+                    listing_id: 5d2c8e1a-9f47-4b36-a0c5-3e7b1d9f6a42
+                    settlement_id: null
+                    category: faults
+                    slot: null
+                    status: quarantined
+                    reject_reason: null
+                    removed_reason: null
+                    scan_status: pending
+                    redaction_status: not_reviewed
+                    redaction_boxes: []
+                    original_filename: bumper-chips.jpg
+                    content_type: null
+                    byte_size: 2210344
+                    width: null
+                    height: null
+                    alt_text: null
+                    caption: null
+                    sort_order: 4
+                    preview: null
+                    editable: true
+                    created_at: "2026-12-10T08:21:40Z"
+                    updated_at: "2026-12-10T08:21:40Z"
+                    published_at: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    patch:
+      operationId: updateMediaAsset
+      tags: [media]
+      summary: Change the description, caption, order or category of an upload, or mark what to hide in it
+      description: |
+        Only the properties sent are changed. `alt_text` is the text alternative published
+        with a photograph: describe what the picture shows. `category` applies to
+        photographs and public documents only.
+
+        `redaction_boxes` replaces the regions the owner asks to have hidden, such as a
+        number plate or a face. It is a request: the asset's `redaction_status` becomes
+        `required` (or `not_reviewed` when the list is empty), a reviewer confirms or
+        corrects the regions, and only then are they covered in what is published. The
+        owner's own preview does not change.
+
+        - `409 media_not_ready`: `redaction_boxes` was sent before processing finished.
+        - `409 redaction_reviewed`: `redaction_boxes` was sent for a photograph whose
+          regions staff have already hidden, or that is published.
+
+        Once the listing's auction is published its media is frozen
+        (`409 media_locked`), as is an asset that was removed.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MediaAssetPatch' }
+            example:
+              alt_text: Left side of the car, full length
+              sort_order: 3
+      responses:
+        '200':
+          description: The asset after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaAsset' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      operationId: deleteMediaAsset
+      tags: [media]
+      summary: Withdraw an upload
+      description: |
+        A reservation without a file is deleted. Any other asset becomes `removed`: it
+        disappears from the listing and its original is deleted from storage under the
+        retention schedule. Withdrawing an asset that is already removed succeeds and
+        changes nothing.
+
+        - `409 media_locked`: the listing's auction is published. Ask staff to take a
+          photograph down.
+        - `409 media_in_use`: the asset is the identity document of a profile that is under
+          review or approved, or evidence on a handover step that is already complete.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200': { $ref: '#/components/responses/OkResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/media/{asset_id}/access:
+    parameters:
+      - $ref: '#/components/parameters/MediaAssetId'
+    get:
+      operationId: getMediaAccess
+      tags: [media]
+      summary: Get a short-lived address for a private original
+      description: |
+        Returns an address at which the original file can be fetched until `expires_at`.
+        The address is signed for this one file; it cannot be altered to reach another and
+        stops working when it expires. Do not store it.
+
+        Two kinds of caller are entitled:
+
+        - the account that uploaded the file;
+        - the other party to a settlement, for `handover_evidence` and `transfer_evidence`
+          attached to that settlement.
+
+        Everyone else receives `404`. Staff open private files through their own
+        operations. Every call is written to the audit log with the caller and the asset,
+        whether or not the address is then used.
+
+        `409 media_not_available`: there is no file to serve, because none has arrived, it
+        failed its checks, or it was removed or deleted under the retention schedule. A
+        file is never served before its malware scan has passed.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: An address for the file, valid for a few minutes.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaAccess' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  parameters:
+    MediaAssetId:
+      name: asset_id
+      in: path
+      required: true
+      description: Identifier of an upload.
+      schema: { type: string, format: uuid }
+  schemas:
+    MediaPurpose:
+      type: string
+      description: |
+        What an upload is for. The purpose decides who may see the file: only
+        `listing_photo` and `listing_document_public` can ever be published.
+      enum:
+        - listing_photo
+        - listing_document_public
+        - ownership_document
+        - authority_document
+        - identity_document
+        - inspection_report
+        - service_evidence
+        - handover_evidence
+        - transfer_evidence
+        - dispute_evidence
+        - payment_receipt
+    MediaVisibility:
+      type: string
+      description: '`public_after_review` assets are published once staff have reviewed them. `private` assets never are.'
+      enum: [private, public_after_review]
+    MediaAssetStatus:
+      type: string
+      description: |
+        `pending_upload`: the upload was reserved and no file has arrived. `quarantined`:
+        arrived, not yet checked. `processing`: being scanned, re-encoded or redacted.
+        `ready`: safe to use, not public. `published`: public. `rejected`: refused before
+        publication. `removed`: withdrawn or taken down.
+      enum: [pending_upload, quarantined, processing, ready, published, rejected, removed]
+    MediaScanStatus:
+      type: string
+      description: |
+        The malware scan. `skipped_local` is reported by local development deployments that
+        run no scanner; it never occurs in production. A file whose scan is anything but
+        `clean` or `skipped_local` is never used or handed out.
+      enum: [pending, clean, infected, error, skipped_local]
+    MediaRedactionStatus:
+      type: string
+      description: |
+        Staff review of a photograph for number plates and personal details. `required`
+        means something must be hidden before publication; `redacted` means it has been.
+      enum: [not_reviewed, not_required, required, redacted]
+    UploadContentType:
+      type: string
+      description: The file types an upload can have. PDF is accepted for private documents only.
+      enum: [image/jpeg, image/png, image/webp, application/pdf]
+    UploadInput:
+      type: object
+      required: [purpose, filename, content_type, byte_size]
+      additionalProperties: false
+      properties:
+        purpose: { $ref: '#/components/schemas/MediaPurpose' }
+        listing_id:
+          type: string
+          format: uuid
+          description: Required for the purposes that belong to a listing, and refused for the others.
+        settlement_id:
+          type: string
+          format: uuid
+          description: Required for the purposes that belong to a settlement, and refused for the others.
+        category:
+          description: Required for `listing_photo` and `listing_document_public`, and refused for the others.
+          allOf:
+            - $ref: '#/components/schemas/MediaCategory'
+        slot:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*$'
+          maxLength: 40
+          description: The guided photo slot a `listing_photo` fills.
+        filename:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '^[^/\\\x00-\x1f]+$'
+          description: The file's name on the uploader's device, without a path. Kept for the uploader's reference only.
+        content_type: { $ref: '#/components/schemas/UploadContentType' }
+        byte_size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 26214400
+          description: Size of the file in bytes. The limit for the purpose may be lower than this ceiling.
+    UploadTicket:
+      type: object
+      description: Where and how to send the file of a reserved upload.
+      required: [asset_id, upload_path, method, max_bytes, accepted_content_types, expires_at]
+      additionalProperties: false
+      properties:
+        asset_id: { type: string, format: uuid }
+        upload_path:
+          type: string
+          pattern: '^/v1/uploads/[0-9a-f-]{36}/content$'
+          description: Path under the API base to send the file to.
+        method: { type: string, enum: [PUT] }
+        max_bytes: { type: integer, format: int64, minimum: 1, description: Largest file accepted for this upload. }
+        accepted_content_types:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/UploadContentType' }
+        expires_at:
+          type: string
+          format: date-time
+          description: When the reservation is discarded if no file has arrived.
+      example:
+        asset_id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+        upload_path: /v1/uploads/7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01/content
+        method: PUT
+        max_bytes: 15728640
+        accepted_content_types: [image/jpeg, image/png, image/webp]
+        expires_at: "2026-12-10T08:45:00Z"
+    MediaAsset:
+      type: object
+      description: |
+        An upload as its owner sees it. It never contains the storage location of the
+        original or anything read from the file's embedded metadata.
+      required:
+        - id
+        - purpose
+        - visibility
+        - listing_id
+        - settlement_id
+        - category
+        - slot
+        - status
+        - reject_reason
+        - removed_reason
+        - scan_status
+        - redaction_status
+        - redaction_boxes
+        - original_filename
+        - content_type
+        - byte_size
+        - width
+        - height
+        - alt_text
+        - caption
+        - sort_order
+        - preview
+        - editable
+        - created_at
+        - updated_at
+        - published_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        purpose: { $ref: '#/components/schemas/MediaPurpose' }
+        visibility: { $ref: '#/components/schemas/MediaVisibility' }
+        listing_id: { type: string, format: uuid, nullable: true }
+        settlement_id: { type: string, format: uuid, nullable: true }
+        category:
+          description: Null for private documents.
+          oneOf:
+            - $ref: '#/components/schemas/MediaCategory'
+            - $ref: '#/components/schemas/NullValue'
+        slot:
+          type: string
+          nullable: true
+          pattern: '^[a-z][a-z0-9_]*$'
+          description: The guided photo slot the photograph fills. Null for anything else.
+        status: { $ref: '#/components/schemas/MediaAssetStatus' }
+        reject_reason:
+          type: string
+          nullable: true
+          description: Why the upload was refused, in words meant for its owner. Null unless `status` is `rejected`.
+        removed_reason: { type: string, nullable: true }
+        scan_status: { $ref: '#/components/schemas/MediaScanStatus' }
+        redaction_status: { $ref: '#/components/schemas/MediaRedactionStatus' }
+        redaction_boxes:
+          type: array
+          description: |
+            The regions to be covered before publication: those the owner marked, or those
+            a reviewer settled on. Empty for a private document.
+          items: { $ref: '#/components/schemas/MediaRedactionBox' }
+        original_filename: { type: string, nullable: true }
+        content_type:
+          description: |
+            The type found in the file itself. Null until the file has arrived and been
+            checked, and for a file that turned out not to be of an accepted type, which is
+            rejected.
+          oneOf:
+            - $ref: '#/components/schemas/UploadContentType'
+            - $ref: '#/components/schemas/NullValue'
+        byte_size: { type: integer, format: int64, nullable: true, minimum: 0 }
+        width: { type: integer, nullable: true, minimum: 1, description: Width of an image in pixels. Null for a PDF and until processing ends. }
+        height: { type: integer, nullable: true, minimum: 1 }
+        alt_text: { type: string, nullable: true }
+        caption: { type: string, nullable: true }
+        sort_order: { type: integer, minimum: 0 }
+        preview:
+          description: |
+            Renditions of a processed photograph or public document. Null for private
+            documents, which are opened with `getMediaAccess`, and until processing has
+            finished. While `alt_text` is empty the preview's `alt` falls back to the
+            name of the slot or the file.
+          oneOf:
+            - $ref: '#/components/schemas/MediaImage'
+            - $ref: '#/components/schemas/NullValue'
+        editable:
+          type: boolean
+          description: False once the listing's auction is published or the asset is removed.
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        published_at: { type: string, format: date-time, nullable: true }
+      example:
+        id: c5f1e8a2-6b3d-4d79-a4e0-2f9c7b1d5a63
+        purpose: identity_document
+        visibility: private
+        listing_id: null
+        settlement_id: null
+        category: null
+        slot: null
+        status: ready
+        reject_reason: null
+        removed_reason: null
+        scan_status: clean
+        redaction_status: not_reviewed
+        redaction_boxes: []
+        original_filename: cnic-front.pdf
+        content_type: application/pdf
+        byte_size: 482113
+        width: null
+        height: null
+        alt_text: null
+        caption: null
+        sort_order: 0
+        preview: null
+        editable: true
+        created_at: "2026-12-02T09:58:10Z"
+        updated_at: "2026-12-02T09:58:31Z"
+        published_at: null
+    MediaAssetPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        alt_text: { type: string, nullable: true, minLength: 1, maxLength: 300 }
+        caption: { type: string, nullable: true, minLength: 1, maxLength: 300 }
+        sort_order: { type: integer, minimum: 0, maximum: 999 }
+        category: { $ref: '#/components/schemas/MediaCategory' }
+        redaction_boxes:
+          type: array
+          maxItems: 20
+          description: The regions to hide, in place of those marked before. Photographs and public documents only.
+          items: { $ref: '#/components/schemas/MediaRedactionBox' }
+    MediaRedactionBox:
+      type: object
+      description: |
+        A rectangle to cover, in fractions of the picture's width and height. `x` and
+        `y` are its top left corner, and it must lie inside the picture.
+      required: [x, y, w, h]
+      additionalProperties: false
+      properties:
+        x: { type: number, minimum: 0, maximum: 1 }
+        y: { type: number, minimum: 0, maximum: 1 }
+        w: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 1 }
+        h: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 1 }
+      example: { x: 0.41, y: 0.58, w: 0.18, h: 0.07 }
+    MediaAccess:
+      type: object
+      description: A signed, short-lived address for one private file.
+      required: [url, expires_at, content_type, filename]
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          minLength: 1
+          description: Absolute URL, or a path on the web origin, to fetch the file from with a plain GET.
+        expires_at: { type: string, format: date-time }
+        content_type: { $ref: '#/components/schemas/UploadContentType' }
+        filename: { type: string, nullable: true, description: The name the file was uploaded under. }
+      example:
+        url: https://private-media.alder.example/originals/c5f1e8a2-6b3d-4d79-a4e0-2f9c7b1d5a63?expires=1798023900&signature=Zm9yLWRvY3VtZW50YXRpb24tb25seQ
+        expires_at: "2026-12-23T11:05:00Z"
+        content_type: application/pdf
+        filename: cnic-front.pdf

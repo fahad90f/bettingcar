@@ -1,0 +1,2738 @@
+# Selling: the seller profile, the seller's team, the payout destination, listings from
+# first draft to relisting, the evidence and media of a listing, and the seller's side of
+# questions, viewing requests and sales.
+#
+# Operations carry the tag of the domain that implements them. `vehicles` (declared here)
+# owns profiles, teams, payout destinations and listings. Questions and viewing requests
+# belong to `auctions` (declared in catalogue.yaml) and sales to `settlement` (declared in
+# settlement.yaml), so the seller-side operations on them carry those tags although their
+# paths begin with /v1/seller.
+#
+# Shared schemas defined here: SellerStatus, SellerProfile, PayoutDestination,
+# ListingStatus, ListingSection, SellerListing, ListingCompleteness. Shared parameter:
+# ListingId.
+tags:
+  - name: vehicles
+    description: |
+      Seller profiles, teams, payout destinations, and listings with their evidence,
+      reviews and verifications.
+
+      A listing is one submission of one vehicle. It moves `draft` -> `submitted` ->
+      `approved` -> `in_auction` -> `completed`, with `changes_requested` sending it back
+      to the seller during review, and `withdrawn`, `rejected` and `cancelled` ending it.
+      Its details can be edited while it is `draft` or `changes_requested`. When its
+      auction is published the listing is frozen: nobody, staff included, can change what
+      bidders are bidding on. A material error is corrected by cancelling the auction and
+      relisting.
+
+      Everything under `/v1/seller` is for the seller's own account. The seller's reserve
+      and pickup address are returned to the seller alone; chassis and registration
+      numbers are stored encrypted and returned to nobody, the seller included, in full.
+
+      **Staff review.** Nothing a seller submits is shown to buyers until staff have
+      reviewed it, and what was reviewed is what gets published. Staff verify the seller
+      profile, review each submission of a listing, record verification labels,
+      inspections and the findings of an independent inspection, and take the first seat
+      in approving a payout destination. The rules for every `/v1/admin` operation are in
+      the description of the `admin` tag.
+paths:
+  /v1/seller/profile:
+    get:
+      operationId: getSellerProfile
+      tags: [vehicles]
+      summary: Get the caller's seller profile
+      description: |
+        An account that has saved nothing yet receives an empty profile with status
+        `draft`. The national identity number is never returned: `national_id_last4` shows
+        its last four characters once one has been stored.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The profile.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    put:
+      operationId: saveSellerProfile
+      tags: [vehicles]
+      summary: Save the seller profile as a draft
+      description: |
+        Replaces the editable details. A draft may be incomplete: send `null` for what is
+        not known yet. `national_id_number` is the exception to replacement: leave it out to
+        keep the number already stored, or send it to store a new one. It is encrypted at
+        once and cannot be read back.
+
+        `id_document_asset_id` names an upload the caller made with the purpose
+        `identity_document`; any other asset fails validation on that property.
+
+        A profile can be saved while it is `draft` or `rejected`; saving a rejected profile
+        makes it a draft again. While it is `pending`, `verified` or `suspended` the answer
+        is `409 seller_profile_locked`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SellerProfileInput' }
+      responses:
+        '200':
+          description: The profile as saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/profile/submit:
+    post:
+      operationId: submitSellerProfile
+      tags: [vehicles]
+      summary: Submit the seller profile for verification
+      description: |
+        Hands the saved draft to staff. The status becomes `pending` and the details can no
+        longer be edited. The decision arrives as a notification.
+
+        - The email address and the mobile number must both be verified
+          (`403 verification_required`).
+        - Every detail must be present, a dealer must give a business name, and the
+          identity document must have passed its checks. Otherwise the answer is
+          `422 profile_incomplete`, with one entry in `errors` for each thing to correct.
+        - A profile that is not a draft answers `409 seller_profile_locked`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200':
+          description: The profile, now awaiting a decision.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/team:
+    get:
+      operationId: listSellerTeam
+      tags: [vehicles]
+      summary: List the accounts linked to the seller
+      description: |
+        Agents and dealership staff the seller has declared. A linked account can read and
+        answer the questions and the viewing requests of the seller's lots. It gets no access
+        to the seller's listings, their files, sales or payout details. From the moment it is
+        linked, the database refuses any bid from that account on this seller's lots.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of team members, most recently added first.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerTeamMemberList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      operationId: addSellerTeamMember
+      tags: [vehicles]
+      summary: Link an account to the seller by its email address
+      description: |
+        The address must already belong to an account (`422 team_member_not_found`) other
+        than the caller's own (`422 cannot_add_self`). An account that is already linked
+        answers `409 team_member_exists`, and a seller can link a limited number of
+        accounts (`409 team_limit_reached`).
+
+        The caller needs a verified email address (`403 verification_required`). Because
+        the answer shows whether an address has an account, the operation is rate limited
+        per account.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SellerTeamMemberInput' }
+            example:
+              email: dealer.agent@demo.alder.example
+              role: agent
+      responses:
+        '201':
+          description: The account is linked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerTeamMember' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      operationId: removeSellerTeamMember
+      tags: [vehicles]
+      summary: Remove a linked account from the seller's team
+      description: |
+        The member is named by email address in the query string. An address that is not
+        linked answers `404`. From then on the account is treated like any other bidder on
+        the seller's lots.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: email
+          in: query
+          required: true
+          description: Email address of the linked account.
+          schema: { $ref: '#/components/schemas/EmailAddress' }
+      responses:
+        '200': { $ref: '#/components/responses/OkResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/payout-destination:
+    get:
+      operationId: getPayoutDestination
+      tags: [vehicles]
+      summary: Get where the seller's proceeds are sent
+      description: |
+        The destination in force, a requested change that is waiting for approval, and the
+        last request that staff rejected. The account number is never returned: only its
+        last four characters are.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The seller's payout destinations.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerPayoutDestination' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      operationId: requestPayoutDestination
+      tags: [vehicles]
+      summary: Ask to add or change the bank account for proceeds
+      description: |
+        Creates a new destination with status `pending_approval`. It becomes `active` only
+        after two different members of staff have approved it: one requests the approval
+        and another gives it. Until then the destination in force, if there is one, stays
+        in use, and no proceeds are sent to the new account. The decision arrives as a
+        notification.
+
+        The details of a destination are never edited in place. To correct them, wait for
+        the decision and request another.
+
+        - Needs a fresh verification (`403 reauth_required`) and a verified email address
+          (`403 verification_required`).
+        - The seller profile must have been submitted (`409 seller_profile_required`)
+          and must not be suspended (`403 forbidden`).
+        - Only one request can wait at a time (`409 payout_change_pending`).
+        - An IBAN whose check digits are wrong fails validation on `iban`.
+
+        The IBAN is encrypted on arrival and cannot be read back.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PayoutDestinationInput' }
+      responses:
+        '201':
+          description: The request was stored and waits for two-person approval.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PayoutDestination' }
+              example:
+                id: f1c4a7e2-9b36-4d58-a0e7-3c5d8f2b6a91
+                method: bank_transfer
+                bank_name: Standard Chartered Bank (Pakistan)
+                account_title: Sana Javed
+                iban_last4: "6702"
+                status: pending_approval
+                requested_at: "2026-12-08T10:12:00Z"
+                activated_at: null
+                rejection_reason: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings:
+    get:
+      operationId: listSellerListings
+      tags: [vehicles]
+      summary: List the seller's listings, most recently changed first
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          description: Keep only listings in one of these statuses.
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 9
+            items: { $ref: '#/components/schemas/ListingStatus' }
+          example: [draft, changes_requested]
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of listings.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerListingSummaryList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      operationId: createSellerListing
+      tags: [vehicles]
+      summary: Start a new listing as an empty draft
+      description: |
+        Creates a draft with nothing filled in and returns it with `version` 1. Fill it
+        with `updateSellerListing` and the operations beneath the listing. No seller
+        profile is needed to start a draft; one is needed to submit it.
+
+        An account can hold a limited number of drafts (`409 draft_limit_reached`), and an
+        account whose seller profile is suspended cannot start a listing (`403 forbidden`).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '201':
+          description: The new draft.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerListing' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    get:
+      operationId: getSellerListing
+      tags: [vehicles]
+      summary: Get one of the seller's listings in full
+      description: |
+        Everything the seller entered, grouped into the sections of the listing form, with
+        the review history, what is still missing, the lot once its auction is published
+        and the settlement once the lot has sold. Photographs and documents are read
+        separately with `getListingMedia`.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The listing.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerListing' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    patch:
+      operationId: updateSellerListing
+      tags: [vehicles]
+      summary: Save changes to a draft listing
+      description: |
+        The autosave. Send the `version` the client holds and any part of any section;
+        only the properties sent are changed, and `null` clears a value. The answer is
+        small on purpose: the new `version`, when it was saved, and what each section
+        still lacks.
+
+        - `version` is an optimistic lock shared by every operation that changes the
+          listing. If the listing has changed since the client read it, nothing is saved
+          and the answer is `409 version_conflict` with the listing as it now stands in
+          `current`. Merge and send again with `current.version`.
+        - A draft may hold incomplete and even inconsistent details. A value is refused
+          only when it could never be valid, such as a negative mileage. Completeness is
+          judged on submission.
+        - The chassis and registration numbers are write-only. Send one to store it, send
+          `null` to clear it, leave it out to keep it.
+        - Choosing `no_reserve` clears a stored reserve.
+        - A listing can be changed while it is `draft` or `changes_requested`
+          (`409 listing_not_editable` otherwise).
+        - A listing in `changes_requested` still holds its vehicle: giving it the chassis
+          number of another active listing answers `409 duplicate_vehicle`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SellerListingPatch' }
+            example:
+              version: 6
+              draft_step: specification
+              specification:
+                make: Honda
+                model: Civic
+                trim: RS
+                year: 2022
+                transmission: cvt
+                mileage_km: 38400
+      responses:
+        '200':
+          description: The changes were saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerListingSaved' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            `version_conflict`, carrying the current listing, or `listing_not_editable` or
+            `duplicate_vehicle` as a plain problem.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ListingVersionConflict'
+                  - $ref: '#/components/schemas/Problem'
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    delete:
+      operationId: deleteSellerListing
+      tags: [vehicles]
+      summary: Delete a draft that was never submitted
+      description: |
+        Removes the draft with its evidence and withdraws its uploads. Only a `draft` can
+        be deleted (`409 listing_not_deletable`): a listing that has been submitted is kept
+        as a record and is ended with `withdrawListing`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200': { $ref: '#/components/responses/OkResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings/{id}/findings:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    put:
+      operationId: replaceListingFindings
+      tags: [vehicles]
+      summary: Replace the seller's entries in the Condition index
+      description: |
+        Stores `findings` as the seller's condition findings, in the order sent, in place of
+        the ones stored before. Findings recorded by staff from an independent inspection
+        are not the seller's to change: they stay as they are, numbered after the seller's
+        own, and come back in the answer with `editable` false.
+
+        `closeup_asset_id` and `context_asset_id` name photographs uploaded to this
+        listing; any other asset fails validation on that entry. A finding without a
+        close-up is published as "No photograph provided".
+
+        The listing's `version` is checked and increased as for `updateSellerListing`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ListingFindingsInput' }
+      responses:
+        '200':
+          description: The Condition index as it now stands.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListingFindingsSaved' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            `version_conflict`, carrying the current listing, or `listing_not_editable` as
+            a plain problem.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ListingVersionConflict'
+                  - $ref: '#/components/schemas/Problem'
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings/{id}/service-records:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    put:
+      operationId: replaceListingServiceRecords
+      tags: [vehicles]
+      summary: Replace the seller's service records
+      description: |
+        Stores `service_records` as the seller's service records in place of the ones
+        stored before. Each is published as a seller statement. A record that staff have
+        marked `document_seen` is no longer the seller's to change: it stays as it is and
+        comes back with `editable` false.
+
+        `evidence_asset_id` names an upload to this listing with the purpose
+        `service_evidence`, such as an invoice. It supports the record but stays private.
+
+        The listing's `version` is checked and increased as for `updateSellerListing`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ListingServiceRecordsInput' }
+      responses:
+        '200':
+          description: The service records as they now stand.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListingServiceRecordsSaved' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            `version_conflict`, carrying the current listing, or `listing_not_editable` as
+            a plain problem.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ListingVersionConflict'
+                  - $ref: '#/components/schemas/Problem'
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings/{id}/disclosures:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    put:
+      operationId: replaceListingDisclosures
+      tags: [vehicles]
+      summary: Replace the seller's disclosures about the vehicle's past
+      description: |
+        Stores `disclosures` as the seller's disclosures (accidents, repairs, repaints, flood
+        damage, modifications, liens, import history) in place of the ones stored before.
+        Each is published as a seller statement. Disclosures recorded by staff from an
+        inspection or a document stay as they are and come back with `editable` false.
+
+        The listing's `version` is checked and increased as for `updateSellerListing`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ListingDisclosuresInput' }
+      responses:
+        '200':
+          description: The disclosures as they now stand.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListingDisclosuresSaved' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            `version_conflict`, carrying the current listing, or `listing_not_editable` as
+            a plain problem.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ListingVersionConflict'
+                  - $ref: '#/components/schemas/Problem'
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings/{id}/media:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    get:
+      operationId: getListingMedia
+      tags: [vehicles]
+      summary: Get every upload of a listing with its processing state
+      description: |
+        The guided photographs by slot, in capture order, then the photographs outside the
+        guided set, then the documents. Every slot of `GET /v1/meta` appears, with an empty
+        `assets` list while nothing has been uploaded for it. Removed uploads are left out.
+
+        Uploads are added with `createUpload` and changed through the `media` operations;
+        this is the read model the listing form draws them from. Poll it while any asset is
+        `quarantined` or `processing`.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The listing's media.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerListingMedia' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings/{id}/proceeds-estimate:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    post:
+      operationId: estimateListingProceeds
+      tags: [vehicles]
+      summary: Estimate the seller's proceeds for a sale price
+      description: |
+        Runs the fee calculator that also produces the seller statement, with the fee
+        schedule that applies to this listing: the one its auction was published with, or
+        the current one until then. The estimate is an illustration, not a valuation and
+        not a promise that the vehicle will sell.
+
+        Nothing is stored. To keep the price on the draft, save it as
+        `reserve.estimate_sale_price` with `updateSellerListing`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SellerEstimateInput' }
+            example:
+              sale_price: "8475000"
+      responses:
+        '200':
+          description: The itemised proceeds of selling at this price.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerProceedsBreakdown' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings/{id}/preview:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    get:
+      operationId: previewListing
+      tags: [vehicles]
+      summary: Preview the lot page as buyers would see it
+      description: |
+        Builds the vehicle page from the listing with the same public projection that
+        serves `GET /v1/lots/{lot_number}`. The answer is `LotDetail` property for
+        property: the chassis number masked, and no registration number, reserve, pickup
+        address or private document.
+
+        What only an auction can supply is null until one is published: `auction_id`,
+        `lot_number`, `slug`, `state` and `canonical_path`. There is no lot number,
+        schedule or price to show before then, and the preview does not invent them.
+        `terms` and `buyer_terms` are the ones currently in force, which publication may
+        replace. Once the auction is published the preview equals the public lot.
+
+        Photographs appear once they are processed. `images_awaiting_review` counts those
+        staff have not published yet: buyers will see them only after review, with number
+        plates and personal details hidden.
+
+        A draft that lacks what the public page requires answers `409 listing_incomplete`
+        with the same body as `submitListing`.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The public view of the listing.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerListingPreview' }
+              example:
+                listing_id: 5d2c8e1a-9f47-4b36-a0c5-3e7b1d9f6a42
+                auction_id: null
+                lot_number: null
+                slug: null
+                title: 2022 Honda Civic RS
+                is_demo: true
+                vehicle:
+                  make: Honda
+                  model: Civic
+                  trim: RS
+                  year: 2022
+                  body_type: sedan
+                  fuel_type: petrol
+                  transmission: cvt
+                  drivetrain: fwd
+                  engine_cc: 1498
+                  exterior_color: Meteoroid Grey
+                  interior_color: Black with red stitching
+                  seats: 5
+                  assembly: local
+                  mileage_km: 38400
+                  registration_region: Punjab
+                  registration_year: 2022
+                  registration_status: registered
+                  chassis_number_masked: "******204531"
+                  pickup_city: Lahore
+                history:
+                  authority_to_sell: registered_owner
+                  owners_count: 1
+                  ownership_notes: Bought new by the seller in 2022.
+                  accident_history: declared
+                  lien_status: none_declared
+                  service_history_summary: Serviced by the authorised dealer every 10,000 km. Last service at 36,900 km.
+                seller:
+                  seller_type: individual
+                  statement: Used for the daily commute and garaged at night. Selling because I am moving abroad.
+                  known_faults_summary: Stone chips on the front bumper, kerb rash on one wheel and an incomplete tool kit.
+                media:
+                  cover:
+                    id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+                    alt: Front three-quarter
+                    caption: null
+                    category: exterior
+                    slot: front_three_quarter
+                    width: 1920
+                    height: 1280
+                    placeholder_color: "#5B6064"
+                    is_illustrative: true
+                    credit: null
+                    sources:
+                      - { url: "https://private-media.alder.example/previews/7a1d2c3b-640.webp?expires=1797668400&signature=Zm9yLWRvY3M", width: 640, height: 427 }
+                      - { url: "https://private-media.alder.example/previews/7a1d2c3b-1920.webp?expires=1797668400&signature=Zm9yLWRvY3M", width: 1920, height: 1280 }
+                  groups:
+                    - category: exterior
+                      label: Exterior
+                      images:
+                        - id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+                          alt: Front three-quarter
+                          caption: null
+                          category: exterior
+                          slot: front_three_quarter
+                          width: 1920
+                          height: 1280
+                          placeholder_color: "#5B6064"
+                          is_illustrative: true
+                          credit: null
+                          sources:
+                            - { url: "https://private-media.alder.example/previews/7a1d2c3b-640.webp?expires=1797668400&signature=Zm9yLWRvY3M", width: 640, height: 427 }
+                            - { url: "https://private-media.alder.example/previews/7a1d2c3b-1920.webp?expires=1797668400&signature=Zm9yLWRvY3M", width: 1920, height: 1280 }
+                  total: 1
+                condition:
+                  findings:
+                    - seq: 1
+                      area: Boot
+                      finding: Tool kit incomplete
+                      severity: info
+                      description: null
+                      source: seller_statement
+                      evidence_status: not_provided
+                      closeup: null
+                      context: null
+                      marker: null
+                  inspection: null
+                  disclosures:
+                    - kind: repaint
+                      occurred_on: null
+                      description: Rear bumper, right corner, refinished after a parking scrape in 2024.
+                      source: seller_statement
+                  service_records: []
+                verification_labels: []
+                viewing:
+                  available: true
+                  notes: Weekday evenings in Lahore, by appointment.
+                state: null
+                terms:
+                  fee_schedule:
+                    code: PK-SAMPLE
+                    version: 1
+                    label: Sample fee schedule (demo)
+                    is_sample: true
+                    currency: PKR
+                    buyer_fee_rate_bps: 100
+                    buyer_fee_description: 1% of the winning bid
+                    taxes: []
+                    rounding: { mode: half_up, unit: { amount: "1.00", currency: PKR } }
+                    payment_window_hours: 72
+                    excluded_costs:
+                      - Transfer fee, token tax and any registration charges payable to the provincial excise authority
+                      - Transport or delivery from the pickup city
+                      - Insurance
+                      - Any tax the buyer or seller owes directly to a tax authority
+                    deposit: { enabled: false, amount: null, rules_markdown: null }
+                buyer_terms: { kind: buyer_terms, version: 0.1-draft, title: Buyer Terms, needs_legal_review: true }
+                questions_count: 0
+                canonical_path: null
+                images_awaiting_review: 1
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`listing_incomplete`: the public page cannot be built from the draft yet.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ListingIncomplete' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings/{id}/submit:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    post:
+      operationId: submitListing
+      tags: [vehicles]
+      summary: Submit a draft listing for review
+      description: |
+        Hands a `draft` to staff. The status becomes `submitted`, `revision` becomes 1 and
+        the listing can no longer be edited unless a reviewer asks for changes. The
+        decision arrives as a notification.
+
+        Submitting accepts the seller terms: `accept_seller_terms_version` must be the
+        version in `terms.current`, and the acceptance is recorded on the listing with its
+        time. A missing version answers `422 terms_acceptance_required`, another version
+        `422 terms_version_mismatch`.
+
+        A submission is refused with:
+
+        - `422 listing_incomplete` when anything required is missing or inconsistent: a
+          section, a required photograph, the ownership document, the owner's authority for
+          an agent, a disclosure for a declared accident or lien, a reserve below the
+          proposed opening bid, or an upload that is still being processed. A text the lot
+          page publishes (the ownership notes, the service history, the description, the
+          known faults, the viewing notes, and every finding, disclosure and service
+          record) must not contain a telephone number, an email address or a web address:
+          such a field is reported with the code `contact_details`. `errors` has one entry for each thing to correct, its `field`
+          starting with the section, and `completeness` gives the same picture by section.
+        - `409 duplicate_vehicle` when the chassis number already has an active listing,
+          under any account. A vehicle can be listed once at a time.
+        - `409 seller_profile_required` until the seller profile has been submitted.
+        - `409 version_conflict` when the listing changed after the client read it, and
+          `409 listing_not_editable` when it is not a draft.
+        - `403 verification_required` until the email address and the mobile number are
+          both verified, and `403 forbidden` while the seller profile is suspended.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubmitListingInput' }
+            example:
+              version: 12
+              accept_seller_terms_version: 0.1-draft
+      responses:
+        '200':
+          description: The listing, now awaiting review.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerListing' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            `version_conflict`, carrying the current listing, or `duplicate_vehicle`,
+            `seller_profile_required` or `listing_not_editable` as a plain problem.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ListingVersionConflict'
+                  - $ref: '#/components/schemas/Problem'
+              examples:
+                duplicate_vehicle:
+                  summary: The vehicle already has an active listing
+                  value:
+                    type: https://alder.example/problems/conflict
+                    title: Conflict with the current state
+                    status: 409
+                    code: duplicate_vehicle
+                    detail: A vehicle with this chassis number already has an active listing. A vehicle can be listed once at a time.
+                    request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+        '422':
+          description: |
+            `listing_incomplete` with the corrections to make, or
+            `terms_acceptance_required` or `terms_version_mismatch` as a plain problem.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ListingIncomplete'
+                  - $ref: '#/components/schemas/Problem'
+              examples:
+                listing_incomplete:
+                  summary: A required photograph and the reserve need attention
+                  value:
+                    type: https://alder.example/problems/unprocessable
+                    title: The request could not be carried out
+                    status: 422
+                    code: listing_incomplete
+                    detail: Two things need your attention before this listing can be reviewed.
+                    request_id: N5VQ2K7XJ3RWD6TZB4MHCYLA2P
+                    errors:
+                      - field: photos.odometer
+                        code: required
+                        message: Add a photograph of the odometer with the ignition on.
+                      - field: reserve.reserve
+                        code: below_opening_bid
+                        message: The reserve cannot be lower than the opening bid you propose.
+                    completeness:
+                      complete: false
+                      sections:
+                        authority: { complete: true, missing: [] }
+                        identification: { complete: true, missing: [] }
+                        specification: { complete: true, missing: [] }
+                        history: { complete: true, missing: [] }
+                        photos: { complete: false, missing: [odometer] }
+                        condition: { complete: true, missing: [] }
+                        collection: { complete: true, missing: [] }
+                        reserve: { complete: false, missing: [reserve] }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings/{id}/resubmit:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    post:
+      operationId: resubmitListing
+      tags: [vehicles]
+      summary: Submit a listing again after making the requested changes
+      description: |
+        For a listing in `changes_requested`. The status returns to `submitted`, `revision`
+        increases by one and a new review round begins. Everything else, including the
+        validation, the terms acceptance and the answers, is as for `submitListing`; a
+        listing in any other status answers `409 listing_not_editable`.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubmitListingInput' }
+            example:
+              version: 17
+              accept_seller_terms_version: 0.1-draft
+      responses:
+        '200':
+          description: The listing, awaiting review again.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerListing' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            `version_conflict`, carrying the current listing, or `duplicate_vehicle`,
+            `seller_profile_required` or `listing_not_editable` as a plain problem.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ListingVersionConflict'
+                  - $ref: '#/components/schemas/Problem'
+        '422':
+          description: |
+            `listing_incomplete` with the corrections to make, or
+            `terms_acceptance_required` or `terms_version_mismatch` as a plain problem.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ListingIncomplete'
+                  - $ref: '#/components/schemas/Problem'
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings/{id}/withdraw:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    post:
+      operationId: withdrawListing
+      tags: [vehicles]
+      summary: Withdraw a listing before its auction is published
+      description: |
+        Ends a listing that is `submitted`, `changes_requested` or `approved`. The status
+        becomes `withdrawn`, the listing is kept as a record and the vehicle can be listed
+        again. A draft is deleted instead, with `deleteSellerListing`.
+
+        Once the auction is published the seller cannot withdraw
+        (`409 listing_not_withdrawable`): only staff can cancel a published auction, and
+        the seller asks them to through support.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '200':
+          description: The listing, now withdrawn.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerListing' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings/{id}/relist:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    post:
+      operationId: relistListing
+      tags: [vehicles]
+      summary: Start a new listing for the vehicle of an ended one
+      description: |
+        Creates a new draft from a listing that has ended (`withdrawn`, `rejected`,
+        `cancelled`, or `completed` without a sale that stands) and links it to the old
+        one through `relisted_from_listing_id`. The old listing is not changed.
+
+        The new draft copies the vehicle's details, the seller's evidence and the uploads.
+        It does not copy the reserve, the schedule proposal or the terms acceptance, and
+        its photographs and documents are reviewed afresh.
+
+        A listing that has not ended, or whose lot sold and the sale was not cancelled or
+        refunded, answers `409 listing_not_relistable`. The limit on drafts applies
+        (`409 draft_limit_reached`).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        '201':
+          description: The new draft.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerListing' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings/{id}/questions:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    get:
+      operationId: listListingQuestions
+      tags: [auctions]
+      summary: List the questions buyers asked about the seller's lot
+      description: |
+        The questions staff have published on the lot, newest first, each with the answer
+        given and where that answer stands in moderation. Questions that are still pending
+        or were rejected are not shown to the seller. The person who asked appears as on
+        the public page: by auction alias, never by name.
+
+        A listing whose auction is not published has no questions and returns an empty
+        list.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: unanswered
+          in: query
+          description: When true, keep only questions that have no answer or whose answer was rejected.
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of questions.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerQuestionList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/questions/{id}/answer:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Identifier of a published question on one of the seller's lots.
+        schema: { type: string, format: uuid }
+    post:
+      operationId: answerQuestion
+      tags: [auctions]
+      summary: Answer a question about the seller's lot
+      description: |
+        Stores the answer for moderation: it is published only after staff have reviewed
+        it, so the answer comes back with status `pending`. A published answer is a
+        statement about the vehicle that buyers may rely on, like the listing itself.
+        The seller of the lot answers, or a member of the seller's team; to anyone else
+        the question does not exist (`404`).
+
+        - `400 validation_failed` (field code `contact_details`): the answer carries a
+          phone number, an email address or a web address.
+        - `409 question_already_answered`: an answer is pending or published. An answer
+          that was rejected can be replaced.
+        - `409 questions_closed`: the auction has ended.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QuestionAnswerInput' }
+      responses:
+        '200':
+          description: The question with the answer awaiting moderation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerQuestion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/listings/{id}/viewing-requests:
+    parameters:
+      - $ref: '#/components/parameters/ListingId'
+    get:
+      operationId: listListingViewingRequests
+      tags: [auctions]
+      summary: List the requests to view the seller's vehicle
+      description: |
+        Newest first. The person asking appears by auction alias, never by name. The seller
+        answers each request with `respondToViewingRequest`; where and when to meet is
+        agreed in the reply, which only the two of them and staff can read.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of viewing requests.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerViewingRequestList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/viewing-requests/{id}/respond:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Identifier of a viewing request for one of the seller's lots.
+        schema: { type: string, format: uuid }
+    post:
+      operationId: respondToViewingRequest
+      tags: [auctions]
+      summary: Confirm, decline or cancel a viewing
+      description: |
+        A `requested` viewing can be `confirmed` or `declined`; a `confirmed` one can be
+        `cancelled`. Any other change answers `409 viewing_request_closed`. The buyer is
+        told by notification and reads `response_note` in their own list of requests. A
+        reply without a note keeps the note given before.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ViewingResponseInput' }
+      responses:
+        '200':
+          description: The request after the response.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SellerViewingRequest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/seller/sales:
+    get:
+      operationId: listSellerSales
+      tags: [settlement]
+      summary: List the settlements in which the caller is the seller
+      description: |
+        One entry for each lot of the caller's that sold, newest first. `total` is the
+        seller's net proceeds. Open one with `GET /v1/me/settlements/{id}`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of sales.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SettlementSummaryList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  parameters:
+    ListingId:
+      name: id
+      in: path
+      required: true
+      description: Identifier of one of the caller's listings.
+      schema: { type: string, format: uuid }
+  schemas:
+    # Seller profile
+    SellerStatus:
+      type: string
+      description: |
+        `draft`: not submitted. `pending`: awaiting a staff decision. `verified`: the
+        details were reviewed. `rejected`: refused for the reason given; it can be
+        corrected and submitted again. `suspended`: withdrawn by staff.
+      enum: [draft, pending, verified, rejected, suspended]
+    SellerProfile:
+      type: object
+      description: The caller's seller profile. Identity details are private to the seller and to authorised staff.
+      required:
+        - status
+        - seller_type
+        - legal_name
+        - business_name
+        - national_id_last4
+        - address_line
+        - city
+        - id_document_asset_id
+        - submitted_at
+        - decided_at
+        - decision_reason
+        - editable
+      additionalProperties: false
+      properties:
+        status: { $ref: '#/components/schemas/SellerStatus' }
+        seller_type: { $ref: '#/components/schemas/SellerType' }
+        legal_name: { type: string, nullable: true }
+        business_name: { type: string, nullable: true, description: The trading name of a dealer. Null for an individual. }
+        national_id_last4:
+          type: string
+          nullable: true
+          pattern: '^[A-Z0-9]{4}$'
+          description: The last four characters of the stored national identity number. Null until one is stored.
+        address_line: { type: string, nullable: true }
+        city: { type: string, nullable: true }
+        id_document_asset_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The uploaded identity document. Its state is read with `getMediaAsset`.
+        submitted_at: { type: string, format: date-time, nullable: true }
+        decided_at: { type: string, format: date-time, nullable: true }
+        decision_reason:
+          type: string
+          nullable: true
+          description: The reason staff gave for a rejection or suspension. Null otherwise.
+        editable:
+          type: boolean
+          description: True while the profile can be saved, that is while it is `draft` or `rejected`.
+      example:
+        status: verified
+        seller_type: individual
+        legal_name: Sana Javed
+        business_name: null
+        national_id_last4: "8823"
+        address_line: House 27, Street 4, Phase 5, DHA
+        city: Lahore
+        id_document_asset_id: 3e9a7c5d-1b2f-4a68-9d0c-8f4e6b2a1c75
+        submitted_at: "2026-12-07T09:02:00Z"
+        decided_at: "2026-12-07T13:30:00Z"
+        decision_reason: null
+        editable: false
+    SellerProfileInput:
+      type: object
+      required: [seller_type, legal_name, business_name, address_line, city, id_document_asset_id]
+      additionalProperties: false
+      properties:
+        seller_type: { $ref: '#/components/schemas/SellerType' }
+        legal_name:
+          type: string
+          nullable: true
+          minLength: 2
+          maxLength: 120
+          description: Full name as on the identity document.
+        business_name:
+          type: string
+          nullable: true
+          minLength: 2
+          maxLength: 120
+          description: Required for a dealer when the profile is submitted.
+        national_id_number:
+          type: string
+          minLength: 5
+          maxLength: 32
+          pattern: '^[A-Za-z0-9][A-Za-z0-9 -]*[A-Za-z0-9]$'
+          description: |
+            The national identity number. Write-only: leave it out to keep the stored
+            number. Spaces and dashes are ignored.
+        address_line: { type: string, nullable: true, minLength: 5, maxLength: 200 }
+        city: { type: string, nullable: true, minLength: 1, maxLength: 80 }
+        id_document_asset_id: { type: string, format: uuid, nullable: true }
+      example:
+        seller_type: individual
+        legal_name: Sana Javed
+        business_name: null
+        national_id_number: 35201-7654321-8
+        address_line: House 27, Street 4, Phase 5, DHA
+        city: Lahore
+        id_document_asset_id: 3e9a7c5d-1b2f-4a68-9d0c-8f4e6b2a1c75
+
+    # Team
+    SellerTeamRole:
+      type: string
+      description: How the linked account relates to the seller. Both may do the same.
+      enum: [agent, staff]
+    SellerTeamMember:
+      type: object
+      description: |
+        An account linked to the seller, named by the address the seller entered. Nothing
+        else about the account is returned, so linking an address cannot be used to learn
+        who is behind it.
+      required: [email, role, added_at]
+      additionalProperties: false
+      properties:
+        email: { $ref: '#/components/schemas/EmailAddress' }
+        role: { $ref: '#/components/schemas/SellerTeamRole' }
+        added_at: { type: string, format: date-time }
+      example:
+        email: dealer.agent@demo.alder.example
+        role: agent
+        added_at: "2026-12-05T06:45:00Z"
+    SellerTeamMemberList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SellerTeamMember' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    SellerTeamMemberInput:
+      type: object
+      required: [email, role]
+      additionalProperties: false
+      properties:
+        email: { $ref: '#/components/schemas/EmailAddress' }
+        role: { $ref: '#/components/schemas/SellerTeamRole' }
+
+    # Payout destination
+    PayoutMethod:
+      type: string
+      enum: [bank_transfer]
+    PayoutDestinationStatus:
+      type: string
+      description: |
+        `pending_approval`: waiting for two-person approval. `active`: the account
+        proceeds are sent to. `superseded`: replaced by a newer active destination.
+        `rejected`: refused by staff. `withdrawn`: taken back before a decision.
+      enum: [pending_approval, active, superseded, rejected, withdrawn]
+    PayoutDestination:
+      type: object
+      description: A bank account for the seller's proceeds, as its owner sees it. The account number itself is never returned.
+      required: [id, method, bank_name, account_title, iban_last4, status, requested_at, activated_at, rejection_reason]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        method: { $ref: '#/components/schemas/PayoutMethod' }
+        bank_name: { type: string }
+        account_title: { type: string, description: The name the account is held in. }
+        iban_last4: { type: string, pattern: '^[A-Z0-9]{4}$' }
+        status: { $ref: '#/components/schemas/PayoutDestinationStatus' }
+        requested_at: { type: string, format: date-time }
+        activated_at: { type: string, format: date-time, nullable: true }
+        rejection_reason:
+          type: string
+          nullable: true
+          description: The reason staff gave, in words meant for the seller. Null unless `status` is `rejected`.
+      example:
+        id: 0d7b3e9a-5c41-4f86-b2a9-6e1f8c4d7a53
+        method: bank_transfer
+        bank_name: Standard Chartered Bank (Pakistan)
+        account_title: Sana Javed
+        iban_last4: "6702"
+        status: active
+        requested_at: "2026-12-07T13:45:00Z"
+        activated_at: "2026-12-08T05:20:00Z"
+        rejection_reason: null
+    SellerPayoutDestination:
+      type: object
+      required: [active, pending, last_rejected]
+      additionalProperties: false
+      properties:
+        active:
+          description: The destination proceeds are sent to. Null until one has been approved; no proceeds can be released before then.
+          oneOf:
+            - $ref: '#/components/schemas/PayoutDestination'
+            - $ref: '#/components/schemas/NullValue'
+        pending:
+          description: A requested destination that is waiting for approval. Null when nothing is waiting.
+          oneOf:
+            - $ref: '#/components/schemas/PayoutDestination'
+            - $ref: '#/components/schemas/NullValue'
+        last_rejected:
+          description: The most recent request staff rejected, if it is newer than `active`. Null otherwise.
+          oneOf:
+            - $ref: '#/components/schemas/PayoutDestination'
+            - $ref: '#/components/schemas/NullValue'
+      example:
+        active:
+          id: 0d7b3e9a-5c41-4f86-b2a9-6e1f8c4d7a53
+          method: bank_transfer
+          bank_name: Standard Chartered Bank (Pakistan)
+          account_title: Sana Javed
+          iban_last4: "6702"
+          status: active
+          requested_at: "2026-12-07T13:45:00Z"
+          activated_at: "2026-12-08T05:20:00Z"
+          rejection_reason: null
+        pending: null
+        last_rejected: null
+    PayoutDestinationInput:
+      type: object
+      required: [bank_name, account_title, iban]
+      additionalProperties: false
+      properties:
+        bank_name: { type: string, minLength: 2, maxLength: 120 }
+        account_title: { type: string, minLength: 2, maxLength: 120 }
+        iban:
+          type: string
+          minLength: 15
+          maxLength: 42
+          pattern: '^[A-Za-z]{2}[0-9]{2}( ?[A-Za-z0-9]){11,30}$'
+          description: The account's IBAN. Write-only. Spaces are ignored and the check digits are verified.
+      example:
+        bank_name: Standard Chartered Bank (Pakistan)
+        account_title: Sana Javed
+        iban: PK36 SCBL 0000 0011 2345 6702
+
+    # Listings: enumerations
+    ListingStatus:
+      type: string
+      description: |
+        `draft`: being written. `submitted`: with staff for review. `changes_requested`:
+        returned to the seller with itemised requests. `approved`: passed review, waiting
+        for its auction. `in_auction`: the auction is published and the listing is frozen.
+        `completed`: the auction closed. `withdrawn`: ended by the seller before
+        publication. `rejected`: refused in review. `cancelled`: the auction was
+        cancelled.
+      enum: [draft, submitted, changes_requested, approved, in_auction, completed, withdrawn, rejected, cancelled]
+    ListingSection:
+      type: string
+      description: |
+        The parts of a listing, as the seller's listing form names them. They are the first
+        segment of a validation error's `field` and the section a reviewer's request refers
+        to, and all but `terms` are keys of the completeness map.
+
+        `authority`: who is selling and by what right, with the ownership document.
+        `identification`: chassis and registration. `specification`: what the vehicle is.
+        `history`: the seller's statements on condition and history, the disclosures and
+        the service records. `photos`: the guided photographs. `condition`: the Condition
+        index. `collection`: pickup and viewings. `reserve`: the reserve and the schedule
+        proposal. `terms`: acceptance of the seller terms, which happens by the act of
+        submitting and is therefore never something a draft is missing.
+      enum: [authority, identification, specification, history, photos, condition, collection, reserve, terms]
+    ReserveChoice:
+      type: string
+      description: '`no_reserve`: the vehicle sells to the highest bidder. `reserve`: it sells only at or above a confidential minimum.'
+      enum: [no_reserve, reserve]
+    ListingReviewDecision:
+      type: string
+      enum: [approved, changes_requested, rejected]
+
+    # Listings: sections as returned
+    ListingAuthority:
+      type: object
+      description: Who is selling and by what right, as the seller states it.
+      required: [authority_to_sell, owners_count, ownership_notes]
+      additionalProperties: false
+      properties:
+        authority_to_sell:
+          oneOf:
+            - $ref: '#/components/schemas/AuthorityToSell'
+            - $ref: '#/components/schemas/NullValue'
+        owners_count:
+          type: integer
+          nullable: true
+          minimum: 1
+          description: Number of owners including the current one. Null is published as "Unknown".
+        ownership_notes: { type: string, nullable: true }
+    ListingIdentification:
+      type: object
+      description: |
+        How the vehicle is identified. The chassis and registration numbers are stored
+        encrypted and come back masked, to the seller as to everyone else.
+      required: [chassis_number_masked, registration_number_masked, registration_region, registration_year, registration_status]
+      additionalProperties: false
+      properties:
+        chassis_number_masked:
+          type: string
+          nullable: true
+          pattern: '^\*{6}[A-Z0-9-]{1,6}$'
+          description: A fixed mask followed by the last six characters of the stored chassis number. Null until one is stored.
+        registration_number_masked:
+          type: string
+          nullable: true
+          pattern: '^\*{4}[A-Z0-9]{0,3}$'
+          description: |
+            A fixed mask followed by at most the last three characters of the stored
+            registration number. Null until one is stored. The public page shows no part of
+            it.
+        registration_region: { type: string, nullable: true }
+        registration_year: { type: integer, nullable: true, minimum: 1900, maximum: 2100 }
+        registration_status:
+          oneOf:
+            - $ref: '#/components/schemas/RegistrationStatus'
+            - $ref: '#/components/schemas/NullValue'
+    ListingSpecification:
+      type: object
+      description: |
+        What the vehicle is, as the seller entered it. Every value is null until the seller
+        gives it. A submitted listing always has the make, model, year, body type, fuel
+        type, transmission, mileage and exterior colour.
+      required:
+        - make
+        - model
+        - trim
+        - year
+        - body_type
+        - fuel_type
+        - transmission
+        - drivetrain
+        - engine_cc
+        - exterior_color
+        - interior_color
+        - seats
+        - assembly
+        - mileage_km
+      additionalProperties: false
+      properties:
+        make: { type: string, nullable: true }
+        model: { type: string, nullable: true }
+        trim: { type: string, nullable: true }
+        year: { type: integer, nullable: true, minimum: 1900, maximum: 2100, description: Model year. }
+        body_type:
+          oneOf:
+            - $ref: '#/components/schemas/BodyType'
+            - $ref: '#/components/schemas/NullValue'
+        fuel_type:
+          oneOf:
+            - $ref: '#/components/schemas/FuelType'
+            - $ref: '#/components/schemas/NullValue'
+        transmission:
+          oneOf:
+            - $ref: '#/components/schemas/Transmission'
+            - $ref: '#/components/schemas/NullValue'
+        drivetrain:
+          oneOf:
+            - $ref: '#/components/schemas/Drivetrain'
+            - $ref: '#/components/schemas/NullValue'
+        engine_cc: { type: integer, nullable: true, minimum: 0, maximum: 20000 }
+        exterior_color: { type: string, nullable: true }
+        interior_color: { type: string, nullable: true }
+        seats: { type: integer, nullable: true, minimum: 1, maximum: 20 }
+        assembly:
+          oneOf:
+            - $ref: '#/components/schemas/VehicleAssembly'
+            - $ref: '#/components/schemas/NullValue'
+        mileage_km: { type: integer, nullable: true, minimum: 0, description: Odometer reading in kilometres. }
+    ListingHistory:
+      type: object
+      description: The seller's statements about condition and history. They are published as seller statements.
+      required: [accident_history, lien_status, service_history_summary, seller_description, known_faults_summary]
+      additionalProperties: false
+      properties:
+        accident_history:
+          oneOf:
+            - $ref: '#/components/schemas/DeclarationStatus'
+            - $ref: '#/components/schemas/NullValue'
+        lien_status:
+          oneOf:
+            - $ref: '#/components/schemas/DeclarationStatus'
+            - $ref: '#/components/schemas/NullValue'
+        service_history_summary: { type: string, nullable: true }
+        seller_description: { type: string, nullable: true, description: The seller's own description of the vehicle. }
+        known_faults_summary: { type: string, nullable: true }
+    ListingCollection:
+      type: object
+      description: Where the vehicle is collected, and whether it can be viewed before the auction ends.
+      required: [pickup_city, pickup_address, viewing_available, viewing_notes]
+      additionalProperties: false
+      properties:
+        pickup_city: { type: string, nullable: true, description: Published on the lot page. }
+        pickup_address:
+          type: string
+          nullable: true
+          description: |
+            Private. It is returned to the seller and to staff who review listings, and is
+            shared with the buyer only inside the settlement, once payment is confirmed.
+            Null until the seller enters one, and for a staff session it is withheld from.
+        viewing_available: { type: boolean }
+        viewing_notes:
+          type: string
+          nullable: true
+          description: When viewings are possible. Published, so never an address.
+    ListingReserve:
+      type: object
+      description: |
+        The reserve and the seller's proposal for the auction. Auction staff set the actual
+        opening bid, increment and times when they prepare the auction; the reserve an
+        auction uses is the one recorded here.
+      required: [reserve_choice, reserve, proposed_opening_bid, proposed_start_at, proposed_duration_days, estimate_sale_price]
+      additionalProperties: false
+      properties:
+        reserve_choice:
+          oneOf:
+            - $ref: '#/components/schemas/ReserveChoice'
+            - $ref: '#/components/schemas/NullValue'
+        reserve:
+          description: |
+            Confidential. Returned to the seller and to the staff who manage auctions, and
+            never part of a public response or event. Null with `no_reserve`, and for a
+            staff session it is withheld from.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        proposed_opening_bid:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+        proposed_start_at: { type: string, format: date-time, nullable: true }
+        proposed_duration_days: { type: integer, nullable: true, minimum: 1, maximum: 30 }
+        estimate_sale_price:
+          description: The sale price the seller last used for a proceeds estimate. It has no effect on the auction.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - $ref: '#/components/schemas/NullValue'
+    ListingTerms:
+      type: object
+      description: The seller terms a submission must accept, and the acceptance recorded on this listing.
+      required: [current, accepted_version, accepted_at]
+      additionalProperties: false
+      properties:
+        current:
+          description: The seller terms currently in force.
+          allOf:
+            - $ref: '#/components/schemas/TermsDocumentRef'
+        accepted_version:
+          description: The version accepted when the listing was last submitted. Null before the first submission.
+          oneOf:
+            - $ref: '#/components/schemas/TermsVersion'
+            - $ref: '#/components/schemas/NullValue'
+        accepted_at: { type: string, format: date-time, nullable: true }
+
+    # Listings: sections as sent
+    ListingAuthorityInput:
+      type: object
+      additionalProperties: false
+      properties:
+        authority_to_sell:
+          oneOf:
+            - $ref: '#/components/schemas/AuthorityToSell'
+            - $ref: '#/components/schemas/NullValue'
+        owners_count: { type: integer, nullable: true, minimum: 1, maximum: 50 }
+        ownership_notes: { type: string, nullable: true, minLength: 1, maxLength: 1000 }
+    ListingIdentificationInput:
+      type: object
+      additionalProperties: false
+      properties:
+        chassis_number:
+          type: string
+          nullable: true
+          minLength: 7
+          maxLength: 32
+          pattern: '^[A-Za-z0-9][A-Za-z0-9 -]*[A-Za-z0-9]$'
+          description: |
+            Write-only. Stored encrypted with a keyed index that detects a second active
+            listing of the same vehicle. Spaces and dashes are ignored, and at least seven
+            letters and digits are needed.
+        registration_number:
+          type: string
+          nullable: true
+          minLength: 2
+          maxLength: 20
+          pattern: '^[A-Za-z0-9][A-Za-z0-9 -]*[A-Za-z0-9]$'
+          description: Write-only. Stored encrypted. No part of it is ever published.
+        registration_region:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 80
+          description: Where the vehicle is registered, as it will be published.
+        registration_year: { type: integer, nullable: true, minimum: 1900, maximum: 2100 }
+        registration_status:
+          oneOf:
+            - $ref: '#/components/schemas/RegistrationStatus'
+            - $ref: '#/components/schemas/NullValue'
+    ListingSpecificationInput:
+      type: object
+      additionalProperties: false
+      properties:
+        make: { type: string, nullable: true, minLength: 1, maxLength: 40 }
+        model: { type: string, nullable: true, minLength: 1, maxLength: 60 }
+        trim: { type: string, nullable: true, minLength: 1, maxLength: 80 }
+        year: { type: integer, nullable: true, minimum: 1900, maximum: 2100 }
+        body_type:
+          oneOf:
+            - $ref: '#/components/schemas/BodyType'
+            - $ref: '#/components/schemas/NullValue'
+        fuel_type:
+          oneOf:
+            - $ref: '#/components/schemas/FuelType'
+            - $ref: '#/components/schemas/NullValue'
+        transmission:
+          oneOf:
+            - $ref: '#/components/schemas/Transmission'
+            - $ref: '#/components/schemas/NullValue'
+        drivetrain:
+          oneOf:
+            - $ref: '#/components/schemas/Drivetrain'
+            - $ref: '#/components/schemas/NullValue'
+        engine_cc: { type: integer, nullable: true, minimum: 0, maximum: 20000 }
+        exterior_color: { type: string, nullable: true, minLength: 1, maxLength: 60 }
+        interior_color: { type: string, nullable: true, minLength: 1, maxLength: 60 }
+        seats: { type: integer, nullable: true, minimum: 1, maximum: 20 }
+        assembly:
+          oneOf:
+            - $ref: '#/components/schemas/VehicleAssembly'
+            - $ref: '#/components/schemas/NullValue'
+        mileage_km: { type: integer, nullable: true, minimum: 0, maximum: 2000000 }
+    ListingHistoryInput:
+      type: object
+      additionalProperties: false
+      properties:
+        accident_history:
+          oneOf:
+            - $ref: '#/components/schemas/DeclarationStatus'
+            - $ref: '#/components/schemas/NullValue'
+        lien_status:
+          oneOf:
+            - $ref: '#/components/schemas/DeclarationStatus'
+            - $ref: '#/components/schemas/NullValue'
+        service_history_summary: { type: string, nullable: true, minLength: 1, maxLength: 2000 }
+        seller_description: { type: string, nullable: true, minLength: 1, maxLength: 4000 }
+        known_faults_summary: { type: string, nullable: true, minLength: 1, maxLength: 2000 }
+    ListingCollectionInput:
+      type: object
+      additionalProperties: false
+      properties:
+        pickup_city: { type: string, nullable: true, minLength: 1, maxLength: 80 }
+        pickup_address: { type: string, nullable: true, minLength: 5, maxLength: 300 }
+        viewing_available: { type: boolean }
+        viewing_notes: { type: string, nullable: true, minLength: 1, maxLength: 500 }
+    ListingReserveInput:
+      type: object
+      additionalProperties: false
+      properties:
+        reserve_choice:
+          oneOf:
+            - $ref: '#/components/schemas/ReserveChoice'
+            - $ref: '#/components/schemas/NullValue'
+        reserve:
+          description: Greater than zero. Refused together with `no_reserve`.
+          oneOf:
+            - $ref: '#/components/schemas/MoneyInput'
+            - $ref: '#/components/schemas/NullValue'
+        proposed_opening_bid:
+          description: Greater than zero.
+          oneOf:
+            - $ref: '#/components/schemas/MoneyInput'
+            - $ref: '#/components/schemas/NullValue'
+        proposed_start_at: { type: string, format: date-time, nullable: true }
+        proposed_duration_days: { type: integer, nullable: true, minimum: 1, maximum: 30 }
+        estimate_sale_price:
+          oneOf:
+            - $ref: '#/components/schemas/MoneyInput'
+            - $ref: '#/components/schemas/NullValue'
+    SellerListingPatch:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: The `version` of the listing the changes were made against.
+        draft_step:
+          type: string
+          nullable: true
+          maxLength: 40
+          pattern: '^[a-z][a-z0-9_-]*$'
+          description: The step of the listing form the seller has reached. The server stores it and attaches no meaning to it.
+        authority: { $ref: '#/components/schemas/ListingAuthorityInput' }
+        identification: { $ref: '#/components/schemas/ListingIdentificationInput' }
+        specification: { $ref: '#/components/schemas/ListingSpecificationInput' }
+        history: { $ref: '#/components/schemas/ListingHistoryInput' }
+        collection: { $ref: '#/components/schemas/ListingCollectionInput' }
+        reserve: { $ref: '#/components/schemas/ListingReserveInput' }
+    SubmitListingInput:
+      type: object
+      required: [version, accept_seller_terms_version]
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: The `version` of the listing the seller reviewed before submitting.
+        accept_seller_terms_version:
+          description: The seller terms version the seller accepts by submitting.
+          allOf:
+            - $ref: '#/components/schemas/TermsVersion'
+
+    # Listings: completeness, reviews and the lot
+    SectionCompleteness:
+      type: object
+      required: [complete, missing]
+      additionalProperties: false
+      properties:
+        complete: { type: boolean, description: True exactly when `missing` is empty. }
+        missing:
+          type: array
+          description: |
+            What the section still needs, named as in a validation error but without the
+            section prefix: a property such as `mileage_km`, or a photo slot such as
+            `odometer`.
+          items: { type: string, pattern: '^[a-z][a-z0-9_.]*$' }
+    ListingCompleteness:
+      type: object
+      description: |
+        What a listing still needs before it can be submitted, by section.
+
+        Whatever else a section asks for, a complete listing always has the following,
+        because the public lot page shows them and never as unknown: the seller's
+        `authority_to_sell`; the `registration_status`; the `make`, `model`, `year`,
+        `body_type`, `fuel_type`, `transmission`, `exterior_color` and `mileage_km`; the
+        `accident_history` and `lien_status` declarations; the `pickup_city`; a
+        `reserve_choice`, with a `reserve` when the choice is `reserve`; and a processed
+        photograph in every required photo slot of `GET /v1/meta`.
+
+        Beyond those, a section also asks for: the chassis number, and the registration
+        number of a registered vehicle (`identification`); the ownership document, and
+        the owner's authority when an agent is selling (`authority`, as
+        `ownership_document` and `authority_document`); a disclosure of the kind for a
+        declared accident or lien (`history`, as `disclosures.accident` and
+        `disclosures.lien`); the private pickup address (`collection`); and public texts
+        free of contact details, each named by its own property.
+      required: [complete, sections]
+      additionalProperties: false
+      properties:
+        complete:
+          type: boolean
+          description: |
+            True when every section is complete. Submission can still be refused for what
+            is only known at that moment, such as a second active listing of the vehicle.
+        sections:
+          type: object
+          description: One entry for each `ListingSection` the seller fills in, that is every one but `terms`.
+          required: [authority, identification, specification, history, photos, condition, collection, reserve]
+          additionalProperties: false
+          properties:
+            authority: { $ref: '#/components/schemas/SectionCompleteness' }
+            identification: { $ref: '#/components/schemas/SectionCompleteness' }
+            specification: { $ref: '#/components/schemas/SectionCompleteness' }
+            history: { $ref: '#/components/schemas/SectionCompleteness' }
+            photos: { $ref: '#/components/schemas/SectionCompleteness' }
+            condition: { $ref: '#/components/schemas/SectionCompleteness' }
+            collection: { $ref: '#/components/schemas/SectionCompleteness' }
+            reserve: { $ref: '#/components/schemas/SectionCompleteness' }
+      example:
+        complete: false
+        sections:
+          authority: { complete: true, missing: [] }
+          identification: { complete: true, missing: [] }
+          specification: { complete: false, missing: [exterior_color] }
+          history: { complete: true, missing: [] }
+          photos: { complete: false, missing: [odometer, engine_bay] }
+          condition: { complete: true, missing: [] }
+          collection: { complete: true, missing: [] }
+          reserve: { complete: false, missing: [reserve_choice] }
+    SellerListingSaved:
+      type: object
+      description: The answer to an autosave.
+      required: [id, version, saved_at, completeness]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1, description: The listing's new version. Send it with the next change. }
+        saved_at: { type: string, format: date-time }
+        completeness: { $ref: '#/components/schemas/ListingCompleteness' }
+      example:
+        id: 5d2c8e1a-9f47-4b36-a0c5-3e7b1d9f6a42
+        version: 7
+        saved_at: "2026-12-10T08:31:17Z"
+        completeness:
+          complete: false
+          sections:
+            authority: { complete: true, missing: [] }
+            identification: { complete: true, missing: [] }
+            specification: { complete: false, missing: [exterior_color] }
+            history: { complete: true, missing: [] }
+            photos: { complete: false, missing: [odometer, engine_bay] }
+            condition: { complete: true, missing: [] }
+            collection: { complete: true, missing: [] }
+            reserve: { complete: false, missing: [reserve_choice] }
+    ListingReview:
+      type: object
+      description: One round of staff review. The reviewer is not named.
+      required: [revision, decision, reason, items, decided_at]
+      additionalProperties: false
+      properties:
+        revision: { type: integer, minimum: 1, description: The submission the review decided. }
+        decision: { $ref: '#/components/schemas/ListingReviewDecision' }
+        reason: { type: string }
+        items:
+          type: array
+          description: The itemised requests of a `changes_requested` review. Empty for the other decisions.
+          items:
+            type: object
+            required: [section, message]
+            additionalProperties: false
+            properties:
+              section: { $ref: '#/components/schemas/ListingSection' }
+              message: { type: string }
+        decided_at: { type: string, format: date-time }
+      example:
+        revision: 1
+        decision: changes_requested
+        reason: Two things need correcting before we can approve this listing.
+        items:
+          - section: photos
+            message: The odometer photograph is out of focus. Please retake it with the ignition on.
+          - section: history
+            message: Please say whether the 2023 bumper repair involved any structural work.
+        decided_at: "2026-12-11T06:10:00Z"
+    SellerAuctionSummary:
+      type: object
+      description: The published lot of a listing, with what is waiting for the seller on it.
+      required: [lot, pending_questions, open_viewing_requests]
+      additionalProperties: false
+      properties:
+        lot: { $ref: '#/components/schemas/LotCard' }
+        pending_questions: { type: integer, minimum: 0, description: Published questions that have no answer yet. }
+        open_viewing_requests: { type: integer, minimum: 0, description: Viewing requests the seller has not answered. }
+    ListingVersionConflict:
+      description: |
+        The problem document for `409 version_conflict`: the listing changed after the
+        client read it and nothing was saved.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [code, current]
+          properties:
+            code: { type: string, enum: [version_conflict] }
+            current:
+              description: The listing as it stands now.
+              allOf:
+                - $ref: '#/components/schemas/SellerListing'
+    ListingIncomplete:
+      description: |
+        The problem document for `listing_incomplete`: the listing cannot be submitted, or
+        previewed, as it stands.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [code, errors, completeness]
+          properties:
+            code: { type: string, enum: [listing_incomplete] }
+            errors:
+              type: array
+              minItems: 1
+              description: |
+                One entry for each thing to correct. `field` starts with the
+                `ListingSection`, for example `specification.mileage_km`, `photos.odometer`
+                or `condition.findings.2.closeup_asset_id`.
+              items: { $ref: '#/components/schemas/FieldError' }
+            completeness: { $ref: '#/components/schemas/ListingCompleteness' }
+
+    # Listings: the document
+    SellerListing:
+      type: object
+      description: |
+        A listing as its seller sees it: every detail the seller can edit, grouped into the
+        sections of the listing form, and where the listing stands.
+      required:
+        - id
+        - status
+        - revision
+        - version
+        - draft_step
+        - title
+        - is_demo
+        - authority
+        - identification
+        - specification
+        - history
+        - collection
+        - reserve
+        - terms
+        - findings
+        - service_records
+        - disclosures
+        - completeness
+        - reviews
+        - auction
+        - settlement_id
+        - relisted_from_listing_id
+        - actions
+        - closed_reason
+        - created_at
+        - updated_at
+        - submitted_at
+        - approved_at
+        - frozen_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ListingStatus' }
+        revision:
+          type: integer
+          minimum: 0
+          description: How many times the listing has been submitted. Zero for a draft that never was.
+        version:
+          type: integer
+          minimum: 1
+          description: Increases with every saved change. Send it back with each change as the optimistic lock.
+        draft_step: { type: string, nullable: true, description: The step of the listing form the seller last reached. }
+        title:
+          type: string
+          nullable: true
+          description: 'The vehicle name: year, make, model and trim. Null until year, make and model are known.'
+        is_demo: { type: boolean }
+        authority: { $ref: '#/components/schemas/ListingAuthority' }
+        identification: { $ref: '#/components/schemas/ListingIdentification' }
+        specification: { $ref: '#/components/schemas/ListingSpecification' }
+        history: { $ref: '#/components/schemas/ListingHistory' }
+        collection: { $ref: '#/components/schemas/ListingCollection' }
+        reserve: { $ref: '#/components/schemas/ListingReserve' }
+        terms: { $ref: '#/components/schemas/ListingTerms' }
+        findings:
+          type: array
+          description: The Condition index, ordered by `seq`.
+          items: { $ref: '#/components/schemas/SellerFinding' }
+        service_records:
+          type: array
+          description: Newest first.
+          items: { $ref: '#/components/schemas/SellerServiceRecord' }
+        disclosures:
+          type: array
+          items: { $ref: '#/components/schemas/SellerDisclosure' }
+        completeness: { $ref: '#/components/schemas/ListingCompleteness' }
+        reviews:
+          type: array
+          description: The review history, newest first. Empty until staff have decided a submission.
+          items: { $ref: '#/components/schemas/ListingReview' }
+        auction:
+          description: The lot, once its auction is published. Null before that, including while staff prepare the auction.
+          oneOf:
+            - $ref: '#/components/schemas/SellerAuctionSummary'
+            - $ref: '#/components/schemas/NullValue'
+        settlement_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The settlement of the sale, once the lot has sold. Read it with `GET /v1/me/settlements/{id}`.
+        relisted_from_listing_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The earlier listing of the same vehicle that this one was started from.
+        actions:
+          type: object
+          description: What the seller can do with the listing now. Each flag matches the operation of the same name.
+          required: [edit, delete, submit, resubmit, withdraw, relist]
+          additionalProperties: false
+          properties:
+            edit: { type: boolean }
+            delete: { type: boolean }
+            submit: { type: boolean, description: True for a draft. Submitting may still fail validation. }
+            resubmit: { type: boolean }
+            withdraw: { type: boolean }
+            relist: { type: boolean }
+        closed_reason:
+          type: string
+          nullable: true
+          description: Why the listing ended, when it was withdrawn, rejected or cancelled.
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        submitted_at: { type: string, format: date-time, nullable: true }
+        approved_at: { type: string, format: date-time, nullable: true }
+        frozen_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the auction was published and the listing froze.
+      example:
+        id: 5d2c8e1a-9f47-4b36-a0c5-3e7b1d9f6a42
+        status: in_auction
+        revision: 1
+        version: 14
+        draft_step: review
+        title: 2022 Honda Civic RS
+        is_demo: true
+        authority:
+          authority_to_sell: registered_owner
+          owners_count: 1
+          ownership_notes: Bought new by the seller in 2022.
+        identification:
+          chassis_number_masked: "******204531"
+          registration_number_masked: "****234"
+          registration_region: Punjab
+          registration_year: 2022
+          registration_status: registered
+        specification:
+          make: Honda
+          model: Civic
+          trim: RS
+          year: 2022
+          body_type: sedan
+          fuel_type: petrol
+          transmission: cvt
+          drivetrain: fwd
+          engine_cc: 1498
+          exterior_color: Meteoroid Grey
+          interior_color: Black with red stitching
+          seats: 5
+          assembly: local
+          mileage_km: 38400
+        history:
+          accident_history: declared
+          lien_status: none_declared
+          service_history_summary: Serviced by the authorised dealer every 10,000 km. Last service at 36,900 km.
+          seller_description: Used for the daily commute and garaged at night. Selling because I am moving abroad.
+          known_faults_summary: Stone chips on the front bumper, kerb rash on one wheel and an incomplete tool kit.
+        collection:
+          pickup_city: Lahore
+          pickup_address: House 27, Street 4, Phase 5, DHA, Lahore
+          viewing_available: true
+          viewing_notes: Weekday evenings in Lahore, by appointment.
+        reserve:
+          reserve_choice: reserve
+          reserve: { amount: "8400000.00", currency: PKR }
+          proposed_opening_bid: { amount: "7900000.00", currency: PKR }
+          proposed_start_at: "2026-12-17T13:00:00Z"
+          proposed_duration_days: 7
+          estimate_sale_price: { amount: "8475000.00", currency: PKR }
+        terms:
+          current: { kind: seller_terms, version: 0.1-draft, title: Seller Terms, needs_legal_review: true }
+          accepted_version: 0.1-draft
+          accepted_at: "2026-12-10T09:40:00Z"
+        findings:
+          - id: 8d2a5f1c-3e79-4b06-9c4d-6a1f7e3b5c28
+            seq: 1
+            area: Boot
+            finding: Tool kit incomplete
+            severity: info
+            description: null
+            source: seller_statement
+            closeup_asset_id: null
+            context_asset_id: null
+            marker: null
+            editable: false
+          - id: 1f6e3c8a-7b42-4d95-8a0f-2c9e5b7d1a34
+            seq: 2
+            area: Left rear door
+            finding: Paint scratch
+            severity: minor
+            description: About 12 cm, through the clear coat, not to metal.
+            source: independent_inspection
+            closeup_asset_id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c03
+            context_asset_id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c02
+            marker: { x: 0.62, y: 0.55 }
+            editable: false
+        service_records:
+          - id: b4c9e2f7-6a13-4d58-a7e0-9f3c1b5d8a46
+            serviced_on: "2026-09-14"
+            odometer_km: 36900
+            provider: Authorised Honda dealer, Lahore
+            summary: Scheduled service with engine oil, oil filter and cabin filter.
+            source: document_seen
+            evidence_asset_id: 9c5e1a7d-2f84-4b30-8d6a-3e7f0b4c2a59
+            editable: false
+        disclosures:
+          - id: e7a3d1b5-9c62-4f48-b5a1-0d8e6c2f4b73
+            kind: repaint
+            occurred_on: null
+            description: Rear bumper, right corner, refinished after a parking scrape in 2024.
+            source: seller_statement
+            editable: false
+        completeness:
+          complete: true
+          sections:
+            authority: { complete: true, missing: [] }
+            identification: { complete: true, missing: [] }
+            specification: { complete: true, missing: [] }
+            history: { complete: true, missing: [] }
+            photos: { complete: true, missing: [] }
+            condition: { complete: true, missing: [] }
+            collection: { complete: true, missing: [] }
+            reserve: { complete: true, missing: [] }
+        reviews:
+          - revision: 1
+            decision: approved
+            reason: Complete and consistent with the documents supplied.
+            items: []
+            decided_at: "2026-12-12T07:25:00Z"
+        auction:
+          lot:
+            auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+            lot_number: 24
+            slug: 024-2022-honda-civic-rs
+            title: 2022 Honda Civic RS
+            year: 2022
+            make: Honda
+            model: Civic
+            trim: RS
+            city: Lahore
+            mileage_km: 38400
+            transmission: cvt
+            fuel_type: petrol
+            body_type: sedan
+            cover:
+              id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c01
+              alt: 2022 Honda Civic RS in Meteoroid Grey, front three-quarter view
+              caption: null
+              category: exterior
+              slot: front_three_quarter
+              width: 1920
+              height: 1280
+              placeholder_color: "#5B6064"
+              is_illustrative: true
+              credit: { author: Example Photographer, license: CC BY-SA 4.0, source_url: "https://commons.wikimedia.org/wiki/File:Example.jpg" }
+              sources:
+                - { url: "https://media.alder.example/lots/024/front-three-quarter-640.webp", width: 640, height: 427 }
+                - { url: "https://media.alder.example/lots/024/front-three-quarter-1920.webp", width: 1920, height: 1280 }
+            phase: live
+            display_price: { kind: current_bid, amount: { amount: "8450000.00", currency: PKR } }
+            bid_count: 14
+            reserve_status: reserve_met
+            starts_at: "2026-12-17T13:00:00Z"
+            ends_at: "2026-12-24T13:00:00Z"
+            extended: false
+            result: null
+            closed_at: null
+            watching: false
+            is_demo: true
+          pending_questions: 1
+          open_viewing_requests: 1
+        settlement_id: null
+        relisted_from_listing_id: null
+        actions: { edit: false, delete: false, submit: false, resubmit: false, withdraw: false, relist: false }
+        closed_reason: null
+        created_at: "2026-12-09T15:20:00Z"
+        updated_at: "2026-12-12T07:25:00Z"
+        submitted_at: "2026-12-10T09:40:00Z"
+        approved_at: "2026-12-12T07:25:00Z"
+        frozen_at: "2026-12-14T06:00:00Z"
+    SellerListingSummary:
+      type: object
+      description: A listing as it appears in the seller's list.
+      required:
+        - id
+        - status
+        - revision
+        - title
+        - cover
+        - complete
+        - open_change_requests
+        - auction
+        - settlement_id
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ListingStatus' }
+        revision: { type: integer, minimum: 0 }
+        title:
+          type: string
+          nullable: true
+          description: The vehicle name. Null until year, make and model are known.
+        cover:
+          description: The front three-quarter photograph once it is processed, otherwise the first processed photograph. Null without one.
+          oneOf:
+            - $ref: '#/components/schemas/MediaImage'
+            - $ref: '#/components/schemas/NullValue'
+        complete: { type: boolean, description: True when nothing is missing for submission. }
+        open_change_requests:
+          type: integer
+          minimum: 0
+          description: Number of itemised requests in the latest review while the status is `changes_requested`. Zero otherwise.
+        auction:
+          oneOf:
+            - $ref: '#/components/schemas/SellerAuctionSummary'
+            - $ref: '#/components/schemas/NullValue'
+        settlement_id: { type: string, format: uuid, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      example:
+        id: 2a7f9c4e-6d15-4b83-9e0a-5c1d8f3b7e62
+        status: draft
+        revision: 0
+        title: 2020 Toyota Corolla Altis 1.6 Automatic
+        cover: null
+        complete: false
+        open_change_requests: 0
+        auction: null
+        settlement_id: null
+        created_at: "2026-12-20T12:05:00Z"
+        updated_at: "2026-12-21T16:48:00Z"
+    SellerListingSummaryList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SellerListingSummary' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # Evidence
+    SellerFinding:
+      type: object
+      description: One entry of the Condition index, as the seller sees it.
+      required:
+        - id
+        - seq
+        - area
+        - finding
+        - severity
+        - description
+        - source
+        - closeup_asset_id
+        - context_asset_id
+        - marker
+        - editable
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        seq:
+          type: integer
+          minimum: 1
+          description: Position in the index, assigned by the server.
+        area: { type: string }
+        finding: { type: string }
+        severity: { $ref: '#/components/schemas/FindingSeverity' }
+        description: { type: string, nullable: true }
+        source: { $ref: '#/components/schemas/FindingSource' }
+        closeup_asset_id: { type: string, format: uuid, nullable: true }
+        context_asset_id: { type: string, format: uuid, nullable: true }
+        marker:
+          oneOf:
+            - $ref: '#/components/schemas/FindingMarker'
+            - $ref: '#/components/schemas/NullValue'
+        editable:
+          type: boolean
+          description: True for the seller's own findings while the listing can be edited.
+    FindingInput:
+      type: object
+      required: [area, finding, severity]
+      additionalProperties: false
+      properties:
+        area: { type: string, minLength: 1, maxLength: 120, description: 'Where on the vehicle, for example "Left rear door".' }
+        finding: { type: string, minLength: 1, maxLength: 120, description: 'What it is, for example "Paint scratch".' }
+        severity: { $ref: '#/components/schemas/FindingSeverity' }
+        description: { type: string, nullable: true, minLength: 1, maxLength: 1000 }
+        closeup_asset_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: A photograph of the finding, uploaded to this listing.
+        context_asset_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: A wider photograph that shows where the finding is.
+        marker:
+          description: Needs `context_asset_id`.
+          oneOf:
+            - $ref: '#/components/schemas/FindingMarker'
+            - $ref: '#/components/schemas/NullValue'
+    ListingFindingsInput:
+      type: object
+      required: [version, findings]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1, description: The `version` of the listing the changes were made against. }
+        findings:
+          type: array
+          maxItems: 60
+          items: { $ref: '#/components/schemas/FindingInput' }
+      example:
+        version: 8
+        findings:
+          - area: Front bumper, lower lip
+            finding: Stone chips
+            severity: minor
+            closeup_asset_id: 7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c04
+          - area: Boot
+            finding: Tool kit incomplete
+            severity: info
+    ListingFindingsSaved:
+      type: object
+      required: [version, saved_at, completeness, findings]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        saved_at: { type: string, format: date-time }
+        completeness: { $ref: '#/components/schemas/ListingCompleteness' }
+        findings:
+          type: array
+          description: The whole Condition index, including findings the seller cannot edit.
+          items: { $ref: '#/components/schemas/SellerFinding' }
+    SellerServiceRecord:
+      type: object
+      required: [id, serviced_on, odometer_km, provider, summary, source, evidence_asset_id, editable]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        serviced_on: { type: string, format: date, nullable: true }
+        odometer_km: { type: integer, nullable: true, minimum: 0 }
+        provider: { type: string, nullable: true }
+        summary: { type: string }
+        source: { $ref: '#/components/schemas/ServiceRecordSource' }
+        evidence_asset_id: { type: string, format: uuid, nullable: true }
+        editable: { type: boolean, description: True for the seller's own statements while the listing can be edited. }
+    ServiceRecordInput:
+      type: object
+      required: [summary]
+      additionalProperties: false
+      properties:
+        serviced_on: { type: string, format: date, nullable: true }
+        odometer_km: { type: integer, nullable: true, minimum: 0, maximum: 2000000 }
+        provider: { type: string, nullable: true, minLength: 1, maxLength: 120 }
+        summary: { type: string, minLength: 1, maxLength: 500 }
+        evidence_asset_id: { type: string, format: uuid, nullable: true }
+    ListingServiceRecordsInput:
+      type: object
+      required: [version, service_records]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1, description: The `version` of the listing the changes were made against. }
+        service_records:
+          type: array
+          maxItems: 60
+          items: { $ref: '#/components/schemas/ServiceRecordInput' }
+      example:
+        version: 9
+        service_records:
+          - serviced_on: "2026-09-14"
+            odometer_km: 36900
+            provider: Authorised Honda dealer, Lahore
+            summary: Scheduled service with engine oil, oil filter and cabin filter.
+            evidence_asset_id: 9c5e1a7d-2f84-4b30-8d6a-3e7f0b4c2a59
+    ListingServiceRecordsSaved:
+      type: object
+      required: [version, saved_at, completeness, service_records]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        saved_at: { type: string, format: date-time }
+        completeness: { $ref: '#/components/schemas/ListingCompleteness' }
+        service_records:
+          type: array
+          description: Every service record, including those the seller cannot edit.
+          items: { $ref: '#/components/schemas/SellerServiceRecord' }
+    SellerDisclosure:
+      type: object
+      required: [id, kind, occurred_on, description, source, editable]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/DisclosureKind' }
+        occurred_on: { type: string, format: date, nullable: true }
+        description: { type: string }
+        source: { $ref: '#/components/schemas/DisclosureSource' }
+        editable: { type: boolean, description: True for the seller's own statements while the listing can be edited. }
+    DisclosureInput:
+      type: object
+      required: [kind, description]
+      additionalProperties: false
+      properties:
+        kind: { $ref: '#/components/schemas/DisclosureKind' }
+        occurred_on: { type: string, format: date, nullable: true }
+        description: { type: string, minLength: 1, maxLength: 1000 }
+    ListingDisclosuresInput:
+      type: object
+      required: [version, disclosures]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1, description: The `version` of the listing the changes were made against. }
+        disclosures:
+          type: array
+          maxItems: 40
+          items: { $ref: '#/components/schemas/DisclosureInput' }
+      example:
+        version: 10
+        disclosures:
+          - kind: repaint
+            description: Rear bumper, right corner, refinished after a parking scrape in 2024.
+    ListingDisclosuresSaved:
+      type: object
+      required: [version, saved_at, completeness, disclosures]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        saved_at: { type: string, format: date-time }
+        completeness: { $ref: '#/components/schemas/ListingCompleteness' }
+        disclosures:
+          type: array
+          description: Every disclosure, including those the seller cannot edit.
+          items: { $ref: '#/components/schemas/SellerDisclosure' }
+
+    # Media and preview
+    ListingSlotMedia:
+      type: object
+      required: [slot, assets]
+      additionalProperties: false
+      properties:
+        slot: { $ref: '#/components/schemas/PhotoSlot' }
+        assets:
+          type: array
+          description: The uploads for this slot, in display order. Empty while nothing has been uploaded.
+          items: { $ref: '#/components/schemas/MediaAsset' }
+    SellerListingMedia:
+      type: object
+      required: [slots, other_photos, documents]
+      additionalProperties: false
+      properties:
+        slots:
+          type: array
+          description: Every guided photo slot, in capture order.
+          items: { $ref: '#/components/schemas/ListingSlotMedia' }
+        other_photos:
+          type: array
+          description: Photographs and public documents that fill no guided slot, such as close-ups of findings, by category and order.
+          items: { $ref: '#/components/schemas/MediaAsset' }
+        documents:
+          type: array
+          description: |
+            Private documents: the ownership document, the owner's authority, inspection
+            reports and service evidence. They are never published.
+          items: { $ref: '#/components/schemas/MediaAsset' }
+    SellerListingPreview:
+      type: object
+      description: |
+        `LotDetail` as buyers would see it, for the seller of the listing. Every property
+        of `LotDetail` is here under the same name, with the same schema and meaning. The
+        five that only a published auction can supply (`auction_id`, `lot_number`, `slug`,
+        `state` and `canonical_path`) are null until then, all together. Once the auction
+        is published the object, without `listing_id` and `images_awaiting_review`, is a
+        valid `LotDetail`.
+      required:
+        - listing_id
+        - auction_id
+        - lot_number
+        - slug
+        - title
+        - is_demo
+        - vehicle
+        - history
+        - seller
+        - media
+        - condition
+        - verification_labels
+        - viewing
+        - state
+        - terms
+        - buyer_terms
+        - questions_count
+        - canonical_path
+        - images_awaiting_review
+      additionalProperties: false
+      properties:
+        listing_id: { type: string, format: uuid }
+        auction_id: { type: string, format: uuid, nullable: true }
+        lot_number: { type: integer, nullable: true, minimum: 1 }
+        slug: { type: string, nullable: true, pattern: '^[0-9]{3,}(-[a-z0-9]+)+$' }
+        title: { type: string }
+        is_demo: { type: boolean }
+        vehicle: { $ref: '#/components/schemas/VehicleSpecs' }
+        history: { $ref: '#/components/schemas/VehicleHistory' }
+        seller: { $ref: '#/components/schemas/LotSeller' }
+        media: { $ref: '#/components/schemas/LotMedia' }
+        condition: { $ref: '#/components/schemas/LotCondition' }
+        verification_labels:
+          type: array
+          description: The checks staff have completed for this listing so far.
+          items: { $ref: '#/components/schemas/VerificationLabel' }
+        viewing: { $ref: '#/components/schemas/LotViewing' }
+        state:
+          description: The public state of the auction. Null until the listing's auction is published.
+          oneOf:
+            - $ref: '#/components/schemas/AuctionState'
+            - $ref: '#/components/schemas/NullValue'
+        terms:
+          description: The commercial terms the auction was published with or, before publication, those in force now.
+          allOf:
+            - $ref: '#/components/schemas/LotTerms'
+        buyer_terms:
+          description: The buyer terms the auction was published with or, before publication, those in force now.
+          allOf:
+            - $ref: '#/components/schemas/TermsDocumentRef'
+        questions_count: { type: integer, minimum: 0, description: Number of published questions. Zero before publication. }
+        canonical_path: { type: string, nullable: true, pattern: '^/lots/[0-9]{3,}(-[a-z0-9]+)+$' }
+        images_awaiting_review:
+          type: integer
+          minimum: 0
+          description: Images in `media` that staff have not published yet. The seller sees them here before redaction; buyers do not see them at all.
+
+    # Questions and viewing requests, seller side
+    SellerQuestion:
+      type: object
+      description: A published question about one of the seller's lots. The person who asked is never identified.
+      required: [id, lot, body, asked_by, asked_at, answer, can_answer]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        lot: { $ref: '#/components/schemas/LotRef' }
+        body: { type: string }
+        asked_by:
+          type: string
+          pattern: '^(Bidder( [1-9][0-9]*)?|Member)$'
+          description: The asker's alias in this auction, or `Bidder` or `Member` when they have none.
+        asked_at: { type: string, format: date-time }
+        answer:
+          type: object
+          nullable: true
+          description: The answer given, whatever its moderation status. Null while there is none.
+          required: [body, status, answered_by_role, answered_at]
+          additionalProperties: false
+          properties:
+            body: { type: string }
+            status:
+              description: Only a `published` answer is public.
+              allOf:
+                - $ref: '#/components/schemas/QuestionStatus'
+            answered_by_role: { $ref: '#/components/schemas/QuestionAnswerRole' }
+            answered_at: { type: string, format: date-time }
+        can_answer:
+          type: boolean
+          description: True while the auction is open and the question has no answer, or only a rejected one.
+      example:
+        id: 3e8b1f72-6c4d-4b9a-a1e5-7d2c9f0b6a13
+        lot:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+        body: Has the timing chain ever been inspected or replaced?
+        asked_by: Bidder 2
+        asked_at: "2026-12-19T15:04:11Z"
+        answer:
+          body: It was checked at the 30,000 km service and needed no work. The invoice is in the service records.
+          status: pending
+          answered_by_role: seller
+          answered_at: "2026-12-19T18:22:40Z"
+        can_answer: false
+    SellerQuestionList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SellerQuestion' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    QuestionAnswerInput:
+      type: object
+      required: [body]
+      additionalProperties: false
+      properties:
+        body: { type: string, minLength: 1, maxLength: 2000 }
+      example:
+        body: It was checked at the 30,000 km service and needed no work. The invoice is in the service records.
+    SellerViewingRequest:
+      type: object
+      description: A request to view the seller's vehicle. The person asking is never identified to the seller.
+      required: [id, lot, requested_by, preferred_window, message, status, response_note, responded_at, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        lot: { $ref: '#/components/schemas/LotRef' }
+        requested_by:
+          type: string
+          pattern: '^(Bidder( [1-9][0-9]*)?|Member)$'
+          description: The requester's alias in this auction, or `Bidder` or `Member` when they have none.
+        preferred_window: { type: string }
+        message: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/ViewingRequestStatus' }
+        response_note: { type: string, nullable: true }
+        responded_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+      example:
+        id: e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b
+        lot:
+          auction_id: 0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24
+          lot_number: 24
+          slug: 024-2022-honda-civic-rs
+          title: 2022 Honda Civic RS
+        requested_by: Bidder
+        preferred_window: Saturday or Sunday morning, any time before noon
+        message: I would like to bring my own mechanic.
+        status: requested
+        response_note: null
+        responded_at: null
+        created_at: "2026-12-22T16:45:00Z"
+    SellerViewingRequestList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SellerViewingRequest' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    ViewingResponseInput:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [confirmed, declined, cancelled]
+          description: The status to give the request.
+        response_note:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: A reply for the buyer, such as when and where to meet. Only the buyer, the seller and staff can read it.
+      example:
+        status: confirmed
+        response_note: Saturday at 11:00 works. Meet me at the gate of Phase 5 and I will bring the service book.

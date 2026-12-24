@@ -16,6 +16,7 @@ internal/fees/              the one fee calculator (bids, quotes, statements, es
 internal/<domain>/          identity, media, vehicles, auctions, bidding, settlement,
                             notifications, admin
 internal/app/               wiring: builds dependencies, registers every domain
+internal/seed/              the local demo data (alder seed); see section 9
 config/                     market.json, legal/*.md (embedded by Go, imported by web)
 db/migrations/              goose SQL migrations (embedded)
 api/src/*.yaml              OpenAPI fragments  ->  api/openapi.yaml (bundled, committed)
@@ -171,10 +172,13 @@ terms version the request must carry `accept_terms_version`; the acceptance is r
 `POST /v1/auctions/{id}/bids` with header `Idempotency-Key` and body `{quote_id, amount}`.
 One PostgreSQL transaction:
 
-1. `SELECT ... FROM auctions WHERE id = $1 FOR UPDATE`.
-2. Look up `bid_commands (user_id, idempotency_key)`. If found and the request hash
-   matches, return the stored status and body unchanged. If found with a different hash,
-   reject with `idempotency_key_reused` (422). This happens before any state check.
+1. Look up `bid_commands (user_id, idempotency_key)` under a lock on the key. If found and
+   the request hash matches, return the stored status and body unchanged. If found with a
+   different hash, reject with `idempotency_key_reused` (422). This happens before any
+   state check.
+2. `SELECT ... FROM auctions WHERE id = $1 FOR UPDATE`, then the bidder's account and
+   approval `FOR SHARE`, so that a suspension is either seen or waits. Every transaction
+   that needs both locks the auction first, then the accounts of its parties, by id.
 3. `SELECT clock_timestamp()` -> `decision_time`.
 4. Auction state: status in (`scheduled`,`live`) and `starts_at <= decision_time < ends_at`,
    else `auction_not_started` / `auction_closed` / `auction_cancelled`.
@@ -221,6 +225,8 @@ Workers poll (about every 500 ms) and are idempotent:
   `closed`, enqueue outcome notifications. A bid that extended the deadline while the
   closer waited simply leaves the auction open. Overdue auctions are recovered at start-up
   by the same loop.
+- A lot whose row stays locked for two seconds, or that fails to close, is left for the
+  next pass and never holds up the others.
 
 ### 5.4 Live updates
 
@@ -278,20 +284,28 @@ Public: `/`, `/auctions` (live), `/auctions/upcoming`, `/results`, `/lots/[slug]
 Auth: `/sign-in`, `/sign-up`, `/recover`, `/recover/reset`, `/verify/email`, `/verify/contact`.
 
 Buyer: `/watchlist`, `/account`, `/account/bids`, `/account/saved-searches`,
-`/account/wins`, `/account/wins/[id]`, `/account/invoices/[id]`, `/account/notifications`,
-`/account/settings`, `/account/security`, `/account/bidder-approval`.
+`/account/wins`, `/account/wins/[id]`, `/account/invoices/[id]`, `/account/viewings`,
+`/account/notifications`, `/account/settings`, `/account/security`,
+`/account/bidder-approval`.
 
-Seller: `/selling`, `/selling/profile`, `/selling/payout`, `/selling/listings/new`,
-`/selling/listings/[id]`, `/selling/listings/[id]/edit/[step]`, `/selling/sales/[id]`,
+Seller: `/selling`, `/selling/profile`, `/selling/team`, `/selling/payout`,
+`/selling/listings`, `/selling/listings/new`, `/selling/listings/[id]`,
+`/selling/listings/[id]/edit/[step]`, `/selling/listings/[id]/questions`,
+`/selling/listings/[id]/viewing-requests`, `/selling/sales`, `/selling/sales/[id]`,
 `/selling/statements/[id]`.
 
-Staff: `/admin`, `/admin/reviews/sellers`, `/admin/reviews/bidders`,
-`/admin/reviews/listings`, `/admin/reviews/listings/[id]`, `/admin/auctions`,
-`/admin/auctions/[id]`, `/admin/questions`, `/admin/cases`, `/admin/cases/[id]`,
-`/admin/settlements`, `/admin/settlements/[id]`, `/admin/approvals`, `/admin/records`,
-`/admin/users/[id]`, `/admin/audit`, `/admin/staff`.
+Staff: `/admin`, `/admin/sellers`, `/admin/bidders`, `/admin/listings`, `/admin/auctions`,
+`/admin/auctions/new`, `/admin/questions`, `/admin/flags`, `/admin/cases`,
+`/admin/approvals`, `/admin/payout-destinations`, `/admin/settlements`,
+`/admin/reconciliation`, `/admin/search`, `/admin/users`, `/admin/staff`, `/admin/audit`.
+A queue whose records have a page of their own keeps it below the queue
+(`/admin/cases/[id]`).
 
-Local only: `/dev`, `/dev/mailbox`, `/dev/accounts`, `/dev/styleguide`.
+Local only: `/dev`, `/dev/accounts`, `/dev/mailbox`, `/dev/sandbox-payments/[token]`,
+`/dev/styleguide`, `/dev/lot`, `/dev/bidding`. They answer 404 anywhere else.
+
+`web/e2e/every-page.spec.ts` follows every link each kind of person is shown and checks the
+pages it reaches.
 
 ### Display rules
 
@@ -317,7 +331,107 @@ Environment variables are documented in `.env.example`. Local defaults: `APP_ENV
 ## 9. Demo data
 
 All demo records are flagged `is_demo`, use `@demo.alder.example` addresses and are created
-only by `alder seed` with `APP_ENV=local`. Times are relative to the moment of seeding.
-The fixed acceptance lot: **Lot 024, 2022 Honda Civic RS, Lahore, 38,400 km**, live, current
-bid PKR 8,450,000, increment PKR 25,000, buyer fee 1%. The inventory list is in
-`seed/demo/inventory.json`.
+only by `alder seed` (`internal/seed`) with `APP_ENV=local` and `DEMO_MODE=true`, on a
+database that is migrated, bootstrapped and has no accounts. Times are relative to the
+moment of seeding. The fixed acceptance lot: **Lot 024, 2022 Honda Civic RS, Lahore,
+38,400 km**, live, current bid PKR 8,450,000, increment PKR 25,000, buyer fee 1%. The
+inventory list is in `seed/demo/inventory.json`, the images in `seed/demo/media`.
+
+- `make demo-reset` recreates the database named in `DATABASE_URL`, migrates, bootstraps
+  and seeds it. It refuses every host but `localhost` and `127.0.0.1` and every `APP_ENV`
+  but `local`. The files of earlier seeds, about 100 MB each, stay below `STORAGE_FS_ROOT`.
+- Every member signs in with the password `alder-demo-2026`. Staff have none; enter them,
+  or anyone else, through the demo sign-in at `/dev/accounts`.
+- The history is written with the domains' own queries and rules and passes every trigger;
+  what has to have happened a moment ago is done by the application itself.
+- Lots 15 and 16 exist for the operations area: a sale in dispute and a sale whose payment
+  is overdue. Lot 29 closes about two minutes after the seed ends.
+
+## 10. Decisions after the foundation (binding; overrides earlier sections where they differ)
+
+**Names that changed.** `pg.Now` is `pg.ClockNow`. `authn.RequireVerified` is
+`authn.RequireVerifiedEmail` / `authn.RequireVerifiedContact`. Every domain `Module`
+satisfies `platform.Module`; the optional seams are `platform.LiveFeeder`,
+`platform.ApprovalExecutors` and `platform.CaseResolvers`. Tests that use the kit live in
+the external package `<domain>_test` (the kit imports `internal/app`, which imports every
+domain); use `export_test.go` for internals. Demo facilities are registered when
+`config.DemoEnabled()` is true: `APP_ENV` local or test with `DEMO_MODE=true`, never
+staging or production.
+
+**The contract decides ownership.** Every operation in `api/openapi.yaml` is implemented
+by the domain named in its tag (`api/README.md`, "Operation index"). Problem codes, status
+codes and field names in the contract are authoritative. A domain may correct the
+description or schema of its own operations in `api/src/*.yaml`; it never edits another
+domain's operations.
+
+**Public projection.** `internal/lotview` is the only code that builds public lot data
+(`AuctionState`, `LotRef`, `LotCard`, `LotDetail`, `PublicBid`, `MediaImage`). Every
+domain that returns one of these shapes calls it. It reads the views `public_auctions`,
+`public_listings`, `public_bids` and published media only. Bidder aliases are
+`"Bidder <alias_no>"`.
+
+**Accounts.** A suspended or closed account cannot sign in (`403 account_suspended` once
+the credentials are accepted) and its sessions are revoked. The softer tools are the
+bidder profile and seller profile statuses: a person whose bidder approval is suspended
+can sign in and complete an open settlement but cannot bid.
+
+**CSRF.** Signed-in requests: `X-CSRF-Token` derived from the session's `csrf_secret`.
+Requests without a session: a double-submit pair. `GET /v1/session` sets the cookie
+`alder_csrf` (random, HttpOnly, SameSite=Lax, Secure with `COOKIE_SECURE`) for a visitor
+and returns `csrf_token` = base64url(HMAC-SHA256(key derived from `URL_SIGNING_KEY`,
+`"anon-csrf:" + cookie`)). `authn.VerifyCSRF` requires the matching header on every unsafe
+request without a session, except `/v1/webhooks/`. `http.CrossOriginProtection` stays in
+front of both.
+
+**Session.** `Session.permissions` lists `authz.Permissions(roles)` so the staff interface
+can hide what the server would refuse. The server still checks every action.
+
+**Fresh verification.** A passkey assertion is sufficient on its own. A password is
+sufficient only for an account without a confirmed TOTP factor; with one, the code is
+required as well. Staff always have a second factor.
+
+**Money never moves on a case decision.** A dispute or default outcome that owes a refund
+cancels the settlement and records the refund as due. Only `refunds.issue` with fresh
+verification issues it (`refundAdminSettlement`), through the payment provider interface.
+A payout "release" records a transfer finance has made; it needs the seller's active
+destination, which itself needs a two-person approval. The runner-up is never charged.
+
+**Deposits.** Disabled. `market.Load` refuses `deposit.enabled = true` until a hold
+implementation exists; the bid blocker `deposit_required` stays reserved.
+
+**Listing lifecycle columns.** `listings.status`, `frozen_at` and `closed_reason` are also
+written by `bidding`: publication freezes the listing and sets `in_auction`; closing sets
+`completed`; cancellation sets `cancelled`. Everything else on `listings` is `vehicles`'.
+
+**Contact details in public text.** `vehicles` refuses submission while a public free-text
+field (`seller_description`, `known_faults_summary`, `ownership_notes`,
+`service_history_summary`, `viewing_notes`, question and answer text in `auctions`)
+contains a phone number, email address or URL, and reviewers see the same check as a
+blocker.
+
+**Media renditions.** `media_assets.derivatives` is
+`[{"w":1600,"h":1200,"key":"listings/<listing>/<asset>/1600.jpg","bytes":123456,"format":"jpeg"}]`,
+widest first; keys are in the public bucket and are served through `Blob.PublicURL(key)`.
+Originals stay in the private bucket. An image is published only when it is scanned,
+re-encoded without metadata and its redaction is reviewed (`not_required` or `redacted`).
+Automatic number-plate detection is not implemented: redaction boxes are drawn by the
+uploader or a reviewer and burned into every public rendition.
+
+**Live channels.** PostgreSQL `NOTIFY auction_events` carries
+`{"auction_id":"…","version":n}`; `bidding` bridges it to the hub topic
+`auction:<auction_id>`. `NOTIFY user_events` carries
+`{"user_id":"…","event":"bid_standing"|"notification","data":{…}}` with `data` shaped as the
+contract's `UserStreamBidStanding` / `UserStreamNotification`; `bidding` and
+`notifications` publish it inside their transactions and `notifications` bridges it to the
+hub topic `user:<user_id>`. Both bridges resynchronise by polling after a reconnect.
+
+**Job kinds shared between domains.** `notification.dispatch` (payload `notify.Notice`,
+handled by `notifications`); `media.publish_listing` (payload `{"listing_id":"…"}`,
+enqueued by `vehicles` on approval, handled by `media`); `auction.published` (payload
+`{"auction_id":"…"}`, enqueued by `bidding`, handled by `auctions` for saved-search
+alerts).
+
+**New migrations.** Numbered in sequence without gaps after the last file in
+`db/migrations`, each with a tested `Down` and ending with
+`SELECT alder_apply_app_grants();`. Readiness compares versions, so a gap would make a
+database look out of date. A migration that has been applied anywhere is never edited.

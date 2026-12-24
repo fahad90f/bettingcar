@@ -107,7 +107,7 @@ CREATE INDEX recovery_codes_user_idx ON recovery_codes (user_id);
 CREATE TABLE auth_tokens (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  purpose     text NOT NULL CHECK (purpose IN ('email_verify','password_reset','phone_otp','email_change')),
+  purpose     text NOT NULL CHECK (purpose IN ('email_verify','password_reset','phone_otp','email_change','mfa_login')),
   token_hash  bytea NOT NULL,
   target      text,                         -- the address or number being verified
   return_path text,                         -- same-site relative path to return to afterwards

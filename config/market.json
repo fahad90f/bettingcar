@@ -36,6 +36,7 @@
     "extension_seconds": 120,
     "bid_unit_minor": 100,
     "quote_ttl_seconds": 120,
+    "high_bid": { "from_minor": 1000000000, "verified_within_seconds": 3600 },
     "default_increment_ladder": [
       { "up_to_minor": 100000000, "increment_minor": 500000 },
       { "up_to_minor": 300000000, "increment_minor": 1000000 },

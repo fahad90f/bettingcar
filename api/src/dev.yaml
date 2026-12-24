@@ -1,0 +1,377 @@
+# Local development and demonstration helpers: the mailbox of captured messages, the
+# seeded demo accounts and the demo sign-in.
+#
+# The operations carry the tag of the domain that implements them, `identity`, which is
+# declared in identity.yaml. The routes are registered only when APP_ENV=local and
+# DEMO_MODE=true.
+#
+# Schemas defined here: DevMailboxMessageSummary, DevMailboxMessage,
+# DevMailboxMessageList, DevDemoAccount, DevDemoAccounts, DevDemoLoginInput,
+# DevDemoLoginResult.
+paths:
+  /v1/dev/mailbox:
+    get:
+      operationId: listDevMailbox
+      tags: [identity]
+      summary: List the emails and text messages captured locally, newest first
+      description: |
+        With the `capture` mail and SMS drivers nothing leaves the machine: every
+        message the application would have sent is stored and shown here instead.
+        Nothing in this list was delivered to anyone.
+
+        Each message comes with the links and the one-time codes found in its text, so
+        that a verification or a password reset can be finished by hand or by an
+        end-to-end test.
+
+        Registered only when `APP_ENV=local` and `DEMO_MODE=true`.
+      security: []
+      parameters:
+        - name: channel
+          in: query
+          schema: { $ref: '#/components/schemas/MessageChannel' }
+        - name: to
+          in: query
+          description: Only messages to this email address or phone number, compared exactly and without regard to letter case.
+          schema: { type: string, minLength: 3, maxLength: 254 }
+          example: new.buyer@demo.alder.example
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of captured messages.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DevMailboxMessageList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404':
+          description: The route is not registered in this environment.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/dev/mailbox/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Identifier of a captured message.
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getDevMailboxMessage
+      tags: [identity]
+      summary: Get one captured message with its full text
+      description: |
+        The message as it would have been sent: the plain text and, for an email that
+        has one, the HTML part.
+
+        Registered only when `APP_ENV=local` and `DEMO_MODE=true`.
+      security: []
+      responses:
+        '200':
+          description: The captured message.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DevMailboxMessage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404':
+          description: No such message, or the route is not registered in this environment.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/dev/demo-accounts:
+    get:
+      operationId: listDevDemoAccounts
+      tags: [identity]
+      summary: List the seeded demo accounts by role
+      description: |
+        The accounts `alder seed` creates, grouped as buyers, sellers and staff, each
+        with a line saying what it is for. Every one of them is flagged as a demo
+        account and uses a `@demo.alder.example` address. Sign in as one with
+        `signInAsDemoAccount`.
+
+        Registered only when `APP_ENV=local` and `DEMO_MODE=true`.
+      security: []
+      responses:
+        '200':
+          description: The demo accounts.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DevDemoAccounts' }
+        '404':
+          description: The route is not registered in this environment.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/dev/demo-login:
+    post:
+      operationId: signInAsDemoAccount
+      tags: [identity]
+      summary: Sign in as a seeded demo account
+      description: |
+        Starts a session for a demo account without its password, and sets the session
+        cookie. Any session the browser already has is replaced. Read
+        `GET /v1/session` afterwards for the account and the CSRF token, as after an
+        ordinary sign-in.
+
+        For a staff account the session's second factor is recorded as satisfied by
+        the `demo` method, so the staff console can be used without an authenticator.
+        The session is marked as a demo sign-in, and the audit log shows it as such.
+
+        Only accounts created by the seed and flagged as demo can be entered this way:
+        any other address is refused with `422 not_a_demo_account`, whether or not an
+        account exists for it.
+
+        No session is needed. As with any POST, the request needs the `X-CSRF-Token`
+        header (the session's token, or a visitor's from `GET /v1/session`), and one
+        sent by another site is refused: `403`.
+
+        Registered only when `APP_ENV=local` and `DEMO_MODE=true`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DevDemoLoginInput' }
+      responses:
+        '200':
+          description: The session was started and its cookie set.
+          headers:
+            Set-Cookie:
+              description: The session cookie, `alder_session`. It is HttpOnly.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DevDemoLoginResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: The route is not registered in this environment.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  schemas:
+    # Mailbox
+    DevMailboxMessageSummary:
+      type: object
+      description: A message the application would have sent, captured locally instead.
+      required: [id, channel, to, template, subject, preview, links, codes, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        channel: { $ref: '#/components/schemas/MessageChannel' }
+        to: { type: string, description: The email address or phone number the message was addressed to. }
+        template:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*$'
+          description: The template the message was rendered from, for example `email_verify`.
+        subject: { type: string, nullable: true, description: Null for a text message. }
+        preview: { type: string, maxLength: 200, description: The start of the plain text. }
+        links:
+          type: array
+          description: Every link found in the message, in the order they appear. A verification or reset link is among them.
+          items: { type: string, format: uri }
+        codes:
+          type: array
+          description: Every one-time code found in the message.
+          items: { type: string, pattern: '^[0-9]{4,8}$' }
+        created_at: { type: string, format: date-time }
+      example:
+        id: d98c6110-e814-4077-8ed9-d39dc6f52bc8
+        channel: email
+        to: new.buyer@demo.alder.example
+        template: email_verify
+        subject: Confirm your email address
+        preview: Hello Danish, please confirm your email address to finish setting up your account.
+        links:
+          - "http://localhost:3000/verify/email?token=demo-token-shown-only-in-the-local-mailbox"
+        codes: []
+        created_at: "2026-12-23T10:58:41Z"
+    DevMailboxMessage:
+      type: object
+      description: A captured message with its full text.
+      required: [id, channel, to, template, subject, preview, links, codes, body_text, body_html, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        channel: { $ref: '#/components/schemas/MessageChannel' }
+        to: { type: string }
+        template: { type: string, pattern: '^[a-z][a-z0-9_]*$' }
+        subject: { type: string, nullable: true }
+        preview: { type: string, maxLength: 200 }
+        links:
+          type: array
+          items: { type: string, format: uri }
+        codes:
+          type: array
+          items: { type: string, pattern: '^[0-9]{4,8}$' }
+        body_text: { type: string, description: The plain text of the message. }
+        body_html: { type: string, nullable: true, description: 'The HTML part of an email. Null when it has none, and for a text message.' }
+        created_at: { type: string, format: date-time }
+      example:
+        id: ec67a03e-dd50-45dd-be32-da3273e4a6f9
+        channel: sms
+        to: "+923005550199"
+        template: phone_otp
+        subject: null
+        preview: Your Alder verification code is 482913. It expires in 10 minutes.
+        links: []
+        codes: ["482913"]
+        body_text: Your Alder verification code is 482913. It expires in 10 minutes.
+        body_html: null
+        created_at: "2026-12-23T10:59:12Z"
+    DevMailboxMessageList:
+      type: object
+      required: [items, page]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DevMailboxMessageSummary' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # Demo accounts
+    DevDemoAccount:
+      type: object
+      description: A seeded demo account. It exists only in a local demo database.
+      required: [email, display_name, city, summary, bidder_status, seller_status, seller_type, staff_roles]
+      additionalProperties: false
+      properties:
+        email: { type: string, format: email, description: Always a `@demo.alder.example` address. }
+        display_name: { type: string }
+        city: { type: string, nullable: true }
+        summary: { type: string, description: What the account is set up to demonstrate. }
+        bidder_status:
+          description: Null when the account has no bidder profile.
+          oneOf:
+            - $ref: '#/components/schemas/BidderStatus'
+            - $ref: '#/components/schemas/NullValue'
+        seller_status:
+          description: Null when the account has no seller profile.
+          oneOf:
+            - $ref: '#/components/schemas/SellerStatus'
+            - $ref: '#/components/schemas/NullValue'
+        seller_type:
+          description: Null when the account has no seller profile.
+          oneOf:
+            - $ref: '#/components/schemas/SellerType'
+            - $ref: '#/components/schemas/NullValue'
+        staff_roles:
+          type: array
+          description: Empty for a buyer or seller account.
+          items: { $ref: '#/components/schemas/StaffRole' }
+      example:
+        email: ayesha.buyer@demo.alder.example
+        display_name: Ayesha Khan
+        city: Lahore
+        summary: Approved bidder who has not bid on Lot 024 yet, so she can place the next bid of PKR 8,475,000.
+        bidder_status: approved
+        seller_status: null
+        seller_type: null
+        staff_roles: []
+    DevDemoAccounts:
+      type: object
+      required: [buyers, sellers, staff]
+      additionalProperties: false
+      properties:
+        buyers:
+          type: array
+          items: { $ref: '#/components/schemas/DevDemoAccount' }
+        sellers:
+          type: array
+          items: { $ref: '#/components/schemas/DevDemoAccount' }
+        staff:
+          type: array
+          items: { $ref: '#/components/schemas/DevDemoAccount' }
+      example:
+        buyers:
+          - email: ayesha.buyer@demo.alder.example
+            display_name: Ayesha Khan
+            city: Lahore
+            summary: Approved bidder who has not bid on Lot 024 yet, so she can place the next bid of PKR 8,475,000.
+            bidder_status: approved
+            seller_status: null
+            seller_type: null
+            staff_roles: []
+          - email: pending.buyer@demo.alder.example
+            display_name: Maryam Iqbal
+            city: Lahore
+            summary: Bidder approval is pending, so she cannot bid yet.
+            bidder_status: pending
+            seller_status: null
+            seller_type: null
+            staff_roles: []
+        sellers:
+          - email: sana.seller@demo.alder.example
+            display_name: Sana Javed
+            city: Lahore
+            summary: Verified individual seller of Lot 024, with an active payout destination.
+            bidder_status: null
+            seller_status: verified
+            seller_type: individual
+            staff_roles: []
+        staff:
+          - email: auctions@demo.alder.example
+            display_name: Imran (Auctions)
+            city: null
+            summary: Auction manager. Drafts, publishes and cancels auctions.
+            bidder_status: null
+            seller_status: null
+            seller_type: null
+            staff_roles: [auction_manager]
+          - email: compliance@demo.alder.example
+            display_name: Mehwish (Compliance)
+            city: null
+            summary: Compliance. Gives the second approval for a live cancellation or a payout destination.
+            bidder_status: null
+            seller_status: null
+            seller_type: null
+            staff_roles: [compliance]
+    DevDemoLoginInput:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 3
+          maxLength: 254
+          description: The address of a seeded demo account, as listed by `listDevDemoAccounts`.
+      example:
+        email: ayesha.buyer@demo.alder.example
+    DevDemoLoginResult:
+      type: object
+      description: Who the new session belongs to.
+      required: [email, display_name, staff_roles, auth_method, mfa_verified]
+      additionalProperties: false
+      properties:
+        email: { type: string, format: email }
+        display_name: { type: string }
+        staff_roles:
+          type: array
+          description: Empty for a buyer or seller account.
+          items: { $ref: '#/components/schemas/StaffRole' }
+        auth_method:
+          type: string
+          enum: [demo]
+          description: How the session was opened. A demo sign-in is never recorded as a password or passkey sign-in.
+        mfa_verified:
+          type: boolean
+          description: True for a staff account, whose second factor is recorded as satisfied by the demo method. False otherwise.
+      example:
+        email: auctions@demo.alder.example
+        display_name: Imran (Auctions)
+        staff_roles: [auction_manager]
+        auth_method: demo
+        mfa_verified: true

@@ -1,0 +1,70 @@
+/* Utilities that the theme cannot express. Use them like any Tailwind class. */
+
+/* <Col> (components/ui/grid.tsx) assembles these names at run time. */
+@source inline('{,sm:,md:,lg:,xl:}col-span-{1,2,3,4,5,6,7,8,9,10,11,12}');
+@source inline('{md:,lg:}col-start-{1,2,3,4,5,6,7,8,9,10,11,12}');
+
+/* Money, times, counts, lot numbers: digits of equal width so columns align and
+   changing values do not shift their neighbours. */
+@utility tabular {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Small uppercase label above a title or a group of fields. */
+@utility eyebrow {
+  font-size: var(--text-micro);
+  line-height: var(--text-micro--line-height);
+  font-weight: 600;
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+}
+
+/* Durations from the motion scale: duration-fast (120ms), -base (160ms), -slow (200ms). */
+@utility duration-fast {
+  transition-duration: var(--duration-fast);
+}
+@utility duration-base {
+  transition-duration: var(--duration-base);
+}
+@utility duration-slow {
+  transition-duration: var(--duration-slow);
+}
+
+/* Stacking order. Nothing else in the application sets a z-index above 10. */
+@utility z-sticky {
+  z-index: var(--z-sticky);
+}
+@utility z-header {
+  z-index: var(--z-header);
+}
+@utility z-overlay {
+  z-index: var(--z-overlay);
+}
+@utility z-dialog {
+  z-index: var(--z-dialog);
+}
+@utility z-popover {
+  z-index: var(--z-popover);
+}
+@utility z-toast {
+  z-index: var(--z-toast);
+}
+@utility z-tooltip {
+  z-index: var(--z-tooltip);
+}
+@utility z-skip-link {
+  z-index: var(--z-skip-link);
+}
+
+/* A hit area of at least 44 by 44 CSS pixels around a smaller visual control. */
+@utility touch-target {
+  position: relative;
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: max(100%, 2.75rem);
+    height: max(100%, 2.75rem);
+    transform: translate(-50%, -50%);
+  }
+}

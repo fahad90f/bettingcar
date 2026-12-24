@@ -1,0 +1,155 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_ENV: test
+  DATABASE_URL: postgres://alder:alder_local_only@127.0.0.1:5432/alder_dev?sslmode=disable
+  TEST_DATABASE_URL: postgres://alder:alder_local_only@127.0.0.1:5432/postgres?sslmode=disable
+  SQLC_VERSION: v1.31.1
+
+jobs:
+  api:
+    name: API (format, vet, contract, tests on PostgreSQL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: alder
+          POSTGRES_PASSWORD: alder_local_only
+          POSTGRES_DB: alder_dev
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U alder -d alder_dev"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Formatting
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: Vet
+        run: go vet ./...
+      - name: Generated query code is up to date
+        run: |
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@${SQLC_VERSION}
+          make sqlc
+          git diff --exit-code -- internal
+      - name: API contract is bundled and valid
+        run: go run ./tools/apibundle -check
+      - name: Build
+        run: go build ./...
+      - name: Room for the tests' connections
+        # They have been seen to use 140 at once; the server's default is 100. A service
+        # container takes no arguments, so the setting is changed and the server restarted.
+        run: |
+          docker exec "$POSTGRES" psql -U alder -d alder_dev -c 'ALTER SYSTEM SET max_connections = 300'
+          docker restart "$POSTGRES"
+          timeout 60 sh -c 'until docker exec "$POSTGRES" pg_isready -h 127.0.0.1 -U alder; do sleep 1; done'
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+      - name: Tests (real PostgreSQL, race detector)
+        run: go test -race -count=1 ./...
+      - name: Known vulnerabilities
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+  web:
+    name: Web (lint, types, unit tests, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Typed client matches the contract
+        run: |
+          pnpm api:types
+          git diff --exit-code -- src/lib/api
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - name: Dependency audit (production dependencies)
+        run: pnpm audit --prod --audit-level high
+
+  e2e:
+    name: End to end (Playwright, accessibility)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    needs: [api, web]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: alder
+          POSTGRES_PASSWORD: alder_local_only
+          POSTGRES_DB: alder_dev
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U alder -d alder_dev"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      APP_ENV: local
+      DEMO_MODE: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Local environment file with fresh keys
+        run: make env
+      - name: Install web dependencies and browser
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+      - name: Run the end-to-end suite
+        run: make e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: |
+            web/playwright-report
+            web/test-results
+          retention-days: 7

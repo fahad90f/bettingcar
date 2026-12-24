@@ -562,7 +562,7 @@ SELECT
   l.authority_to_sell, l.owners_count, l.ownership_notes,
   l.accident_history, l.lien_status,
   l.service_history_summary, l.seller_description, l.known_faults_summary,
-  l.pickup_city, l.viewing_available,
+  l.pickup_city, l.viewing_available, l.viewing_notes,
   l.reserve_choice IS NOT DISTINCT FROM 'no_reserve' AS declared_no_reserve,
   sp.seller_type,
   l.is_demo

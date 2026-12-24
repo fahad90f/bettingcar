@@ -1,0 +1,15 @@
+.next
+node_modules
+pnpm-lock.yaml
+next-env.d.ts
+coverage
+test-results
+playwright-report
+blob-report
+public
+src/fonts
+# Generated files
+src/lib/api/schema.d.ts
+src/components/brand/brand-paths.ts
+src/app/icon.svg
+AGENTS.md
