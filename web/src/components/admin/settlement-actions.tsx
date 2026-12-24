@@ -9,6 +9,7 @@ import type { Schema } from '@/lib/api/types';
 import { formatMoney } from '@/lib/format';
 import { reconciliationWords, referenceProblem, refundProblem } from './settlement.logic';
 import { StaffAction } from './staff-action';
+import { humanise } from './status';
 
 type Money = Schema<'Money'>;
 
@@ -171,7 +172,7 @@ export function ReconcileSettlement({
               <li key={order.order_id}>
                 <span className="font-semibold">
                   {order.provider_status
-                    ? `The provider says “${order.provider_status}”.`
+                    ? `At the provider: ${humanise(order.provider_status).toLowerCase()}.`
                     : 'No answer.'}
                 </span>{' '}
                 {reconciliationWords[order.outcome]} {order.note}

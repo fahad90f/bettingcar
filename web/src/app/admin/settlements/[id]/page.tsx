@@ -18,6 +18,7 @@ import {
   canRelease,
   refundSituation,
   releaseObstacles,
+  saleUndone,
 } from '@/components/admin/settlement.logic';
 import { statusWord } from '@/components/admin/status';
 import { Withheld } from '@/components/admin/withheld';
@@ -139,6 +140,15 @@ function PayoutGroup({ sale, session }: { sale: Settlement; session: SignedInSes
   const { destination } = payout;
   const obstacles = releaseObstacles(sale);
   const mayRelease = can(session, 'payouts.release');
+  const releasable = canRelease(sale);
+  const holdable = canHold(sale);
+  if (saleUndone(sale.status)) {
+    return (
+      <AsideGroup title="Payout to the seller">
+        <Text size="small">None. The sale was undone, so the seller is not paid.</Text>
+      </AsideGroup>
+    );
+  }
   return (
     <AsideGroup title="Payout to the seller">
       <p className="text-title-3">
@@ -177,30 +187,27 @@ function PayoutGroup({ sale, session }: { sale: Settlement; session: SignedInSes
           </ul>
         </div>
       )}
-      {mayRelease ? (
+      {mayRelease && (releasable || holdable) && (
         <>
-          <div className="flex flex-wrap gap-2 empty:hidden">
-            {canRelease(sale) && destination && (
+          <div className="flex flex-wrap gap-2">
+            {releasable && destination && (
               <ReleasePayout
                 settlementId={sale.id}
                 amount={payout.amount}
                 account={`${destination.bank_name}, ending in ${destination.iban_last4}, held by ${destination.account_title}`}
               />
             )}
-            {canHold(sale) && <HoldPayout settlementId={sale.id} />}
+            {holdable && <HoldPayout settlementId={sale.id} />}
           </div>
-          {payout.status !== 'released' && (
-            <Text size="small" tone="muted">
-              Releasing and holding both need a fresh verification.
-            </Text>
-          )}
-        </>
-      ) : (
-        payout.status !== 'released' && (
           <Text size="small" tone="muted">
-            Finance releases or holds it.
+            A decision about the payout needs a fresh verification.
           </Text>
-        )
+        </>
+      )}
+      {!mayRelease && payout.status !== 'released' && (
+        <Text size="small" tone="muted">
+          Finance releases or holds it.
+        </Text>
       )}
     </AsideGroup>
   );

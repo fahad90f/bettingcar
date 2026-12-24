@@ -10,14 +10,16 @@ type Settlement = Schema<'AdminSettlement'>;
 
 const onHold = (status: Settlement['status']) =>
   status === 'disputed' || status === 'default_review';
-const undone = (status: Settlement['status']) => status === 'cancelled' || status === 'refunded';
+/** Cancelled or paid back: nobody is owed the proceeds any more. */
+export const saleUndone = (status: Settlement['status']) =>
+  status === 'cancelled' || status === 'refunded';
 
 type PayoutFacts = Pick<Settlement, 'status' | 'paid_at' | 'payout' | 'withheld'>;
 
 /** Everything that stops the proceeds from being released, one by one. */
 export function releaseObstacles(sale: PayoutFacts): string[] {
   if (sale.payout.status === 'released') return [];
-  if (undone(sale.status)) return ['The sale was undone, so there are no proceeds.'];
+  if (saleUndone(sale.status)) return ['The sale was undone, so there are no proceeds.'];
   const obstacles: string[] = [];
   if (sale.status === 'disputed') obstacles.push('A dispute is open. Decide its case first.');
   if (sale.status === 'default_review') {
@@ -42,7 +44,7 @@ export const canRelease = (sale: PayoutFacts): boolean =>
   releaseObstacles(sale).length === 0;
 
 export const canHold = (sale: Pick<Settlement, 'status' | 'payout'>): boolean =>
-  (sale.payout.status === 'due' || sale.payout.status === 'not_due') && !undone(sale.status);
+  (sale.payout.status === 'due' || sale.payout.status === 'not_due') && !saleUndone(sale.status);
 
 /** What the buyer paid and has not been given back. Null when there is nothing. */
 export function refundable(orders: Settlement['payment_orders']): Schema<'Money'> | null {
