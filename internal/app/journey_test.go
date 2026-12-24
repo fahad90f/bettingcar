@@ -328,7 +328,12 @@ func (j *journey) approvedListing(seller, reviewer *person) string {
 	approved := reviewer.send(http.MethodPost, review+"/review", map[string]any{"decision": "approved", "reason": journeyReason}, http.StatusOK)
 	j.want("status after the review", approved["status"], "approved")
 	j.eventually("publishing the photographs", 20*time.Second, func() bool {
-		return seller.get("/v1/media/" + photos[0].String())["status"] == "published"
+		for _, photo := range photos {
+			if seller.get("/v1/media/" + photo.String())["status"] != "published" {
+				return false
+			}
+		}
+		return true
 	})
 	return id
 }

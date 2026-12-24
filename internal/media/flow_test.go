@@ -87,6 +87,16 @@ func TestPhotographFromUploadToPublication(t *testing.T) {
 
 	// Reviewed by staff, then published when the listing is approved.
 	staff := h.SignIn(t, h.Staff(t, authz.RoleReviewer))
+	// Both sides see the same picture where they look at the whole listing.
+	for where, read := range map[string]*testkit.Response{
+		"the seller's media list":  owner.GET(t, "/v1/seller/listings/"+listing.ID.String()+"/media"),
+		"the listing under review": staff.GET(t, "/v1/admin/listings/"+listing.ID.String()),
+	} {
+		body := string(read.RequireStatus(t, http.StatusOK).Body)
+		if !strings.Contains(body, tk.AssetID.String()+"/1280.jpg") || !strings.Contains(body, "signature=") {
+			t.Errorf("%s has no signed preview of an unpublished photograph: %s", where, body)
+		}
+	}
 	if got := review(t, staff, tk.AssetID, "not_required"); got.Status != "ready" || got.RedactionStatus != "not_required" {
 		t.Fatalf("after the review the asset is %+v", got)
 	}

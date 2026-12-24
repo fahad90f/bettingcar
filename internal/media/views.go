@@ -297,29 +297,19 @@ func (m *Module) preview(ctx context.Context, a store.MediaAsset, forOwner bool)
 	if a.Status != StatusReady || !a.MetadataStripped || a.Width == nil || a.Height == nil {
 		return nil
 	}
-	plan := planRenditions(int(*a.Width), int(*a.Height))
-	sources := make([]lotview.MediaSource, 0, len(plan))
-	for _, rendition := range plan {
-		link, err := m.signObject(ctx, renditionKey(a.ID, rendition.width), storage.SignOptions{ContentType: TypeJPEG, Inline: true})
-		if err != nil {
-			// The asset is still worth showing without its picture.
-			m.deps.Logger.Error("media: signing a rendition link failed", "asset_id", a.ID.String(), "error", err.Error())
-			return nil
-		}
-		sources = append(sources, lotview.MediaSource{URL: link, Width: rendition.width, Height: rendition.height})
-	}
+	sources := m.UnpublishedRenditions(ctx, a.ID, int(*a.Width), int(*a.Height))
 	if len(sources) == 0 {
 		return nil
 	}
-	widest := plan[len(plan)-1]
+	widest := sources[len(sources)-1]
 	image := &lotview.MediaImage{
 		ID:             a.ID,
 		Alt:            m.previewAlt(a, forOwner),
 		Caption:        trimmed(a.Caption),
 		Category:       *a.Category,
 		Slot:           validSlot(a.Slot),
-		Width:          widest.width,
-		Height:         widest.height,
+		Width:          widest.Width,
+		Height:         widest.Height,
 		IsIllustrative: a.IsIllustrative,
 		Credit:         lotview.CreditFrom(a.CreditAuthor, a.CreditLicense, a.CreditSourceURL),
 		Sources:        sources,
@@ -328,6 +318,26 @@ func (m *Module) preview(ctx context.Context, a store.MediaAsset, forOwner bool)
 		image.PlaceholderColor = a.PlaceholderColor
 	}
 	return image
+}
+
+// UnpublishedRenditions addresses the renditions of a processed photograph that is
+// not published yet, ascending by width. They exist in private storage only, so each
+// address is a link signed for a few minutes; the listing read models of the vehicles
+// domain show them to the seller and to staff (vehicles.ListingMedia). It returns
+// nothing when a link cannot be made: the asset is still worth showing without its
+// picture.
+func (m *Module) UnpublishedRenditions(ctx context.Context, asset uuid.UUID, width, height int) []lotview.MediaSource {
+	plan := planRenditions(width, height)
+	sources := make([]lotview.MediaSource, 0, len(plan))
+	for _, rendition := range plan {
+		link, err := m.signObject(ctx, renditionKey(asset, rendition.width), storage.SignOptions{ContentType: TypeJPEG, Inline: true})
+		if err != nil {
+			m.deps.Logger.Error("media: signing a rendition link failed", "asset_id", asset.String(), "error", err.Error())
+			return nil
+		}
+		sources = append(sources, lotview.MediaSource{URL: link, Width: rendition.width, Height: rendition.height})
+	}
+	return sources
 }
 
 var colourPattern = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
