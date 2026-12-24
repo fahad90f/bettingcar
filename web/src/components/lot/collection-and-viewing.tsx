@@ -21,8 +21,8 @@ export interface CollectionAndViewingProps {
   open: boolean;
   /** This page's path, to come back to after signing in. */
   returnTo: string;
-  /** Sends a viewing request to the seller. */
-  onRequestViewing: RequestViewing;
+  /** Sends a viewing request to the seller. Left out in a preview, where nothing can be sent. */
+  onRequestViewing?: RequestViewing;
   id?: string;
   headingLevel?: 2 | 3;
   className?: string;
@@ -83,6 +83,10 @@ export function CollectionAndViewing({
           <Text tone="muted" className="max-w-2xl">
             The seller does not offer viewings for this lot. What this page shows is what there is
             to go on; you can still ask the seller a question.
+          </Text>
+        ) : !onRequestViewing ? (
+          <Text tone="muted">
+            Bidders ask for a viewing here, from publication until the auction ends.
           </Text>
         ) : !open ? (
           <Text tone="muted">Viewings could be requested until the auction ended.</Text>

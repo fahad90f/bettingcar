@@ -5,10 +5,12 @@ import { Check, ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/cn';
+import { formatCount } from '@/lib/format';
 import { sellingListingStepPath } from '@/lib/routes';
 import { useDraft } from './draft-context';
 import {
   listingSteps,
+  requestsFor,
   stepStates,
   stepStateWords,
   type OptionalContent,
@@ -109,6 +111,7 @@ export function StepNav({ listingId, className }: { listingId: string; className
         {listingSteps.map((entry, position) => {
           const current = entry.id === step;
           const entryState = states[entry.id];
+          const requests = requestsFor(state.listing, entry.id).length;
           return (
             <li key={entry.id}>
               <NextLink
@@ -134,6 +137,11 @@ export function StepNav({ listingId, className }: { listingId: string; className
                   >
                     {stepStateWords(entryState)}
                   </span>
+                  {requests > 0 && (
+                    <span className="block text-small text-amber">
+                      {formatCount(requests, 'change')} requested
+                    </span>
+                  )}
                 </span>
               </NextLink>
             </li>

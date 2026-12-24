@@ -20,9 +20,9 @@ function DocumentSection({
   const { state } = useDraft();
   const assets = state.media.documents.filter((asset) => asset.purpose === purpose);
   return (
-    <section aria-labelledby={purpose} className="border-t border-mineral pt-5 pb-8">
+    <section aria-labelledby={`authority-${purpose}`} className="border-t border-mineral pt-5 pb-8">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <Heading level={2} size="heading" id={purpose}>
+        <Heading level={2} size="heading" id={`authority-${purpose}`} tabIndex={-1}>
           {title}
         </Heading>
         <span className="text-small text-graphite">{need}</span>

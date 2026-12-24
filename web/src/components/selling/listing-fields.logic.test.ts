@@ -7,6 +7,7 @@ import {
   enteredText,
   enteredWhole,
   fieldProblem,
+  enteredMoment,
   storedInput,
 } from './listing-fields.logic';
 
@@ -79,5 +80,15 @@ describe('fieldProblem', () => {
   it('does not call an empty field wrong', () => {
     expect(fieldProblem(state, 'specification', 'make', '')).toBeUndefined();
     expect(fieldProblem(state, 'history', 'seller_description', '')).toBeUndefined();
+  });
+
+  it('reads and writes the proposed start in the time of the market', () => {
+    const stored = listing({
+      reserve: { ...listing().reserve, proposed_start_at: '2026-12-27T06:00:00Z' },
+    });
+    expect(storedInput(stored, 'reserve', 'proposed_start_at')).toBe('2026-12-27T11:00');
+    expect(enteredMoment('2026-12-27T11:00')).toEqual({ value: '2026-12-27T06:00:00.000Z' });
+    expect(enteredMoment('')).toEqual({ value: null });
+    expect(enteredMoment('2026-12')).toHaveProperty('error');
   });
 });

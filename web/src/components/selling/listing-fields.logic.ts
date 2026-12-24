@@ -5,7 +5,7 @@
  */
 import { parseAmount } from '@/lib/amount';
 import type { Schema } from '@/lib/api/types';
-import { formatNumber } from '@/lib/format';
+import { formatNumber, fromMarketInput, toMarketInput } from '@/lib/format';
 import type { DraftSnapshot, PatchSection } from './listing-draft';
 
 export type Entered = { value: unknown } | { error: string };
@@ -50,6 +50,13 @@ export function enteredAmount(amount: string): Entered {
   return /[1-9]/.test(amount) ? { value: amount } : { error: 'Enter an amount above zero.' };
 }
 
+/** What a date and time input holds, in the market's time, as the instant it names. */
+export function enteredMoment(text: string): Entered {
+  if (text === '') return { value: null };
+  const value = fromMarketInput(text);
+  return value ? { value } : { error: 'Enter a date and a time.' };
+}
+
 /** The canonical text a money input works with: "8431000.00" is "8431000". */
 export function amountInput(money: Schema<'Money'> | null): string {
   if (!money) return '';
@@ -67,6 +74,7 @@ export function storedInput(
   if (value === null || value === undefined) return '';
   if (typeof value === 'number') return field === 'mileage_km' ? formatNumber(value) : `${value}`;
   if (typeof value === 'object') return amountInput(value as Schema<'Money'>);
+  if (field === 'proposed_start_at') return toMarketInput(value as string);
   return value;
 }
 

@@ -108,6 +108,17 @@ export function stepOfSection(section: Schema<'ListingSection'>): StepId {
   return stepOf(section, '');
 }
 
+/** What a reviewer asked for in one step, while the listing is back with the seller. */
+export function requestsFor(
+  listing: Pick<Schema<'SellerListing'>, 'status' | 'reviews'>,
+  step: StepId,
+): string[] {
+  if (listing.status !== 'changes_requested') return [];
+  return (listing.reviews[0]?.items ?? [])
+    .filter((item) => stepOfSection(item.section) === step)
+    .map((item) => item.message);
+}
+
 const words: Record<string, string> = {
   'authority.authority_to_sell': 'In what capacity you are selling',
   'authority.ownership_notes': 'Ownership notes without contact details',

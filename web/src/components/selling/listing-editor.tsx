@@ -22,11 +22,14 @@ export function ListingEditor({
   listing,
   media,
   step,
+  readOnly = false,
   children,
 }: {
   listing: Schema<'SellerListing'>;
   media: Schema<'SellerListingMedia'>;
   step: StepId;
+  /** Show the steps of a listing that can no longer be changed. */
+  readOnly?: boolean;
   children: ReactNode;
 }) {
   const [draft] = useState(() => draftOf(listing, media));
@@ -62,7 +65,7 @@ export function ListingEditor({
         <StepNav listingId={listing.id} className="lg:order-last lg:col-span-3" />
         <div className="min-w-0 lg:col-span-7">
           {children}
-          <FormBar listingId={listing.id} className="mt-12" />
+          <FormBar listingId={listing.id} readOnly={readOnly} className="mt-12" />
         </div>
       </div>
       <ConflictDialog />

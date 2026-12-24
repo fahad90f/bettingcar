@@ -62,8 +62,18 @@ export function SaveState({ className }: { className?: string }) {
 }
 
 /** The foot of every step: the way back and on, and the state of saving, always in view. */
-export function FormBar({ listingId, className }: { listingId: string; className?: string }) {
-  const { step } = useDraft();
+export function FormBar({
+  listingId,
+  readOnly = false,
+  className,
+}: {
+  listingId: string;
+  /** Nothing can be typed, so there is nothing to say about saving. */
+  readOnly?: boolean;
+  className?: string;
+}) {
+  const { step, draft } = useDraft();
+  const saving = !readOnly || draft.unsaved;
   const { previous, next } = neighbours(step);
   return (
     <div
@@ -72,7 +82,7 @@ export function FormBar({ listingId, className }: { listingId: string; className
         className,
       )}
     >
-      <SaveState className="w-full sm:order-2 sm:w-auto" />
+      {saving && <SaveState className="w-full sm:order-2 sm:w-auto" />}
       {previous && (
         <LinkButton
           href={sellingListingStepPath(listingId, previous.id)}

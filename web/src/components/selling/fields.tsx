@@ -199,6 +199,7 @@ export function ChoiceField({
     <Field id={id} error={error} {...field}>
       <Select
         value={text}
+        valueLabel={labels[text]}
         placeholder={placeholder}
         onValueChange={(value) =>
           value === NOT_KNOWN ? enter('', { value: null }) : enter(value, { value })
@@ -229,7 +230,12 @@ export function RadioField({
   optional,
   options,
   className,
-}: CommonProps & { options: readonly RadioOption[] }) {
+  onChosen,
+}: CommonProps & {
+  options: readonly RadioOption[];
+  /** For a choice that another field depends on. */
+  onChosen?: (value: string) => void;
+}) {
   const { id, text, error, enter } = useField(section, name);
   return (
     <Fieldset legend={label} hint={hint} error={error} optional={optional} className={className}>
@@ -237,7 +243,10 @@ export function RadioField({
         id={id}
         value={text}
         aria-label={label}
-        onValueChange={(value) => enter(value, { value })}
+        onValueChange={(value) => {
+          enter(value, { value });
+          onChosen?.(value);
+        }}
       >
         {options.map((option) => (
           <Radio key={option.value} value={option.value} description={option.description}>
