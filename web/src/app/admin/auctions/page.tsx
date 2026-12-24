@@ -99,16 +99,15 @@ const columns: readonly DataTableColumn<Schema<'AdminAuctionSummary'>>[] = [
       ),
   },
   {
-    id: 'opens',
-    header: 'Opens',
-    cell: (auction) => <DateTime value={auction.starts_at} hideWeekday />,
-  },
-  {
     id: 'ends',
     header: 'Ends',
+    className: 'md:w-44',
     cell: (auction) => (
       <span className="inline-flex flex-col">
         <DateTime value={auction.ends_at} hideWeekday />
+        <span className="text-small text-graphite">
+          Opens <DateTime value={auction.starts_at} hideWeekday />
+        </span>
         {auction.extension_count > 0 && (
           <span className="text-small text-graphite">
             Extended {formatCount(auction.extension_count, 'time')}

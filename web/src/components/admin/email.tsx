@@ -2,7 +2,7 @@
 export function Email({ address }: { address: string }) {
   const at = address.lastIndexOf('@');
   return (
-    <span className="text-small wrap-break-word text-graphite">
+    <span className="text-small wrap-anywhere text-graphite">
       {address.slice(0, at)}
       <wbr />
       {address.slice(at)}

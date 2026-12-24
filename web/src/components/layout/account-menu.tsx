@@ -60,7 +60,7 @@ export function AccountMenu({ user }: { user: AccountMenuUser }) {
   const { signOut: handleSignOut, pending } = useSignOut();
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="inline-flex h-10 max-w-52 items-center gap-2 rounded-md border border-control bg-surface px-3 text-small font-medium text-ink transition-colors duration-fast hover:border-ink hover:bg-sunken pointer-coarse:h-11">
+      <DropdownMenuTrigger className="inline-flex h-10 max-w-40 items-center gap-2 rounded-md border border-control bg-surface px-3 text-small font-medium text-ink transition-colors duration-fast hover:border-ink hover:bg-sunken lg:max-w-52 pointer-coarse:h-11">
         <Icon icon={UserRound} size="sm" />
         <span className="truncate">
           <span className="sr-only">Account menu for</span> {user.displayName}

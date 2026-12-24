@@ -28,6 +28,7 @@ const columns: readonly DataTableColumn<Schema<'AdminUserSummary'>>[] = [
     id: 'account',
     header: 'Account',
     lead: true,
+    className: 'md:min-w-40',
     cell: (user) => (
       <span className="inline-flex min-w-0 flex-col">
         <TextLink href={adminRecordPath('user', user.id)} className="self-start">
@@ -68,16 +69,6 @@ const columns: readonly DataTableColumn<Schema<'AdminUserSummary'>>[] = [
     id: 'created',
     header: 'Opened',
     cell: (user) => <DateTime value={user.created_at} hideWeekday />,
-  },
-  {
-    id: 'login',
-    header: 'Last sign-in',
-    cell: (user) =>
-      user.last_login_at ? (
-        <DateTime value={user.last_login_at} hideWeekday />
-      ) : (
-        <span className="text-graphite">Never</span>
-      ),
   },
 ];
 
