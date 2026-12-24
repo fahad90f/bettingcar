@@ -39,7 +39,7 @@ function auctionState(lot: Schema<'LotCard'>): ListingState {
       return {
         tone,
         label,
-        next: `${formatCount(lot.bid_count, 'bid')} so far. Bidding ends ${formatDateTime(lot.ends_at)}.`,
+        next: `${bidsSoFar(lot.bid_count)} Bidding ends ${formatDateTime(lot.ends_at)}.`,
       };
     case 'confirming':
       return { tone, label, next: 'Bidding has closed. The result is being confirmed.' };
@@ -47,6 +47,11 @@ function auctionState(lot: Schema<'LotCard'>): ListingState {
     case 'cancelled':
       return { tone, label, next: 'The auction has ended.' };
   }
+}
+
+/** "3 bids so far." or "No bids yet." */
+export function bidsSoFar(count: number): string {
+  return count === 0 ? 'No bids yet.' : `${formatCount(count, 'bid')} so far.`;
 }
 
 export function listingState(listing: ListingFacts): ListingState {
@@ -160,7 +165,7 @@ export function readOnlyReason(status: Status): string | null {
     case 'changes_requested':
       return null;
     case 'submitted':
-      return 'Staff are reviewing this listing, so it cannot be changed. A reviewer may still send it back to you.';
+      return 'Staff are reviewing the listing, so you cannot change it. They may still send it back to you.';
     case 'approved':
       return 'This listing passed review. What was reviewed is what gets published, so it can no longer be changed.';
     case 'in_auction':

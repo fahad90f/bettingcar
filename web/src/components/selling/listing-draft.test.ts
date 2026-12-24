@@ -111,6 +111,14 @@ describe('ListingDraft', () => {
     expect(draft.version).toBe(7);
   });
 
+  it('has nothing unsaved while it looks for something to send', async () => {
+    const { draft, transport } = open();
+    const done = draft.flush();
+    expect(draft.unsaved).toBe(false);
+    expect(await done).toBe(true);
+    expect(transport.patch).not.toHaveBeenCalled();
+  });
+
   it('visiting a step changes nothing', async () => {
     const { draft, transport } = open();
     draft.reach('photographs');

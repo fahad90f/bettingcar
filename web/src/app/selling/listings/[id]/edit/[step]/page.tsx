@@ -4,7 +4,12 @@ import type { ReactNode } from 'react';
 import { AreaHeading } from '@/components/layout/area-heading';
 import { ListingEditor } from '@/components/selling/listing-editor';
 import { listingTitle, readOnlyReason } from '@/components/selling/listing-status.logic';
-import { findStep, requestsFor, type StepId } from '@/components/selling/listing-steps.logic';
+import {
+  findStep,
+  requestsFor,
+  stepWords,
+  type StepId,
+} from '@/components/selling/listing-steps.logic';
 import { getListing, getListingMedia, getSellerProfile } from '@/components/selling/seller-data';
 import { StepSummary } from '@/components/selling/step-summary';
 import { AuthorityStep } from '@/components/selling/steps/authority-step';
@@ -47,8 +52,9 @@ export async function generateMetadata({ params }: StepPageProps): Promise<Metad
   const step = findStep(slug);
   if (!step) notFound();
   const listing = await getListing(id);
+  const { label } = stepWords(step, !listing.actions.edit);
   return pageMetadata({
-    title: `${step.label}, ${listingTitle(listing)}`,
+    title: `${label}, ${listingTitle(listing)}`,
     path: sellingListingStepPath(id, step.id),
     noindex: true,
   });
@@ -66,22 +72,23 @@ export default async function ListingStepPage({ params }: StepPageProps) {
   ]);
   const reason = listing.actions.edit ? null : readOnlyReason(listing.status);
   const requests = requestsFor(listing, step.id);
+  const { label, lead } = stepWords(step, reason !== null);
   return (
     <>
       <AreaHeading
         breadcrumbs={[
           { label: 'Listings', href: routes.sellingListings },
           { label: listingTitle(listing), href: sellingListingPath(id) },
-          { label: step.label },
+          { label },
         ]}
-        title={step.label}
-        lead={step.lead}
+        title={label}
+        lead={lead}
       />
       <ListingEditor key={id} listing={listing} media={media} step={step.id} readOnly={!!reason}>
         {reason && (
           <Notice
             className="mb-8"
-            title="This listing cannot be changed"
+            title="For reading only"
             actions={
               <LinkButton size="sm" variant="secondary" href={sellingListingPath(id)}>
                 Back to the listing

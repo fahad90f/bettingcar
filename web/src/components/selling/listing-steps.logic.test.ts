@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { photoSlots } from '@/config/market';
 import { completeness } from '@/test/fixtures/listing';
 import {
+  findStep,
   listingSteps,
   missingByStep,
   missingWords,
@@ -10,6 +11,7 @@ import {
   stepOfSection,
   stepStates,
   stepStateWords,
+  stepWords,
 } from './listing-steps.logic';
 
 const nothing = {
@@ -90,6 +92,14 @@ describe('moving through the steps', () => {
     expect(neighbours('authority').previous).toBeUndefined();
     expect(neighbours('review')).toMatchObject({ previous: { id: 'reserve' } });
     expect(neighbours('review').next).toBeUndefined();
+  });
+
+  it('calls the last step a submission once nothing can be submitted', () => {
+    const review = findStep('review')!;
+    expect(stepWords(review, false).label).toBe('Review and submit');
+    expect(stepWords(review, true).label).toBe('Submission');
+    const history = findStep('history')!;
+    expect(stepWords(history, true).label).toBe(stepWords(history, false).label);
   });
 
   it('resumes where the person left off, or at the first gap', () => {

@@ -1,7 +1,7 @@
 'use client';
 
 import NextLink from 'next/link';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/cn';
@@ -13,6 +13,7 @@ import {
   requestsFor,
   stepStates,
   stepStateWords,
+  stepWords,
   type OptionalContent,
   type StepState,
 } from './listing-steps.logic';
@@ -45,12 +46,15 @@ function Marker({
   state,
   number,
   current,
+  requested,
 }: {
   state: StepState;
   number: number;
   current: boolean;
+  /** The reviewer asked for a change here: a filled-in step is not done then. */
+  requested: boolean;
 }) {
-  const complete = state.kind === 'complete';
+  const complete = state.kind === 'complete' && !requested;
   return (
     <span
       aria-hidden="true"
@@ -58,12 +62,20 @@ function Marker({
         'grid size-6 shrink-0 place-items-center rounded-full border text-micro font-semibold tabular',
         complete
           ? 'border-green bg-green text-on-inverse'
-          : current
-            ? 'border-green bg-surface text-green'
-            : 'border-control bg-surface text-graphite',
+          : requested
+            ? 'border-amber-border bg-amber-tint text-amber'
+            : current
+              ? 'border-green bg-surface text-green'
+              : 'border-control bg-surface text-graphite',
       )}
     >
-      {complete ? <Icon icon={Check} size="sm" /> : number}
+      {complete ? (
+        <Icon icon={Check} size="sm" />
+      ) : requested ? (
+        <Icon icon={TriangleAlert} size="sm" />
+      ) : (
+        number
+      )}
     </span>
   );
 }
@@ -77,6 +89,7 @@ export function StepNav({ listingId, className }: { listingId: string; className
   const [open, setOpen] = useState(false);
   const states = stepStates(state.completeness, draftContent(state));
   const index = listingSteps.findIndex((entry) => entry.id === step);
+  const requestedHere = requestsFor(state.listing, step).length;
   return (
     <nav aria-label="Steps of this listing" className={cn('mb-8 lg:mb-0', className)}>
       <button
@@ -90,7 +103,11 @@ export function StepNav({ listingId, className }: { listingId: string; className
           <span className="text-graphite tabular">
             Step {index + 1} of {listingSteps.length}
           </span>
-          <span className="block font-medium text-ink">{stepStateWords(states[step])}</span>
+          <span className="block font-medium text-ink">
+            {requestedHere > 0 && states[step].kind === 'complete'
+              ? `${formatCount(requestedHere, 'change')} requested`
+              : stepStateWords(states[step])}
+          </span>
         </span>
         <span className="flex items-center gap-1.5 font-medium text-green">
           {open ? 'Hide steps' : 'All steps'}
@@ -119,7 +136,12 @@ export function StepNav({ listingId, className }: { listingId: string; className
                 aria-current={current ? 'step' : undefined}
                 className="group flex items-start gap-3 rounded-sm py-1.5"
               >
-                <Marker state={entryState} number={position + 1} current={current} />
+                <Marker
+                  state={entryState}
+                  number={position + 1}
+                  current={current}
+                  requested={requests > 0}
+                />
                 <span className="min-w-0 pt-0.5">
                   <span
                     className={cn(
@@ -127,7 +149,7 @@ export function StepNav({ listingId, className }: { listingId: string; className
                       current && 'font-semibold',
                     )}
                   >
-                    {entry.label}
+                    {stepWords(entry, !state.listing.actions.edit).label}
                   </span>
                   <span
                     className={cn(
