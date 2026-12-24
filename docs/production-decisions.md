@@ -36,7 +36,7 @@ to do the thing or marks it as a draft or a sample.
 - A penetration test of the deployed system, including the edge configuration.
 - The auction engine and settlement by somebody who did not build them.
 - The legal drafts, the privacy notice and the retention schedule by counsel in Pakistan.
-- Accessibility with people who use assistive technology; automated checks find perhaps a
-  third of what matters.
+- Accessibility with people who use assistive technology. The automated checks and keyboard
+  tests here find only part of what matters.
 - Load at the scale you expect: the tests prove correctness under contention on one machine,
   not capacity.
