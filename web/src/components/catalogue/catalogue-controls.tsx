@@ -52,11 +52,12 @@ export function CatalogueSearch() {
         autoComplete="off"
         maxLength={80}
         placeholder="Make, model or variant"
+        className="min-w-0"
         leading={<Icon icon={Search} />}
         value={draft ?? query.q}
         onChange={(event) => setDraft(event.target.value)}
       />
-      <Button type="submit" variant="secondary">
+      <Button type="submit" variant="secondary" className="shrink-0">
         Search
       </Button>
     </form>
@@ -77,6 +78,7 @@ export function CatalogueSortSelect({ available }: { available: readonly Catalog
       <Select
         id={id}
         value={current}
+        valueLabel={sortLabels[current]}
         onValueChange={(value) =>
           show({ ...query, sort: value === fallback ? null : (value as CatalogueSort) })
         }

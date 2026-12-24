@@ -47,6 +47,29 @@ func (q *Queries) CountAdminSettlements(ctx context.Context, arg CountAdminSettl
 	return count, err
 }
 
+const hasStakeInSale = `-- name: HasStakeInSale :one
+SELECT EXISTS (
+  SELECT 1 FROM settlements s
+  WHERE s.id = $1
+    AND (s.buyer_user_id = $2 OR s.seller_user_id = $2
+         OR EXISTS (SELECT 1 FROM seller_team_members t
+                    WHERE t.seller_user_id = s.seller_user_id AND t.member_user_id = $2)))
+`
+
+type HasStakeInSaleParams struct {
+	SettlementID uuid.UUID
+	UserID       uuid.UUID
+}
+
+// Whether an account is a party to a sale: its buyer, its seller or somebody on the
+// seller's team. Such a member of staff does not decide about it.
+func (q *Queries) HasStakeInSale(ctx context.Context, arg HasStakeInSaleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasStakeInSale, arg.SettlementID, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listAdminSettlements = `-- name: ListAdminSettlements :many
 SELECT s.id, s.auction_id, s.listing_id, s.buyer_user_id, s.seller_user_id, s.winning_bid_id, s.fee_schedule_id, s.currency, s.hammer_minor, s.buyer_fee_minor, s.buyer_tax_minor, s.buyer_total_minor, s.seller_commission_minor, s.seller_fixed_fees_minor, s.seller_tax_minor, s.seller_net_minor, s.status, s.status_before_hold, s.payment_due_at, s.paid_at, s.buyer_confirmed_at, s.seller_confirmed_at, s.completed_at, s.payout_status, s.payout_destination_id, s.payout_reference, s.payout_released_at, s.payout_released_by, s.cancel_reason, s.created_at, s.updated_at,
        a.lot_number, a.slug, a.status AS auction_status,

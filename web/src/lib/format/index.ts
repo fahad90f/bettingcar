@@ -9,11 +9,8 @@ export {
   formatDateTime,
   formatInViewerZone,
   formatTime,
-  fromMarketInput,
   marketYear,
   toIsoString,
-  toMarketDateInput,
-  toMarketInput,
   type DateFormatOptions,
   type DateInput,
   type TimeFormatOptions,
@@ -28,6 +25,7 @@ export {
   type DurationParts,
   type FormatDurationOptions,
 } from './duration';
+export { fromMarketInput, toMarketDateInput, toMarketInput } from './market-input';
 export { formatBasisPoints, formatDecimal, formatMoney, type FormatMoneyOptions } from './money';
 export {
   formatBytes,

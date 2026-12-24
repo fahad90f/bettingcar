@@ -11,6 +11,8 @@ const apiInternalUrl = (process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:8080')
 const repositoryRoot = path.join(import.meta.dirname, '..');
 
 const nextConfig: NextConfig = {
+  // A self-contained server for the container image (deploy/web.Dockerfile).
+  ...(process.env.BUILD_STANDALONE === 'true' ? { output: 'standalone' as const } : {}),
   reactStrictMode: true,
   poweredByHeader: false,
   // Server-Sent Events pass through the /api rewrite and must not be buffered by gzip.

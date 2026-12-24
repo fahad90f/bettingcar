@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
+import { LiveNotifications } from '@/components/layout/live-notifications';
 import { DemoBanner } from '@/components/layout/demo-banner';
 import { NavigationProgress } from '@/components/layout/navigation-progress';
 import { Providers } from '@/components/layout/providers';
@@ -58,6 +59,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <main id="main" tabIndex={-1} className="flex-1">
             {children}
           </main>
+          {session.state === 'signed_in' && <LiveNotifications />}
           <SiteFooter demo={demo} year={marketYear(renderedAt)} />
         </Providers>
         <ServerClockSync serverTime={renderedAt} />

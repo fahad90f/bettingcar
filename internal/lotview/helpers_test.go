@@ -72,6 +72,8 @@ type image struct {
 	Caption   string
 	Widths    []int // renditions, widest first; 1600 and 640 when nil
 	Credit    bool
+	// Illustrative marks a drawing.
+	Illustrative bool
 }
 
 // asset is what the test knows about an inserted media asset.
@@ -136,13 +138,13 @@ func (w *world) addImage(t *testing.T, listing testkit.Listing, img image) asset
 		  $1, $2, $3, $4, $5, nullif($6, ''), nullif($7, ''), $8,
 		  $9, $10, 'image/jpeg', 'image/jpeg', 2400000,
 		  4000, 3000, 'clean', 'fixture', now(), true, $11,
-		  $12, '#5B6064', nullif($13, ''), nullif($14, ''), $15, true,
+		  $12, '#5B6064', nullif($13, ''), nullif($14, ''), $15, $17,
 		  CASE WHEN $16 THEN 'Fixture Photographer' END, CASE WHEN $16 THEN 'CC BY-SA 4.0' END,
 		  CASE WHEN $16 THEN 'https://commons.example.org/wiki/File:Fixture.jpg' END,
 		  CASE WHEN $8 = 'published' THEN now() END)`,
 		a.ID, listing.SellerID, listing.ID, img.Purpose, visibility, img.Category, img.Slot, img.Status,
 		a.OriginalKey, a.Filename, redaction,
-		derivatives, img.Alt, img.Caption, img.SortOrder, img.Credit)
+		derivatives, img.Alt, img.Caption, img.SortOrder, img.Credit, img.Illustrative)
 	return a
 }
 
@@ -188,7 +190,7 @@ func (w *world) furnish(t *testing.T, listing testkit.Listing) evidence {
 	e.Extra = w.addImage(t, listing, image{Category: "exterior", SortOrder: 0, Alt: "Alloy wheel, front left"})
 	e.LeftSide = w.addImage(t, listing, image{Category: "exterior", Slot: "left_side", Alt: "Left side of the car, full length"})
 	e.Cover = w.addImage(t, listing, image{Category: "exterior", Slot: "front_three_quarter", Credit: true})
-	e.Dashboard = w.addImage(t, listing, image{Category: "interior", Slot: "dashboard"})
+	e.Dashboard = w.addImage(t, listing, image{Category: "interior", Slot: "dashboard", Illustrative: true})
 	e.Engine = w.addImage(t, listing, image{Category: "mechanical", Slot: "engine_bay"})
 	e.Fault = w.addImage(t, listing, image{Category: "faults", Alt: "Close-up of a paint scratch on the left rear door",
 		Caption: "About 12 cm, through the clear coat, not to metal."})

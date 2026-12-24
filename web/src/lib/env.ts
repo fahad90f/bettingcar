@@ -45,17 +45,25 @@ export function siteUrl(): URL {
   }
 }
 
-/**
- * Origin that serves vehicle photographs when it is not this site, taken from the
- * same MEDIA_PUBLIC_BASE_URL the API uses. Null when media is same-origin.
- */
-export function mediaOrigin(): string | null {
-  const value = process.env.MEDIA_PUBLIC_BASE_URL?.trim();
-  if (!value) return null;
+function httpOrigin(value: string | undefined): string | null {
   try {
-    const url = new URL(value);
+    const url = new URL(value?.trim() ?? '');
     return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Origins that serve vehicle photographs when it is not this site: the public one
+ * (the same MEDIA_PUBLIC_BASE_URL the API uses), and the one that answers the API's
+ * short-lived links to unpublished photographs, which sellers and staff look at
+ * before publication.
+ */
+export function mediaOrigins(): string[] {
+  const origins = [
+    httpOrigin(process.env.MEDIA_PUBLIC_BASE_URL),
+    httpOrigin(process.env.MEDIA_PRIVATE_ORIGIN),
+  ];
+  return [...new Set(origins.filter((origin) => origin !== null))];
 }

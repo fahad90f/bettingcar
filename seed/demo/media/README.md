@@ -5,10 +5,10 @@ not evidence of the condition of any real vehicle and must never be presented as
 
 ## What these images are
 
-- 249 plates for the 17 lots and 4 submissions in `seed/demo/inventory.json` (248 in
+- 272 plates for the 19 lots and 4 submissions in `seed/demo/inventory.json` (271 in
   the entries' image lists and one retake kept beside them): flat technical drawings of
   generic cars in each lot's body style and `paint_hex`.
-- JPEG, 1600 x 1200 (4:3), sRGB, 45 to 110 KB each, about 18 MB in total (the whole
+- JPEG, 1600 x 1200 (4:3), sRGB, 45 to 110 KB each, about 20 MB in total (the whole
   directory is kept under 21 MB).
 - Every plate carries the caption "Illustration — demo vehicle, not a photograph"
   inside the image (the registration book plate says "demo document, not a real
@@ -59,7 +59,7 @@ What else an entry has:
 | Rear seats, boot, wheels and tyres, registration book page | Lot 24, the acceptance lot (`"featured": true`) |
 | Rear seats | Lots where a finding has to be located on them (18 and 37) |
 | Left side with the soft top raised | Lot 38, to locate the finding on the roadster's roof. An extra exterior image outside the guided set: its `slot` is `null`, because the cover fills `left_side`. |
-| Fault close-up, one per finding | Every finding that has evidence (37 of 43) |
+| Fault close-up, one per finding | Every finding that has evidence (40 of 46) |
 
 Six findings are marked `"evidence": "none"` in the inventory. They deliberately have no
 close-up (`closeup_file` is `null`) so the interface can show "No photograph provided";

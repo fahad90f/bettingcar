@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { apiInternalUrl, appEnv, demoModeFlag, isLocalEnv, mediaOrigin, siteUrl } from './env';
+import { apiInternalUrl, appEnv, demoModeFlag, isLocalEnv, mediaOrigins, siteUrl } from './env';
 
 describe('appEnv', () => {
   it('uses APP_ENV when it names a known environment', () => {
@@ -55,18 +55,20 @@ describe('siteUrl', () => {
   });
 });
 
-describe('mediaOrigin', () => {
-  it('is the origin of MEDIA_PUBLIC_BASE_URL', () => {
+describe('mediaOrigins', () => {
+  it('names the public media domain and the one of private links', () => {
     vi.stubEnv('MEDIA_PUBLIC_BASE_URL', 'https://media.example.test/public/');
-    expect(mediaOrigin()).toBe('https://media.example.test');
+    vi.stubEnv('MEDIA_PRIVATE_ORIGIN', 'https://private.example.test');
+    expect(mediaOrigins()).toEqual(['https://media.example.test', 'https://private.example.test']);
+    vi.stubEnv('MEDIA_PRIVATE_ORIGIN', 'https://media.example.test/other');
+    expect(mediaOrigins()).toEqual(['https://media.example.test']);
   });
 
-  it('is null when media is served by this site or the value is unusable', () => {
-    vi.stubEnv('MEDIA_PUBLIC_BASE_URL', '');
-    expect(mediaOrigin()).toBeNull();
-    vi.stubEnv('MEDIA_PUBLIC_BASE_URL', '/media');
-    expect(mediaOrigin()).toBeNull();
-    vi.stubEnv('MEDIA_PUBLIC_BASE_URL', "javascript:alert(1)//'; script-src *");
-    expect(mediaOrigin()).toBeNull();
+  it('is empty when media is served by this site or the value is unusable', () => {
+    vi.stubEnv('MEDIA_PRIVATE_ORIGIN', '');
+    for (const value of ['', '/media', "javascript:alert(1)//'; script-src *"]) {
+      vi.stubEnv('MEDIA_PUBLIC_BASE_URL', value);
+      expect(mediaOrigins()).toEqual([]);
+    }
   });
 });

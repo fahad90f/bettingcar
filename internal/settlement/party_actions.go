@@ -76,6 +76,15 @@ func (m *Module) notifyHandover(ctx context.Context, tx pgx.Tx, st store.Settlem
 	})
 }
 
+// partyEntry is the audit entry of a change a buyer or seller made to their sale.
+func partyEntry(ctx context.Context, userID uuid.UUID, action string, settlementID uuid.UUID, metadata map[string]any) audit.Entry {
+	return audit.Entry{
+		ActorUserID: &userID, ActorKind: audit.ActorUser,
+		Action: action, TargetType: audit.TargetSettlement, TargetID: settlementID.String(), Metadata: metadata,
+		RequestID: httpx.RequestIDFrom(ctx), IP: httpx.ClientIPFrom(ctx),
+	}
+}
+
 type pickupInput struct {
 	PickupAt    *time.Time `json:"pickup_at"`
 	Location    *string    `json:"location"`
@@ -112,15 +121,23 @@ func (m *Module) setSettlementPickup(w http.ResponseWriter, r *http.Request) err
 	if n := utf8.RuneCountInString(location); n < 3 || n > 300 {
 		return invalidField("location", "invalid", "The place must be between 3 and 300 characters.")
 	}
+	if !storable(location) {
+		return unstorable("location")
+	}
 	var note *string
 	if in.ContactNote != nil {
 		trimmed := strings.TrimSpace(*in.ContactNote)
 		if n := utf8.RuneCountInString(trimmed); n < 1 || n > 500 {
 			return invalidField("contact_note", "invalid", "The note must be between 1 and 500 characters.")
 		}
+		if !storable(trimmed) {
+			return unstorable("contact_note")
+		}
 		note = &trimmed
 	}
-	pickupAt := in.PickupAt.UTC()
+	// To the precision the database keeps, so that a time equals itself when it is
+	// sent again.
+	pickupAt := in.PickupAt.UTC().Truncate(time.Microsecond)
 
 	ctx := r.Context()
 	err = pg.InTx(ctx, m.deps.Pool, func(tx pgx.Tx) error {
@@ -193,6 +210,17 @@ func (m *Module) setSettlementPickup(w http.ResponseWriter, r *http.Request) err
 		if err := q.SyncHandoverStepStatuses(ctx, st.ID); err != nil {
 			return err
 		}
+		// The arrangement keeps only its latest terms; the log keeps that they
+		// changed, when and by whom. The place stays between the parties.
+		action := "handover.pickup_proposed"
+		if same {
+			action = "handover.pickup_accepted"
+		}
+		if err := audit.Record(ctx, tx, partyEntry(ctx, p.UserID, action, st.ID, map[string]any{
+			"role": role, "pickup_at": pickupAt, "agreed": agreed, "status_before": st.Status,
+		})); err != nil {
+			return err
+		}
 
 		status, message := "in_progress", "A pickup time and place have been proposed. Open the sale to accept or change them."
 		if agreed {
@@ -246,6 +274,9 @@ func (m *Module) confirmSettlementStep(w http.ResponseWriter, r *http.Request) e
 		trimmed := strings.TrimSpace(*in.Note)
 		if n := utf8.RuneCountInString(trimmed); n < 1 || n > 1000 {
 			return invalidField("note", "invalid", "The note must be between 1 and 1000 characters.")
+		}
+		if !storable(trimmed) {
+			return unstorable("note")
 		}
 		note = &trimmed
 	}
@@ -334,12 +365,8 @@ func (m *Module) confirmSettlementStep(w http.ResponseWriter, r *http.Request) e
 			if err := q.CompleteSettlement(ctx, store.CompleteSettlementParams{ID: st.ID, CompletedAt: &now}); err != nil {
 				return err
 			}
-			if err := audit.Record(ctx, tx, audit.Entry{
-				ActorUserID: &p.UserID, ActorKind: audit.ActorUser,
-				Action: audit.ActionSettlementCompleted, TargetType: audit.TargetSettlement, TargetID: st.ID.String(),
-				Metadata:  map[string]any{"confirmed_last_by": role},
-				RequestID: httpx.RequestIDFrom(ctx), IP: httpx.ClientIPFrom(ctx),
-			}); err != nil {
+			if err := audit.Record(ctx, tx, partyEntry(ctx, p.UserID, audit.ActionSettlementCompleted, st.ID,
+				map[string]any{"confirmed_last_by": role})); err != nil {
 				return err
 			}
 		case st.Status == statusPaid:
@@ -348,6 +375,12 @@ func (m *Module) confirmSettlementStep(w http.ResponseWriter, r *http.Request) e
 			}
 		}
 		if err := q.SyncHandoverStepStatuses(ctx, st.ID); err != nil {
+			return err
+		}
+
+		if err := audit.Record(ctx, tx, partyEntry(ctx, p.UserID, "handover.step_confirmed", st.ID, map[string]any{
+			"step": step.Code, "role": role, "complete": complete, "evidence_asset_id": in.EvidenceAssetID, "status_before": st.Status,
+		})); err != nil {
 			return err
 		}
 
@@ -399,6 +432,9 @@ func (m *Module) openSettlementDispute(w http.ResponseWriter, r *http.Request) e
 	details := strings.TrimSpace(*in.Details)
 	if n := utf8.RuneCountInString(details); n < 10 || n > 4000 {
 		return invalidField("details", "invalid", "Say what happened in 10 to 4000 characters.")
+	}
+	if !storable(details) {
+		return unstorable("details")
 	}
 	if len(in.EvidenceAssetIDs) > 10 {
 		return invalidField("evidence_asset_ids", "invalid", "At most 10 files can be attached.")
@@ -555,6 +591,9 @@ func (m *Module) sendSettlementMessage(w http.ResponseWriter, r *http.Request) e
 	body := strings.TrimSpace(*in.Body)
 	if n := utf8.RuneCountInString(body); n < 1 || n > 4000 {
 		return invalidField("body", "invalid", "The message must be between 1 and 4000 characters.")
+	}
+	if !storable(body) {
+		return unstorable("body")
 	}
 
 	ctx := r.Context()

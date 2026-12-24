@@ -832,13 +832,13 @@ export interface paths {
          *
          *     | Case type | `resolution_code` | What it does |
          *     |---|---|---|
-         *     | `dispute` | `uphold_buyer_refund` | The buyer's complaint is upheld. The settlement is cancelled and a refund of the buyer's payment is recorded as due. The seller is not paid. |
+         *     | `dispute` | `uphold_buyer_refund` | The buyer's complaint is upheld. The settlement is cancelled, the seller is not paid, and what the buyer paid is recorded as due back. Finance issues the refund with `refundAdminSettlement`. |
          *     | `dispute` | `uphold_seller_continue` | The complaint is not upheld. The settlement leaves its hold and continues from the status it had before the dispute. |
-         *     | `dispute` | `mutual_cancel` | Buyer and seller have agreed to undo the sale. The settlement is cancelled and a refund of any payment is recorded as due. |
+         *     | `dispute` | `mutual_cancel` | Buyer and seller have agreed to undo the sale. The settlement is cancelled and any payment is recorded as due back, as above. |
          *     | `default_review` | `extend_deadline` | The buyer has until `payment_due_at` to pay and the settlement returns to `awaiting_payment`. `payment_due_at` is required and must be in the future. |
          *     | `default_review` | `cancel_sale_buyer_default` | The sale is cancelled because the buyer did not pay. |
          *     | `settlement_exception` | `retry` | The step that failed is queued again. |
-         *     | `settlement_exception` | `cancel` | The settlement is cancelled and a refund of any payment is recorded as due. |
+         *     | `settlement_exception` | `cancel` | The settlement is cancelled and any payment is recorded as due back, as above. |
          *     | `settlement_exception` | `manual_reconcile` | Staff have cleared up the difference with the provider outside the platform. The order is read from the provider again, and the case closes only if the two records then agree. |
          *     | `suspicious_bidding` | `no_action` | The pattern was reviewed and needs no action. |
          *     | `suspicious_bidding` | `warn` | The accounts under review are sent a warning. |
@@ -854,10 +854,9 @@ export interface paths {
          *       sale for buyer default leaves the vehicle unsold in that auction. The buyer is
          *       not charged a penalty, the next-highest bidder is not charged, and the lot is
          *       not offered to them. The seller may list the vehicle again.
-         *     - **Money never moves on a decision.** A refund that an outcome owes is recorded as
-         *       due on the settlement and in the case. Only `refundAdminSettlement` asks the
-         *       payment provider for it, and the settlement shows `refunded` only once the
-         *       provider has confirmed it.
+         *     - **It never moves money.** An outcome that owes the buyer a refund records it as
+         *       due. Finance requests it from the payment provider with fresh verification, and
+         *       the settlement shows `refunded` only once the provider has confirmed it.
          *     - Suspending accounts stops them bidding from then on. Bids already accepted stay
          *       in the ledger, and a lot is cancelled only through `cancelAdminAuction`.
          *     - Every `suspicious_bidding` outcome marks the attached flags as reviewed. The
@@ -1375,8 +1374,10 @@ export interface paths {
          * List payment orders whose provider record disagrees with ours
          * @description Payment orders that the last reconciliation, or a provider event, could not bring
          *     into agreement, longest-standing first. An order leaves the list when a later
-         *     reconciliation finds the two records equal. Each one also has a
-         *     `settlement_exception` case.
+         *     reconciliation finds the two records equal, and only then: closing its
+         *     `settlement_exception` case, which each one gets when it is first found, does not
+         *     take it off. A payment the provider holds for an order that is not on record has no
+         *     entry here, only a case.
          *
          *     Permission: `settlements.manage`.
          */
@@ -1741,7 +1742,8 @@ export interface paths {
          *     sent them to the seller's active payout destination by bank transfer, and
          *     `reference` is the bank's reference for that transfer. Record it only after the
          *     transfer has been sent. `hold` stops the proceeds from being released until staff
-         *     release them, and takes no `reference`.
+         *     release them, and takes no `reference`. A sale that was cancelled or refunded has no
+         *     proceeds to hold or to release: `409 payout_not_due`.
          *
          *     A release is refused unless all of the following hold. The database enforces the
          *     first two as well.
@@ -1754,7 +1756,11 @@ export interface paths {
          *       `409 settlement_on_hold`.
          *
          *     A payout that is already `released` cannot be held or released again:
-         *     `409 payout_already_released`.
+         *     `409 payout_already_released`. While the provider is carrying out a refund on the
+         *     settlement a release waits for it, and is then decided on what the refund left.
+         *
+         *     A member of staff who is a party to the sale, or on the seller's team, cannot decide
+         *     about it: `403 forbidden`.
          *
          *     Permission: `payouts.release`, with a fresh verification (`403 reauth_required`
          *     without one).
@@ -1831,6 +1837,11 @@ export interface paths {
          *       first.
          *     - `422 refund_exceeds_payment`: `amount` is more than was paid and not yet
          *       refunded.
+         *     - `403 forbidden`: the member of staff is a party to the sale, or on the seller's
+         *       team.
+         *
+         *     The request is recorded in the audit log before the provider is asked, so that no
+         *     money is returned without a record of who asked for it and why.
          *
          *     Permission: `refunds.issue`, with a fresh verification (`403 reauth_required`
          *     without one).
@@ -5422,17 +5433,19 @@ export interface paths {
          *     6. **Matching.** `data.merchant_order` must be one of our payment orders,
          *        `data.payment_ref` the provider's reference for it, and `data.amount` and
          *        `data.currency` exactly what the order asks for. An event that names no
-         *        known order is recorded as `unknown_order`. One that disagrees with its
-         *        order is recorded as `mismatch`, changes nothing and opens a
-         *        `settlement_exception` case for staff.
+         *        known order is recorded as `unknown_order` and changes nothing. When the
+         *        provider's own record then says that it holds money for that order, staff get
+         *        one `settlement_exception` case about the payment, without a settlement. An
+         *        event that disagrees with its order is recorded as `mismatch`, changes
+         *        nothing and opens a `settlement_exception` case.
          *     7. **Reconciliation.** Before an event marks an order as paid or refunded, the
          *        server reads the payment from the provider's own API and applies only what
          *        the provider confirms there. The same reconciliation runs on a schedule for
          *        orders that have received no event.
          *
          *     Only an event that passes every step changes a payment order. `outcome` in the
-         *     answer says what was done with the event, and finance staff can read every
-         *     stored event with its outcome.
+         *     answer says what was done with the event, and finance staff can read the events
+         *     of an order with their outcomes in `getAdminSettlement`.
          *
          *     **A browser redirect is never proof of payment.** When a buyer comes back from
          *     the provider's payment page, the return address tells the web application
@@ -8263,8 +8276,9 @@ export interface components {
              * @description `status_mismatch`: the provider reports a status the order cannot move to.
              *     `amount_mismatch` and `currency_mismatch`: the provider's payment is not for
              *     what the order asked. `not_found_at_provider`: the provider has no such
-             *     payment. `no_answer`: the order has stayed `created` or `pending` beyond the
-             *     time a payment normally takes and the provider has not said how it ended.
+             *     payment. `no_answer`: the order has stayed `pending` beyond the time a payment
+             *     normally takes and the provider still reports it as processing. An order the
+             *     buyer opened and left, `created`, is not a disagreement and is not listed.
              * @enum {string}
              */
             kind: "status_mismatch" | "amount_mismatch" | "currency_mismatch" | "not_found_at_provider" | "no_answer";
@@ -8627,7 +8641,7 @@ export interface components {
             id: string;
             /**
              * @description The page of the staff console that shows the record: `/admin/users/{id}`,
-             *     `/admin/listings/{id}`, `/admin/auctions/{id}`,
+             *     `/admin/reviews/listings/{id}`, `/admin/auctions/{id}`,
              *     `/admin/settlements/{id}` or `/admin/cases/{id}`. The page reads the record
              *     through its own endpoint, which applies that record's permission.
              */
@@ -13291,9 +13305,10 @@ export interface components {
         /** @enum {string} */
         PayoutMethod: "bank_transfer";
         /**
-         * @description `not_due`: the handover is not complete. `due`: ready for finance staff to release.
-         *     `held`: withheld during a dispute or review. `released`: sent to the seller's
-         *     active payout destination.
+         * @description `not_due`: the handover is not complete, or the sale was cancelled or refunded and
+         *     there are no proceeds. `due`: ready for finance staff to release. `held`: withheld
+         *     during a dispute or review. `released`: finance staff have recorded the transfer to
+         *     the seller's active payout destination.
          * @enum {string}
          */
         PayoutStatus: "not_due" | "due" | "held" | "released";

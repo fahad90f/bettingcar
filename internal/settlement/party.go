@@ -345,6 +345,11 @@ func (m *Module) paymentView(st store.Settlement, latest *store.PaymentOrder, ro
 		PaidAt:  st.PaidAt,
 		Overdue: st.PaidAt == nil && now.After(st.PaymentDueAt),
 	}
+	if latest != nil && (latest.Status == orderSucceeded || latest.Status == orderPartiallyRefunded || latest.Status == orderRefunded) {
+		// Received for a sale that had already been cancelled: the sale never became
+		// paid, but nobody is behind with a payment that arrived.
+		view.Overdue = false
+	}
 	view.CanPay, view.UnavailableReason = m.payability(st, role)
 	// The order is the buyer's business. The seller learns the status and no more.
 	if role == roleBuyer && latest != nil {
@@ -695,7 +700,7 @@ func disputeView(st store.Settlement, cases []store.ListCasesForSettlementRow, u
 			view.Details = &details.Details
 		}
 		if !activeCase(c.Status) {
-			resolution := disputeOutcomeText(c.Status, c.ResolutionCode)
+			resolution := disputeOutcomeText(c.Status, c.ResolutionCode, st.Status)
 			if c.ResolutionReason != nil && *c.ResolutionReason != "" {
 				resolution += " " + *c.ResolutionReason
 			}

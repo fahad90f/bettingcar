@@ -32,12 +32,20 @@ const (
 	// reconcileOpenEvery is how often an order that is still open, or has an open
 	// finding, is read again.
 	reconcileOpenEvery = 5 * time.Minute
-	// reconcileRecent and reconcileSettledEvery: an order whose state changed in
-	// the last day is read again every hour, which is how a refund made at the
-	// provider is noticed when its event is lost.
+	// reconcileRecent and reconcileSettledEvery: an order that was paid, or that the
+	// provider sent an event about, in the last day is read again every hour, which
+	// is how a refund made at the provider is noticed when its event is lost.
 	reconcileRecent       = 24 * time.Hour
 	reconcileSettledEvery = time.Hour
+	// reconcileCancelledFor is how long the unpaid order of a cancelled sale is
+	// still looked at, as often as a settled one: the provider's page was open when
+	// the sale ended, and a buyer who finished paying on it is owed a refund.
+	reconcileCancelledFor = 7 * 24 * time.Hour
 	reconcileBatch        = 50
+
+	// reconcileAttempts is how often one reconciliation reads the provider again
+	// because the order changed while the answer was on its way.
+	reconcileAttempts = 3
 
 	// noAnswerAfter is how long the provider may report a payment as still
 	// processing before the order counts as unanswered.
@@ -187,21 +195,34 @@ func roundedWait(d time.Duration) string {
 
 // reconcileOrder reads one order from the provider and applies what it reports.
 // The provider is asked outside any transaction; the comparison and the change
-// happen afterwards under the settlement and order locks.
+// happen afterwards under the settlement and order locks. An event can change the
+// order in between, and then the answer may be older than what we know: it is not
+// compared, and the provider is asked again.
 func (m *Module) reconcileOrder(ctx context.Context, orderID uuid.UUID, from origin) (reconciledOrder, error) {
-	result := reconciledOrder{OrderID: orderID, Outcome: reconcileUnavailable}
+	for attempt := 1; ; attempt++ {
+		result, overtaken, err := m.reconcileOnce(ctx, orderID, from)
+		if err != nil || !overtaken || attempt == reconcileAttempts {
+			return result, err
+		}
+	}
+}
+
+// reconcileOnce is one attempt of reconcileOrder. overtaken is true when the order
+// changed while the provider was being read, in which case nothing was done.
+func (m *Module) reconcileOnce(ctx context.Context, orderID uuid.UUID, from origin) (result reconciledOrder, overtaken bool, err error) {
+	result = reconciledOrder{OrderID: orderID, Outcome: reconcileUnavailable}
 	order, err := store.New(m.deps.Pool).GetPaymentOrder(ctx, orderID)
 	if err != nil {
-		return result, err
+		return result, false, err
 	}
 	if !m.paymentsUsable() || order.Provider != m.provider.Key() {
-		return result, nil
+		return result, false, nil
 	}
 	if order.ProviderRef == nil {
 		// The checkout never reached the provider, so there is nothing to compare.
 		// The buyer's next attempt completes it.
 		result.Outcome = reconcileUnchanged
-		return result, nil
+		return result, false, nil
 	}
 
 	record, err := m.provider.FetchPayment(ctx, *order.ProviderRef)
@@ -209,7 +230,7 @@ func (m *Module) reconcileOrder(ctx context.Context, orderID uuid.UUID, from ori
 	if err != nil && !notFound {
 		m.deps.Logger.WarnContext(ctx, "the payment provider did not answer a reconciliation",
 			"order_id", orderID.String(), "error", err.Error())
-		return result, nil
+		return result, false, nil
 	}
 
 	from.source = sourceReconciliation
@@ -222,6 +243,10 @@ func (m *Module) reconcileOrder(ctx context.Context, orderID uuid.UUID, from ori
 		locked, err := q.LockPaymentOrder(ctx, order.ID)
 		if err != nil {
 			return err
+		}
+		if locked.Status != order.Status || locked.RefundedMinor != order.RefundedMinor {
+			overtaken, result.Outcome = true, reconcileUnchanged
+			return nil
 		}
 		now, err := pg.ClockNow(ctx, tx)
 		if err != nil {
@@ -255,6 +280,13 @@ func (m *Module) reconcileOrder(ctx context.Context, orderID uuid.UUID, from ori
 				return err
 			}
 		}
+		if from.actorKind == audit.ActorStaff {
+			// Written with the effect, so that no change made on a request of staff
+			// is on the record without them, whatever happens to the request next.
+			if err := audit.Record(ctx, tx, from.audit("payment.reconciled", locked, map[string]any{"outcome": v.outcome})); err != nil {
+				return err
+			}
+		}
 		if v.finding != nil {
 			result.Note = &v.finding.detail
 			return m.recordDiscrepancy(ctx, tx, st, locked, *v.finding, from)
@@ -264,35 +296,45 @@ func (m *Module) reconcileOrder(ctx context.Context, orderID uuid.UUID, from ori
 		return err
 	})
 	if err != nil {
-		return reconciledOrder{OrderID: orderID, Outcome: reconcileUnavailable}, err
+		return reconciledOrder{OrderID: orderID, Outcome: reconcileUnavailable}, false, err
 	}
-	return result, nil
+	return result, overtaken, nil
 }
 
 // recordDiscrepancy lists an order as disagreeing with the provider. There is one
 // open finding per order: a new one replaces what the open one says. The first
-// finding opens a settlement_exception case and is audited; nothing else changes,
-// and in particular nothing is marked paid.
+// finding opens a settlement_exception case and is audited, and so does one whose
+// case was closed to try again; nothing else changes, and in particular nothing is
+// marked paid.
 func (m *Module) recordDiscrepancy(ctx context.Context, tx pgx.Tx, st store.Settlement, order store.PaymentOrder, d discrepancy, from origin) error {
 	q := store.New(tx)
 	var providerStatus *string
 	if d.providerStatus != "" {
 		providerStatus = &d.providerStatus
 	}
-	open, err := q.LockOpenPaymentDiscrepancy(ctx, order.ID)
-	if err == nil {
-		return q.UpdatePaymentDiscrepancy(ctx, store.UpdatePaymentDiscrepancyParams{
-			ID: open.ID, Kind: d.kind, Detail: d.detail, ProviderStatus: providerStatus,
+	finding, err := q.LockOpenPaymentDiscrepancy(ctx, order.ID)
+	switch {
+	case err == nil:
+		if err := q.UpdatePaymentDiscrepancy(ctx, store.UpdatePaymentDiscrepancyParams{
+			ID: finding.ID, Kind: d.kind, Detail: d.detail, ProviderStatus: providerStatus,
+		}); err != nil {
+			return err
+		}
+		if finding.CaseID != nil {
+			return nil
+		}
+	case errors.Is(err, pgx.ErrNoRows):
+		finding, err = q.InsertPaymentDiscrepancy(ctx, store.InsertPaymentDiscrepancyParams{
+			ID: uuid.New(), OrderID: order.ID, Kind: d.kind, Detail: d.detail,
+			ProviderStatus: providerStatus, Source: d.source,
 		})
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+		if err != nil {
+			return err
+		}
+	default:
 		return err
 	}
-
-	finding, err := q.InsertPaymentDiscrepancy(ctx, store.InsertPaymentDiscrepancyParams{
-		ID: uuid.New(), OrderID: order.ID, Kind: d.kind, Detail: d.detail,
-		ProviderStatus: providerStatus, Source: d.source,
-	})
+	earlier, err := q.CountCasesOfType(ctx, store.CountCasesOfTypeParams{SettlementID: &st.ID, Type: string(casework.TypeSettlementException)})
 	if err != nil {
 		return err
 	}
@@ -313,9 +355,9 @@ func (m *Module) recordDiscrepancy(ctx context.Context, tx pgx.Tx, st store.Sett
 		AuctionID:     &st.AuctionID,
 		SettlementID:  &st.ID,
 		OpenedByKind:  casework.ActorSystem,
-		// The finding names the occurrence: the same order disagreeing again after
-		// it was cleared is a new case.
-		DedupeKey: "payment_discrepancy:" + finding.ID.String(),
+		// The finding names the occurrence, and the cases the sale has had tell one
+		// attempt to settle it from the next.
+		DedupeKey: fmt.Sprintf("payment_discrepancy:%s:%d", finding.ID, earlier+1),
 	})
 	if err != nil {
 		return err
@@ -344,6 +386,7 @@ func (m *Module) reconcileDueOrders(ctx context.Context) error {
 		GraceSeconds:           reconcileGrace.Seconds(),
 		OpenIntervalSeconds:    reconcileOpenEvery.Seconds(),
 		RecentSeconds:          reconcileRecent.Seconds(),
+		CancelledSeconds:       reconcileCancelledFor.Seconds(),
 		SettledIntervalSeconds: reconcileSettledEvery.Seconds(),
 		MaxRows:                reconcileBatch,
 	})

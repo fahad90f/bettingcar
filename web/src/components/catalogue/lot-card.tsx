@@ -1,5 +1,6 @@
 import NextLink from 'next/link';
 import { fuelTypeLabels, transmissionLabels } from '@/components/lot/labels';
+import { VehicleTitle } from '@/components/lot/vehicle-title';
 import { DateTime } from '@/components/ui/date-time';
 import { Money } from '@/components/ui/money';
 import { StatusLabel } from '@/components/ui/status-label';
@@ -48,6 +49,7 @@ export function LotCard({
           sizes="(min-width: 1024px) 30vw, (min-width: 640px) 45vw, 100vw"
           priority={priority}
           alt={lot.cover ? undefined : ''}
+          illustrativeLabel="top"
         />
         <WatchButton
           auctionId={lot.auction_id}
@@ -65,7 +67,7 @@ export function LotCard({
           href={lotPath(lot.slug)}
           className="rounded-sm group-hover:text-green after:absolute after:inset-0 after:content-['']"
         >
-          {lot.title}
+          <VehicleTitle>{lot.title}</VehicleTitle>
         </NextLink>
       </Heading>
       <p className="mt-1 text-small text-graphite tabular">
