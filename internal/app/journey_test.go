@@ -236,6 +236,15 @@ func (j *journey) processed(p *person, ids ...uuid.UUID) {
 	}
 }
 
+// shows opens the address of a picture the way a browser does.
+func (j *journey) shows(p *person, address string) {
+	j.t.Helper()
+	picture := p.GET(j.t, address).RequireStatus(j.t, http.StatusOK)
+	if _, err := jpeg.Decode(bytes.NewReader(picture.Body)); err != nil {
+		j.t.Errorf("%s is not a picture: %v", address, err)
+	}
+}
+
 var journeyPDF = []byte("%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n")
 
 var journeyPhotoBytes = sync.OnceValues(func() ([]byte, error) {
@@ -299,6 +308,12 @@ func (j *journey) approvedListing(seller, reviewer *person) string {
 	closeup := j.upload(seller, map[string]any{"purpose": "listing_photo", "listing_id": id, "category": "faults"})
 	photos := append(uploads, closeup)
 	j.processed(seller, append(photos, j.upload(seller, map[string]any{"purpose": "ownership_document", "listing_id": id}))...)
+
+	// The seller sees each photograph as soon as it is processed, long before any
+	// of it is public, and the listing has a cover to be recognised by.
+	guided := seller.get(path + "/media")
+	j.shows(seller, j.text(guided, "slots", 0, "assets", 0, "preview", "sources", 0, "url"))
+	j.shows(seller, j.text(seller.get("/v1/seller/listings"), "items", 0, "cover", "sources", 0, "url"))
 
 	saved := seller.send(http.MethodPatch, path, map[string]any{
 		"version":        created["version"],

@@ -4352,10 +4352,20 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change the description, caption, order or category of an upload
+         * Change the description, caption, order or category of an upload, or mark what to hide in it
          * @description Only the properties sent are changed. `alt_text` is the text alternative published
          *     with a photograph: describe what the picture shows. `category` applies to
          *     photographs and public documents only.
+         *
+         *     `redaction_boxes` replaces the regions the owner asks to have hidden, such as a
+         *     number plate or a face. It is a request: the asset's `redaction_status` becomes
+         *     `required` (or `not_reviewed` when the list is empty), a reviewer confirms or
+         *     corrects the regions, and only then are they covered in what is published. The
+         *     owner's own preview does not change.
+         *
+         *     - `409 media_not_ready`: `redaction_boxes` was sent before processing finished.
+         *     - `409 redaction_reviewed`: `redaction_boxes` was sent for a photograph whose
+         *       regions staff have already hidden, or that is published.
          *
          *     Once the listing's auction is published its media is frozen
          *     (`409 media_locked`), as is an asset that was removed.
@@ -12338,6 +12348,7 @@ export interface components {
          *       "preview": null,
          *       "published_at": null,
          *       "purpose": "identity_document",
+         *       "redaction_boxes": [],
          *       "redaction_status": "not_reviewed",
          *       "reject_reason": null,
          *       "removed_reason": null,
@@ -12384,6 +12395,11 @@ export interface components {
             /** Format: date-time */
             published_at: string | null;
             purpose: components["schemas"]["MediaPurpose"];
+            /**
+             * @description The regions to be covered before publication: those the owner marked, or those
+             *     a reviewer settled on. Empty for a private document.
+             */
+            redaction_boxes: components["schemas"]["MediaRedactionBox"][];
             redaction_status: components["schemas"]["MediaRedactionStatus"];
             /** @description Why the upload was refused, in words meant for its owner. Null unless `status` is `rejected`. */
             reject_reason: string | null;
@@ -12405,6 +12421,8 @@ export interface components {
             alt_text?: string | null;
             caption?: string | null;
             category?: components["schemas"]["MediaCategory"];
+            /** @description The regions to hide, in place of those marked before. Photographs and public documents only. */
+            redaction_boxes?: components["schemas"]["MediaRedactionBox"][];
             sort_order?: number;
         };
         /**
@@ -12488,6 +12506,22 @@ export interface components {
          * @enum {string}
          */
         MediaPurpose: "listing_photo" | "listing_document_public" | "ownership_document" | "authority_document" | "identity_document" | "inspection_report" | "service_evidence" | "handover_evidence" | "transfer_evidence" | "dispute_evidence" | "payment_receipt";
+        /**
+         * @description A rectangle to cover, in fractions of the picture's width and height. `x` and
+         *     `y` are its top left corner, and it must lie inside the picture.
+         * @example {
+         *       "h": 0.07,
+         *       "w": 0.18,
+         *       "x": 0.41,
+         *       "y": 0.58
+         *     }
+         */
+        MediaRedactionBox: {
+            h: number;
+            w: number;
+            x: number;
+            y: number;
+        };
         /**
          * @description Staff review of a photograph for number plates and personal details. `required`
          *     means something must be hidden before publication; `redacted` means it has been.

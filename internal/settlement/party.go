@@ -168,18 +168,21 @@ type invoiceRef struct {
 
 // mediaAsset is the contract's MediaAsset for a private file of a settlement.
 type mediaAsset struct {
-	ID               uuid.UUID  `json:"id"`
-	Purpose          string     `json:"purpose"`
-	Visibility       string     `json:"visibility"`
-	ListingID        *uuid.UUID `json:"listing_id"`
-	SettlementID     *uuid.UUID `json:"settlement_id"`
-	Category         *string    `json:"category"`
-	Slot             *string    `json:"slot"`
-	Status           string     `json:"status"`
-	RejectReason     *string    `json:"reject_reason"`
-	RemovedReason    *string    `json:"removed_reason"`
-	ScanStatus       string     `json:"scan_status"`
-	RedactionStatus  string     `json:"redaction_status"`
+	ID              uuid.UUID  `json:"id"`
+	Purpose         string     `json:"purpose"`
+	Visibility      string     `json:"visibility"`
+	ListingID       *uuid.UUID `json:"listing_id"`
+	SettlementID    *uuid.UUID `json:"settlement_id"`
+	Category        *string    `json:"category"`
+	Slot            *string    `json:"slot"`
+	Status          string     `json:"status"`
+	RejectReason    *string    `json:"reject_reason"`
+	RemovedReason   *string    `json:"removed_reason"`
+	ScanStatus      string     `json:"scan_status"`
+	RedactionStatus string     `json:"redaction_status"`
+	// RedactionBoxes is always empty here: regions are marked on photographs of a
+	// listing, never on a settlement's documents.
+	RedactionBoxes   []struct{} `json:"redaction_boxes"`
 	OriginalFilename *string    `json:"original_filename"`
 	ContentType      *string    `json:"content_type"`
 	ByteSize         *int64     `json:"byte_size"`
@@ -639,7 +642,7 @@ func uploadsOf(ctx context.Context, q pg.DBTX, settlementID, ownerID uuid.UUID) 
 			ID: row.ID, Purpose: row.Purpose, Visibility: row.Visibility, ListingID: row.ListingID,
 			SettlementID: row.SettlementID, Category: row.Category, Slot: row.Slot, Status: row.Status,
 			RejectReason: row.RejectReason, RemovedReason: row.RemovedReason, ScanStatus: row.ScanStatus,
-			RedactionStatus: row.RedactionStatus, OriginalFilename: row.OriginalFilename, ByteSize: row.ByteSize,
+			RedactionStatus: row.RedactionStatus, RedactionBoxes: []struct{}{}, OriginalFilename: row.OriginalFilename, ByteSize: row.ByteSize,
 			AltText: row.AltText, Caption: row.Caption, SortOrder: max(row.SortOrder, 0),
 			Editable:  row.Status != "removed",
 			CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, PublishedAt: row.PublishedAt,

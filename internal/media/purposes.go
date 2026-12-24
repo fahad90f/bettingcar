@@ -143,6 +143,8 @@ var (
 		"This file supports a check that is under way or complete, so it cannot be withdrawn.")
 	errMediaNotAvailable = apperr.Conflict("media_not_available",
 		"There is no file to open: it has not arrived, did not pass its checks, or was removed.")
+	errRedactionReviewed = apperr.Conflict("redaction_reviewed",
+		"Staff have already reviewed what this photograph shows. Replace the photograph to change what is hidden.")
 	errMediaNotReady = apperr.Conflict("media_not_ready",
 		"This file has not finished processing yet.")
 	errDecisionNotApplicable = apperr.Conflict("decision_not_applicable",

@@ -521,10 +521,14 @@ func TestGetListingMedia(t *testing.T) {
 		t.Fatalf("front_three_quarter = %v", front)
 	}
 	// A processed photograph that is not published is shown through signed,
-	// short-lived links to the private renditions.
+	// short-lived links to the private renditions, in the widths the pipeline makes
+	// of a picture 4000 pixels wide.
 	sources := list(t, front[0], "preview", "sources")
-	if len(sources) != 2 || num(t, sources[0], "width") != 640 || num(t, sources[1], "width") != 1600 {
+	if len(sources) != 6 || num(t, sources[0], "width") != 320 || num(t, sources[0], "height") != 240 || num(t, sources[5], "width") != 1920 {
 		t.Errorf("preview sources ascend by width: %v", sources)
+	}
+	if address := str(t, sources[0], "url"); !strings.Contains(address, "renditions/"+ready.String()+"/320.jpg") {
+		t.Errorf("the preview must come from the private renditions of the upload, got %s", address)
 	}
 	if address := str(t, sources[0], "url"); !strings.Contains(address, "signature") && !strings.Contains(address, "sig") {
 		t.Errorf("an unpublished rendition must be addressed by a signed link, got %s", address)

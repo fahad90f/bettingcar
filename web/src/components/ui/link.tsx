@@ -10,12 +10,8 @@ type NextLinkProps = ComponentPropsWithoutRef<typeof NextLink>;
 const newTab = { target: '_blank', rel: 'noopener noreferrer' } as const;
 
 function NewTabHint() {
-  return (
-    <>
-      {' '}
-      <span className="sr-only">(opens in a new tab)</span>
-    </>
-  );
+  // The space is inside, or the underline of the link would run on under it.
+  return <span className="sr-only">{' (opens in a new tab)'}</span>;
 }
 
 export interface LinkButtonProps extends NextLinkProps, ButtonStyleOptions {

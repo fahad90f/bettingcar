@@ -84,26 +84,8 @@ func (in redactionInput) validate() ([]Box, string, error) {
 		problems = append(problems, apperr.Field("status", "unknown_status", "Must be not_required, required or redacted."))
 	}
 
-	boxes := make([]Box, 0, len(in.Boxes))
-	if len(in.Boxes) > maxBoxes {
-		problems = append(problems, apperr.Field("boxes", "too_many", "At most 20 boxes."))
-	}
-	for i, b := range in.Boxes {
-		field := fmt.Sprintf("boxes.%d", i)
-		if b.X == nil || b.Y == nil || b.W == nil || b.H == nil {
-			problems = append(problems, apperr.Field(field, "required", "A box needs x, y, w and h."))
-			continue
-		}
-		box := Box{X: *b.X, Y: *b.Y, W: *b.W, H: *b.H}
-		inside := box.X >= 0 && box.Y >= 0 && box.W > 0 && box.H > 0 &&
-			box.X+box.W <= 1+boxTolerance && box.Y+box.H <= 1+boxTolerance
-		if !inside {
-			problems = append(problems, apperr.Field(field, "out_of_range",
-				"A box is given in fractions of the picture, has a size and lies inside the picture."))
-			continue
-		}
-		boxes = append(boxes, box)
-	}
+	boxes, misplaced := parseBoxes("boxes", in.Boxes)
+	problems = append(problems, misplaced...)
 	switch {
 	case in.Status == RedactionNotRequired && len(in.Boxes) > 0:
 		problems = append(problems, apperr.Field("boxes", "not_allowed", "Nothing is hidden when no redaction is required."))
@@ -114,6 +96,33 @@ func (in redactionInput) validate() ([]Box, string, error) {
 		return nil, "", apperr.Validation(problems...)
 	}
 	return boxes, reason, nil
+}
+
+// parseBoxes validates boxes sent under the property field and returns those that
+// can be drawn, with one problem for each that cannot.
+func parseBoxes(field string, sent []boxInput) ([]Box, []apperr.FieldError) {
+	var problems []apperr.FieldError
+	boxes := make([]Box, 0, len(sent))
+	if len(sent) > maxBoxes {
+		problems = append(problems, apperr.Field(field, "too_many", "At most 20 boxes."))
+	}
+	for i, b := range sent {
+		item := fmt.Sprintf("%s.%d", field, i)
+		if b.X == nil || b.Y == nil || b.W == nil || b.H == nil {
+			problems = append(problems, apperr.Field(item, "required", "A box needs x, y, w and h."))
+			continue
+		}
+		box := Box{X: *b.X, Y: *b.Y, W: *b.W, H: *b.H}
+		inside := box.X >= 0 && box.Y >= 0 && box.W > 0 && box.H > 0 &&
+			box.X+box.W <= 1+boxTolerance && box.Y+box.H <= 1+boxTolerance
+		if !inside {
+			problems = append(problems, apperr.Field(item, "out_of_range",
+				"A box is given in fractions of the picture, has a size and lies inside the picture."))
+			continue
+		}
+		boxes = append(boxes, box)
+	}
+	return boxes, problems
 }
 
 // staffReason applies the contract's AdminReason: 10 to 1000 characters once the
