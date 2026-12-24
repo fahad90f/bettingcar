@@ -7,7 +7,11 @@ import { expect, expectAccessible, expectNoHorizontalOverflow, test } from './fi
 const PASSWORD = 'correct-horse-battery-9';
 
 test.describe('an account from scratch', () => {
-  test('signs up, verifies email and phone, and signs in again', async ({ page, visit, request }) => {
+  test('signs up, verifies email and phone, and signs in again', async ({
+    page,
+    visit,
+    request,
+  }) => {
     const stamp = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
     const email = `e2e-${stamp}@demo.alder.example`;
     const phone = `+92300${stamp.slice(-7)}`;
