@@ -24,9 +24,9 @@ export function SiteHeader({ session }: { session: Session }) {
   return (
     <header data-chrome className="border-b border-mineral bg-page">
       <Container className="flex h-header items-center">
-        <div className="flex w-full items-center justify-between gap-4">
-          {/* One baseline for the wordmark and the navigation, centred beside the controls. */}
-          <div className="flex items-baseline">
+        <div className="flex w-full items-center justify-between gap-2 md:gap-4">
+          {/* One baseline for the wordmark and the text beside it, centred with the controls. */}
+          <div className="flex flex-1 items-baseline justify-between md:justify-start">
             <NextLink
               href={routes.home}
               aria-label={`${brand.name} home`}
@@ -37,15 +37,15 @@ export function SiteHeader({ session }: { session: Session }) {
             </NextLink>
 
             <PrimaryNav items={primaryNav} className="ml-8 hidden md:block lg:ml-12" />
-          </div>
-
-          <div className="flex items-center gap-2">
             <NextLink
               href={routes.sell}
               className="inline-flex h-10 items-center rounded-md px-2 text-small font-medium text-green transition-colors duration-fast hover:text-green-hover md:hidden"
             >
               Sell a car
             </NextLink>
+          </div>
+
+          <div className="flex items-center gap-2">
             <div className="hidden md:block">
               {user ? (
                 <AccountMenu user={user} />
