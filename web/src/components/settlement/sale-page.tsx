@@ -43,21 +43,21 @@ const stepStates: Record<Schema<'HandoverStepStatus'>, ChecklistState> = {
  * One sale as the buyer or the seller sees it. The result of the auction, the payment,
  * the handover and the documents are separate things and are shown separately.
  */
-export async function SalePage({ id, role }: { id: string; role: SaleRole }) {
+export async function SalePage({ id, side }: { id: string; side: SaleRole }) {
   await requireUser();
   const api = await serverApi();
   const sale = await unwrapOrNotFound(
     api.GET('/v1/me/settlements/{id}', { params: { path: { id } } }),
   );
   // A link meant for the other side of the sale leads to the reader's own.
-  if (sale.role !== role) redirect(salePath(id, sale.role));
+  if (sale.role !== side) redirect(salePath(id, sale.role));
 
   const status = settlementStatus[sale.status];
   const list =
-    role === 'buyer'
+    side === 'buyer'
       ? { label: 'Wins', href: routes.accountWins }
       : { label: 'Sales', href: routes.sellingSales };
-  const other = role === 'buyer' ? 'Seller' : 'Buyer';
+  const other = side === 'buyer' ? 'Seller' : 'Buyer';
   const { counterparty, dispute } = sale;
   const openDispute = dispute && dispute.resolved_at === null;
 
@@ -79,7 +79,7 @@ export async function SalePage({ id, role }: { id: string; role: SaleRole }) {
         <div className="flex min-w-0 flex-col gap-12 xl:col-span-6">
           {sale.status === 'default_review' && (
             <Notice tone="attention" title="The payment is overdue">
-              {role === 'buyer'
+              {side === 'buyer'
                 ? 'Staff are reviewing this sale. Write to them below if you still want the car.'
                 : 'Staff are reviewing this sale and will tell you what happens next. Nobody else is charged automatically.'}
             </Notice>
@@ -88,7 +88,7 @@ export async function SalePage({ id, role }: { id: string; role: SaleRole }) {
             <Notice title="This sale was cancelled">{sale.cancel_reason ?? undefined}</Notice>
           )}
 
-          {role === 'buyer' && (
+          {side === 'buyer' && (
             <section aria-labelledby="payment">
               <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
                 <Heading level={2} size="title-3" id="payment">
@@ -128,7 +128,7 @@ export async function SalePage({ id, role }: { id: string; role: SaleRole }) {
             </Heading>
             <Checklist>
               {sale.checklist.map((step) => (
-                <Step key={step.code} sale={sale} step={step} role={role} />
+                <Step key={step.code} sale={sale} step={step} side={side} />
               ))}
             </Checklist>
           </section>
@@ -138,7 +138,7 @@ export async function SalePage({ id, role }: { id: string; role: SaleRole }) {
               <Heading level={2} size="title-3" id="pickup" className="mb-4">
                 Pickup
               </Heading>
-              <PickupPanel settlementId={sale.id} role={role} pickup={sale.pickup} />
+              <PickupPanel settlementId={sale.id} side={side} pickup={sale.pickup} />
             </section>
           )}
 
@@ -146,7 +146,7 @@ export async function SalePage({ id, role }: { id: string; role: SaleRole }) {
             <Heading level={2} size="title-3" id="problems" className="mb-4">
               Problems and messages
             </Heading>
-            {dispute && <Dispute dispute={dispute} role={role} />}
+            {dispute && <Dispute dispute={dispute} side={side} />}
             {sale.messages.length > 0 && (
               <ul className="my-5 border-t border-mineral">
                 {sale.messages.map((message) => (
@@ -155,7 +155,7 @@ export async function SalePage({ id, role }: { id: string; role: SaleRole }) {
                     className="border-b border-mineral py-4"
                   >
                     <p className="text-small text-graphite">
-                      {message.sent_by === role ? 'You' : 'Our staff'} ·{' '}
+                      {message.sent_by === side ? 'You' : 'Our staff'} ·{' '}
                       <DateTime value={message.sent_at} hideWeekday />
                     </p>
                     <p className="mt-1 whitespace-pre-line">{message.body}</p>
@@ -185,7 +185,7 @@ export async function SalePage({ id, role }: { id: string; role: SaleRole }) {
         <aside className="flex min-w-0 flex-col gap-10 xl:col-span-4 xl:pl-4">
           <section aria-labelledby="statement">
             <Heading level={2} size="title-3" id="statement" className="mb-4">
-              {role === 'buyer' ? 'What you pay' : 'What you receive'}
+              {side === 'buyer' ? 'What you pay' : 'What you receive'}
             </Heading>
             {sale.buyer_costs && (
               <CostSummary
@@ -200,7 +200,7 @@ export async function SalePage({ id, role }: { id: string; role: SaleRole }) {
               <ul className="mt-4 flex flex-col gap-2">
                 {sale.invoices.map((invoice) => (
                   <li key={invoice.id}>
-                    <TextLink href={invoicePath(invoice.id, role)}>
+                    <TextLink href={invoicePath(invoice.id, side)}>
                       {invoice.kind === 'buyer_invoice' ? 'Invoice' : 'Seller statement'}{' '}
                       {invoice.number}
                     </TextLink>
@@ -271,15 +271,15 @@ export async function SalePage({ id, role }: { id: string; role: SaleRole }) {
 function Step({
   sale,
   step,
-  role,
+  side,
 }: {
   sale: Settlement;
   step: Schema<'HandoverStep'>;
-  role: SaleRole;
+  side: SaleRole;
 }) {
-  const other = role === 'buyer' ? 'seller' : 'buyer';
-  const mine = role === 'buyer' ? step.buyer_confirmed_at : step.seller_confirmed_at;
-  const theirs = role === 'buyer' ? step.seller_confirmed_at : step.buyer_confirmed_at;
+  const other = side === 'buyer' ? 'seller' : 'buyer';
+  const mine = side === 'buyer' ? step.buyer_confirmed_at : step.seller_confirmed_at;
+  const theirs = side === 'buyer' ? step.seller_confirmed_at : step.buyer_confirmed_at;
   const half = step.responsible === 'both' && step.status !== 'done';
   return (
     <ChecklistItem
@@ -306,7 +306,7 @@ function Step({
       }
       action={
         step.can_act ? (
-          <StepAction settlementId={sale.id} code={step.code} role={role} />
+          <StepAction settlementId={sale.id} code={step.code} side={side} />
         ) : undefined
       }
     >
@@ -318,7 +318,7 @@ function Step({
   );
 }
 
-function Dispute({ dispute, role }: { dispute: Schema<'SettlementDispute'>; role: SaleRole }) {
+function Dispute({ dispute, side }: { dispute: Schema<'SettlementDispute'>; side: SaleRole }) {
   const status = caseStatus[dispute.status];
   return (
     <div className="mb-5">
@@ -331,7 +331,7 @@ function Dispute({ dispute, role }: { dispute: Schema<'SettlementDispute'>; role
         </DescriptionItem>
         <DescriptionItem label="Reported">
           {disputeReasons[dispute.reason_code]}, by{' '}
-          {dispute.opened_by === role ? 'you' : `the ${dispute.opened_by}`},{' '}
+          {dispute.opened_by === side ? 'you' : `the ${dispute.opened_by}`},{' '}
           <DateTime value={dispute.opened_at} hideWeekday />
         </DescriptionItem>
         {dispute.details && (

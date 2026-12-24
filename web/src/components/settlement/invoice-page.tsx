@@ -13,19 +13,19 @@ import { requireUser } from '@/lib/session';
 import { PrintButton } from './print-button';
 
 /** The buyer's invoice or the seller's statement, made to be printed. */
-export async function InvoicePage({ id, role }: { id: string; role: SaleRole }) {
+export async function InvoicePage({ id, side }: { id: string; side: SaleRole }) {
   await requireUser();
   const api = await serverApi();
   const invoice = await unwrapOrNotFound(
     api.GET('/v1/me/invoices/{id}', { params: { path: { id } } }),
   );
   const owner: SaleRole = invoice.kind === 'buyer_invoice' ? 'buyer' : 'seller';
-  if (owner !== role) redirect(invoicePath(id, owner));
+  if (owner !== side) redirect(invoicePath(id, owner));
   const title = invoice.kind === 'buyer_invoice' ? 'Invoice' : 'Seller statement';
   return (
     <article className="max-w-2xl">
       <div className="mb-8 flex flex-wrap items-center justify-between gap-4 print:hidden">
-        <TextLink href={salePath(invoice.settlement_id, role)}>Back to the sale</TextLink>
+        <TextLink href={salePath(invoice.settlement_id, side)}>Back to the sale</TextLink>
         <PrintButton />
       </div>
       {invoice.is_demo && (
@@ -53,7 +53,7 @@ export async function InvoicePage({ id, role }: { id: string; role: SaleRole }) 
         <DescriptionItem label="To" note={invoice.recipient.city ?? undefined}>
           {invoice.recipient.name}
         </DescriptionItem>
-        <DescriptionItem label={role === 'buyer' ? 'Seller' : 'Buyer'}>
+        <DescriptionItem label={side === 'buyer' ? 'Seller' : 'Buyer'}>
           {invoice.counterparty.name}
         </DescriptionItem>
         <DescriptionItem

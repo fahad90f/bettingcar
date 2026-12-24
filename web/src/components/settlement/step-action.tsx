@@ -95,11 +95,11 @@ const words: Partial<Record<Code, StepWords>> = {
 export function StepAction({
   settlementId,
   code,
-  role,
+  side,
 }: {
   settlementId: string;
   code: Code;
-  role: SaleRole;
+  side: SaleRole;
 }) {
   const router = useRouter();
   const form = useSubmission();
@@ -136,7 +136,7 @@ export function StepAction({
       <DialogTrigger asChild>
         <Button size="sm">{step.button}</Button>
       </DialogTrigger>
-      <DialogContent title={step.title} description={step.text[role]}>
+      <DialogContent title={step.title} description={step.text[side]}>
         <Form onSubmit={confirm}>
           <DialogBody className="flex flex-col gap-5">
             <FormProblem message={form.message} />

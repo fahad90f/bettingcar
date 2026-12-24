@@ -12,12 +12,12 @@ import { responsibleWords, settlementStatus } from './settlement-words';
 export function SaleList({
   sales,
   label,
-  role = 'buyer',
+  side = 'buyer',
 }: {
   sales: readonly Schema<'SettlementSummary'>[];
   label: string;
   /** Which side of these sales the person is on. */
-  role?: SaleRole;
+  side?: SaleRole;
 }) {
   return (
     <ul aria-label={label} className="border-t border-mineral">
@@ -31,7 +31,7 @@ export function SaleList({
             <VehicleImage image={sale.lot.cover} ratio="4:3" sizes="8rem" alt="" />
             <div className="min-w-0">
               <p className="eyebrow text-graphite tabular">{formatLot(sale.lot.lot_number)}</p>
-              <TextLink href={salePath(sale.id, role)} className="font-semibold">
+              <TextLink href={salePath(sale.id, side)} className="font-semibold">
                 {sale.lot.title}
               </TextLink>
               <p className="mt-2">

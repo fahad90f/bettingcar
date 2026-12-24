@@ -23,19 +23,19 @@ import type { SaleRole } from '@/lib/routes';
  */
 export function PickupPanel({
   settlementId,
-  role,
+  side,
   pickup,
 }: {
   settlementId: string;
-  role: SaleRole;
+  side: SaleRole;
   pickup: Schema<'SettlementPickup'>;
 }) {
   const router = useRouter();
   const form = useSubmission();
   const proposed = pickup.location !== null && pickup.pickup_at !== null;
-  const mine = role === 'buyer' ? pickup.buyer_accepted_at : pickup.seller_accepted_at;
+  const mine = side === 'buyer' ? pickup.buyer_accepted_at : pickup.seller_accepted_at;
   const [editing, setEditing] = useState(false);
-  const other = role === 'buyer' ? 'seller' : 'buyer';
+  const other = side === 'buyer' ? 'seller' : 'buyer';
 
   async function save(body: Schema<'PickupInput'>) {
     const result = await form.run(() =>

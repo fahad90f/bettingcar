@@ -8,5 +8,5 @@ export const metadata = pageMetadata({
 });
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  return <InvoicePage id={(await params).id} role="buyer" />;
+  return <InvoicePage id={(await params).id} side="buyer" />;
 }
