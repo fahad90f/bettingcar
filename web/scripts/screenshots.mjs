@@ -24,28 +24,28 @@ async function ready(page) {
   await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => undefined);
 }
 
-/** Images further down load when they are scrolled to, which a full-page shot does not do. */
-async function loadImages(page) {
-  await page.evaluate(async () => {
-    for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight / 2) {
-      scrollTo(0, y);
-      await new Promise((resolve) => setTimeout(resolve, 60));
-    }
-    scrollTo(0, 0);
-    // Loaded is not painted: decode() resolves when a picture can be drawn.
-    const shown = [...document.images].filter((image) => image.getClientRects().length > 0);
-    await Promise.race([
-      Promise.all(shown.map((image) => image.decode().catch(() => undefined))),
-      new Promise((resolve) => setTimeout(resolve, 8000)),
-    ]);
-  });
-}
-
-/** A bar fixed to the bottom of the window belongs at the end of a full-page picture. */
-async function fitWindow(page, width) {
+/**
+ * Makes the window as tall as the page, so that everything is in view, loads, and the bar
+ * fixed to the bottom of a phone sits at the end. A full-page capture would enlarge the
+ * window itself, and catch pictures while the browser changes to another file size.
+ */
+async function showWholePage(page, width) {
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
   await page.setViewportSize({ width, height });
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(500);
+  await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => undefined);
+  await page.evaluate(async () => {
+    const inView = [...document.images].filter((image) => {
+      const box = image.getBoundingClientRect();
+      return box.width > 0 && box.right > 0 && box.left < innerWidth;
+    });
+    // Loaded is not painted: decode() resolves when a picture can be drawn.
+    await Promise.race([
+      Promise.all(inView.map((image) => image.decode().catch(() => undefined))),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]);
+  });
+  await page.waitForTimeout(300);
 }
 
 async function signIn(page, name, next) {
@@ -122,16 +122,12 @@ for (const width of [1440, 390]) {
         if (await page.getByRole('heading', { name: /not found|went wrong/i }).count()) {
           throw new Error(`${page.url()} is an error page`);
         }
-        if (!shot.viewport) {
-          await loadImages(page);
-          if (phone) await fitWindow(page, width);
-        }
+        if (!shot.viewport) await showWholePage(page, width);
         const file = `${shot.name}-${width}.jpg`;
         await page.screenshot({
           path: path.join(out, file),
           type: 'jpeg',
           quality: 78,
-          fullPage: !shot.viewport,
         });
         console.log(file);
       } catch (error) {
