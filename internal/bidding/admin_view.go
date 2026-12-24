@@ -375,6 +375,9 @@ func (m *Module) listAdminAuctions(w http.ResponseWriter, r *http.Request) error
 	if utf8.RuneCountInString(text) > maxSearchLength {
 		return apperr.Validation(apperr.Field("q", "too_long", "Search for at most 80 characters."))
 	}
+	if !storable(text) {
+		return apperr.Validation(apperr.Field("q", "invalid_characters", "Search for letters, digits and punctuation."))
+	}
 	var (
 		search *string
 		lot    *int32

@@ -329,6 +329,25 @@ func (q *Queries) GetMyStanding(ctx context.Context, arg GetMyStandingParams) (G
 	return i, err
 }
 
+const holdBidder = `-- name: HoldBidder :one
+WITH account AS MATERIALIZED (
+  SELECT id FROM users WHERE id = $1 FOR SHARE
+), approval AS MATERIALIZED (
+  SELECT user_id FROM bidder_profiles WHERE user_id = $1 FOR SHARE
+)
+SELECT ((SELECT count(*) FROM account) + (SELECT count(*) FROM approval))::bigint AS held
+`
+
+// Hold the bidder's account and approval as they are until the bid is decided. A
+// suspension that is being committed is waited for; one that comes later waits for
+// the bid.
+func (q *Queries) HoldBidder(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, holdBidder, userID)
+	var held int64
+	err := row.Scan(&held)
+	return held, err
+}
+
 const insertAuctionEvent = `-- name: InsertAuctionEvent :exec
 INSERT INTO auction_events (auction_id, version, type, payload)
 VALUES ($1, $2, $3, $4)

@@ -99,25 +99,55 @@ WHERE mine.seller_user_id = sqlc.arg(bidder_user_id)
   AND (other.seller_user_id = sqlc.arg(seller_user_id)
        OR other.seller_user_id IN (SELECT ab.user_id FROM auction_bidders ab WHERE ab.auction_id = sqlc.arg(auction_id)));
 
--- name: InsertBiddingFlag :one
--- The dedupe key makes a rule raise one flag per lot and set of accounts, however
--- many bids repeat the pattern. No row comes back when the flag already exists.
-INSERT INTO bidding_flags (auction_id, rule_code, subject_user_ids, evidence, dedupe_key)
-VALUES (sqlc.arg(auction_id), sqlc.arg(rule_code), sqlc.arg(subject_user_ids), sqlc.arg(evidence), sqlc.arg(dedupe_key))
-ON CONFLICT (dedupe_key) DO NOTHING
-RETURNING id;
+-- name: SerialiseFlags :exec
+-- Findings about one lot are recorded one after another. The auction's own row is
+-- not used for this: bids wait for it.
+SELECT pg_advisory_xact_lock(hashtextextended('bidding.flags:' || sqlc.arg(auction_id)::uuid::text, 0));
 
--- name: AttachFlagToCase :exec
-UPDATE bidding_flags SET case_id = sqlc.arg(case_id) WHERE id = sqlc.arg(id);
+-- name: AwaitAccount :exec
+-- Wait for whatever is being done to an account. Run outside a transaction it
+-- holds nothing afterwards.
+SELECT id FROM users WHERE id = $1 FOR KEY SHARE;
+
+-- name: HasBiddingFlag :one
+-- Whether a finding is on record: this very pattern, or for a rule that speaks of
+-- the lot as a whole, any flag of that rule nobody has reviewed yet.
+SELECT EXISTS (
+  SELECT 1 FROM bidding_flags f
+  WHERE f.dedupe_key = sqlc.arg(dedupe_key)
+     OR (sqlc.arg(whole_lot)::boolean AND f.auction_id = sqlc.arg(auction_id) AND f.rule_code = sqlc.arg(rule_code) AND f.status = 'open')
+)::boolean;
+
+-- name: HoldOpenCase :one
+-- The open case about exactly these accounts on this lot, kept from being closed
+-- until the flag is in it. A case that is just being closed is waited for, and is
+-- then not open any more.
+SELECT c.id
+FROM cases c
+WHERE c.type = 'suspicious_bidding' AND c.auction_id = sqlc.arg(auction_id)
+  AND c.status NOT IN ('resolved', 'dismissed')
+  AND EXISTS (SELECT 1 FROM bidding_flags f WHERE f.case_id = c.id AND f.subject_user_ids = sqlc.arg(subject_user_ids)::uuid[])
+ORDER BY c.created_at DESC, c.id
+LIMIT 1
+FOR SHARE OF c;
+
+-- name: InsertBiddingFlag :exec
+-- The dedupe key makes a rule raise one flag per lot and set of accounts, however
+-- many bids repeat the pattern.
+INSERT INTO bidding_flags (id, auction_id, rule_code, subject_user_ids, evidence, dedupe_key, case_id)
+VALUES (sqlc.arg(id), sqlc.arg(auction_id), sqlc.arg(rule_code), sqlc.arg(subject_user_ids), sqlc.arg(evidence),
+        sqlc.arg(dedupe_key), sqlc.arg(case_id));
 
 -- name: MarkCaseFlagsReviewed :execrows
 UPDATE bidding_flags SET status = 'reviewed' WHERE case_id = $1 AND status = 'open';
 
 -- name: ListCaseFlagSubjects :many
--- The accounts under review in a case: everyone its flags name.
+-- The accounts under review in a case: everyone its flags name, in the order
+-- everybody locks more than one account in, because a suspension will.
 SELECT DISTINCT unnest(f.subject_user_ids)::uuid AS user_id
 FROM bidding_flags f
-WHERE f.case_id = $1;
+WHERE f.case_id = $1
+ORDER BY user_id;
 
 -- name: ListBiddingFlags :many
 SELECT f.id, f.auction_id, f.rule_code, f.subject_user_ids, f.evidence, f.status, f.case_id, f.created_at

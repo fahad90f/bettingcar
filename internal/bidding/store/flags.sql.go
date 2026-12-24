@@ -12,17 +12,14 @@ import (
 	"github.com/google/uuid"
 )
 
-const attachFlagToCase = `-- name: AttachFlagToCase :exec
-UPDATE bidding_flags SET case_id = $1 WHERE id = $2
+const awaitAccount = `-- name: AwaitAccount :exec
+SELECT id FROM users WHERE id = $1 FOR KEY SHARE
 `
 
-type AttachFlagToCaseParams struct {
-	CaseID *uuid.UUID
-	ID     uuid.UUID
-}
-
-func (q *Queries) AttachFlagToCase(ctx context.Context, arg AttachFlagToCaseParams) error {
-	_, err := q.db.Exec(ctx, attachFlagToCase, arg.CaseID, arg.ID)
+// Wait for whatever is being done to an account. Run outside a transaction it
+// holds nothing afterwards.
+func (q *Queries) AwaitAccount(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, awaitAccount, id)
 	return err
 }
 
@@ -164,34 +161,90 @@ func (q *Queries) GetBiddingFlag(ctx context.Context, id uuid.UUID) (GetBiddingF
 	return i, err
 }
 
-const insertBiddingFlag = `-- name: InsertBiddingFlag :one
-INSERT INTO bidding_flags (auction_id, rule_code, subject_user_ids, evidence, dedupe_key)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (dedupe_key) DO NOTHING
-RETURNING id
+const hasBiddingFlag = `-- name: HasBiddingFlag :one
+SELECT EXISTS (
+  SELECT 1 FROM bidding_flags f
+  WHERE f.dedupe_key = $1
+     OR ($2::boolean AND f.auction_id = $3 AND f.rule_code = $4 AND f.status = 'open')
+)::boolean
+`
+
+type HasBiddingFlagParams struct {
+	DedupeKey string
+	WholeLot  bool
+	AuctionID uuid.UUID
+	RuleCode  string
+}
+
+// Whether a finding is on record: this very pattern, or for a rule that speaks of
+// the lot as a whole, any flag of that rule nobody has reviewed yet.
+func (q *Queries) HasBiddingFlag(ctx context.Context, arg HasBiddingFlagParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasBiddingFlag,
+		arg.DedupeKey,
+		arg.WholeLot,
+		arg.AuctionID,
+		arg.RuleCode,
+	)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const holdOpenCase = `-- name: HoldOpenCase :one
+SELECT c.id
+FROM cases c
+WHERE c.type = 'suspicious_bidding' AND c.auction_id = $1
+  AND c.status NOT IN ('resolved', 'dismissed')
+  AND EXISTS (SELECT 1 FROM bidding_flags f WHERE f.case_id = c.id AND f.subject_user_ids = $2::uuid[])
+ORDER BY c.created_at DESC, c.id
+LIMIT 1
+FOR SHARE OF c
+`
+
+type HoldOpenCaseParams struct {
+	AuctionID      *uuid.UUID
+	SubjectUserIds []uuid.UUID
+}
+
+// The open case about exactly these accounts on this lot, kept from being closed
+// until the flag is in it. A case that is just being closed is waited for, and is
+// then not open any more.
+func (q *Queries) HoldOpenCase(ctx context.Context, arg HoldOpenCaseParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, holdOpenCase, arg.AuctionID, arg.SubjectUserIds)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertBiddingFlag = `-- name: InsertBiddingFlag :exec
+INSERT INTO bidding_flags (id, auction_id, rule_code, subject_user_ids, evidence, dedupe_key, case_id)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7)
 `
 
 type InsertBiddingFlagParams struct {
+	ID             uuid.UUID
 	AuctionID      uuid.UUID
 	RuleCode       string
 	SubjectUserIds []uuid.UUID
 	Evidence       []byte
 	DedupeKey      string
+	CaseID         *uuid.UUID
 }
 
 // The dedupe key makes a rule raise one flag per lot and set of accounts, however
-// many bids repeat the pattern. No row comes back when the flag already exists.
-func (q *Queries) InsertBiddingFlag(ctx context.Context, arg InsertBiddingFlagParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, insertBiddingFlag,
+// many bids repeat the pattern.
+func (q *Queries) InsertBiddingFlag(ctx context.Context, arg InsertBiddingFlagParams) error {
+	_, err := q.db.Exec(ctx, insertBiddingFlag,
+		arg.ID,
 		arg.AuctionID,
 		arg.RuleCode,
 		arg.SubjectUserIds,
 		arg.Evidence,
 		arg.DedupeKey,
+		arg.CaseID,
 	)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+	return err
 }
 
 const listBiddersSharingAddress = `-- name: ListBiddersSharingAddress :many
@@ -345,9 +398,11 @@ const listCaseFlagSubjects = `-- name: ListCaseFlagSubjects :many
 SELECT DISTINCT unnest(f.subject_user_ids)::uuid AS user_id
 FROM bidding_flags f
 WHERE f.case_id = $1
+ORDER BY user_id
 `
 
-// The accounts under review in a case: everyone its flags name.
+// The accounts under review in a case: everyone its flags name, in the order
+// everybody locks more than one account in, because a suspension will.
 func (q *Queries) ListCaseFlagSubjects(ctx context.Context, caseID *uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listCaseFlagSubjects, caseID)
 	if err != nil {
@@ -681,4 +736,15 @@ func (q *Queries) MarkCaseFlagsReviewed(ctx context.Context, caseID *uuid.UUID) 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const serialiseFlags = `-- name: SerialiseFlags :exec
+SELECT pg_advisory_xact_lock(hashtextextended('bidding.flags:' || $1::uuid::text, 0))
+`
+
+// Findings about one lot are recorded one after another. The auction's own row is
+// not used for this: bids wait for it.
+func (q *Queries) SerialiseFlags(ctx context.Context, auctionID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, serialiseFlags, auctionID)
+	return err
 }

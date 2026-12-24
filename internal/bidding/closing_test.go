@@ -266,12 +266,41 @@ func TestCompetingClosingWorkers(t *testing.T) {
 // run ends with a consistent ledger: either the bid is in and the auction ended
 // later, or the auction closed without it. There is exactly one outcome, and never
 // a bid after it.
+//
+// It does not run beside the other tests of the package: it lives by milliseconds,
+// and a machine they keep busy would make every bid late. The rounds run ten at a
+// time. When all ten went the same way, the next ten leave further from or closer
+// to the deadline, because how long a bid takes depends on what else the machine
+// is doing.
 func TestCloseRacingABid(t *testing.T) {
-	t.Parallel()
-	const rounds = 30
+	const rounds, groups = 10, 10
 	h := testkit.NewApp(t, withPool(80))
 	engine, settlements := newEngine(h)
 
+	bidWon, closeWon := 0, 0
+	step := 2 * time.Millisecond
+	for group := 0; group < groups && (group < 3 || bidWon == 0 || closeWon == 0); group++ {
+		bids, closes := raceBidsWithCloses(t, h, engine, settlements, rounds, step)
+		bidWon, closeWon = bidWon+bids, closeWon+closes
+		switch {
+		case bids == 0:
+			step = min(3*step, 120*time.Millisecond)
+		case closes == 0:
+			step = max(step/3, 500*time.Microsecond)
+		}
+	}
+	t.Logf("of %d races the bid got in %d times and the close came first %d times", bidWon+closeWon, bidWon, closeWon)
+	if bidWon == 0 || closeWon == 0 {
+		t.Errorf("the race was one-sided (%d bids in, %d closes first): it has to be won both ways to prove anything", bidWon, closeWon)
+	}
+}
+
+// raceBidsWithCloses runs one group of races at once, each on a lot of its own, and
+// checks what every one of them left behind. The bids leave step apart from each
+// other, some after the deadline and most before it.
+func raceBidsWithCloses(t *testing.T, h *testkit.Harness, engine *bidding.Module, settlements *settlementDouble,
+	rounds int, step time.Duration) (bidWon, closeWon int) {
+	t.Helper()
 	type race struct {
 		auction testkit.Auction
 		alice   buyer
@@ -291,17 +320,16 @@ func TestCloseRacingABid(t *testing.T) {
 	// other. A one-second window and extension keep a round short: a bid that gets
 	// in moves the deadline by a second.
 	for i, r := range races {
-		r.auction = h.PublishedAuction(t, listings[i], testkit.AuctionOptions{EndsIn: 3 * time.Second, ExtensionWindowSeconds: 1, ExtensionSeconds: 1})
+		r.auction = h.PublishedAuction(t, listings[i], testkit.AuctionOptions{EndsIn: 2500 * time.Millisecond, ExtensionWindowSeconds: 1, ExtensionSeconds: 1})
 		h.AcceptTerms(t, r.alice.User, r.auction)
 		r.quoteID = r.alice.quote(t, r.auction.ID, openingMinor)
 	}
 
 	var wg sync.WaitGroup
 	for i, r := range races {
-		// The bid leaves between a few milliseconds after the deadline and a few
-		// tens of milliseconds before it, with some noise, so that over the rounds
-		// it lands on both sides of it and many times close to it.
-		lead := time.Duration(i-3)*2*time.Millisecond + time.Duration(rand.IntN(2000))*time.Microsecond
+		// With some noise, so that over the rounds a bid lands on both sides of
+		// the deadline and many times close to it.
+		lead := time.Duration(i-2)*step + rand.N(step)
 		wg.Go(func() {
 			waitUntil(t, h, r.auction.EndsAt.Add(-lead))
 			r.answer = r.alice.confirm(t, r.auction.ID, r.quoteID, openingMinor, newKey())
@@ -313,7 +341,6 @@ func TestCloseRacingABid(t *testing.T) {
 	}
 	wg.Wait()
 
-	bidWon, closeWon := 0, 0
 	for i, r := range races {
 		auction, answer := r.auction, r.answer
 		if r.closing != nil || answer == nil {
@@ -387,10 +414,7 @@ func TestCloseRacingABid(t *testing.T) {
 			t.Fatalf("round %d: the bid was answered %d %q\nbody: %s", i, answer.Status, answer.Code(), answer.Body)
 		}
 	}
-	t.Logf("of %d races the bid got in %d times and the close came first %d times", rounds, bidWon, closeWon)
-	if bidWon == 0 || closeWon == 0 {
-		t.Errorf("the race was one-sided (%d bids in, %d closes first): it has to be won both ways to prove anything", bidWon, closeWon)
-	}
+	return bidWon, closeWon
 }
 
 // closeWhenDue is a closing worker with eyes for one lot: it tries to close it

@@ -1,19 +1,27 @@
 -- Starting, closing and cancelling (docs/ARCHITECTURE.md section 5.3). Every one of
 -- these runs under the auction row lock and re-reads the database clock.
 
+-- name: LimitLockWait :exec
+-- How long the rest of this transaction waits for any one lock, in milliseconds.
+SELECT set_config('lock_timeout', sqlc.arg(milliseconds)::bigint::text, true);
+
 -- name: ListAuctionsDueToStart :many
-SELECT id FROM auctions
+-- One batch, in order, after the last one of the batch before.
+SELECT id, starts_at FROM auctions
 WHERE status = 'scheduled' AND starts_at <= clock_timestamp() AND ends_at > clock_timestamp()
-ORDER BY starts_at
-LIMIT $1;
+  AND (starts_at, id) > (sqlc.arg(after_time)::timestamptz, sqlc.arg(after_id)::uuid)
+ORDER BY starts_at, id
+LIMIT sqlc.arg(max_rows);
 
 -- name: ListAuctionsDueToClose :many
 -- Every auction whose deadline has passed and which has no outcome yet, however long
--- ago: this is also how overdue lots are recovered after a restart.
-SELECT id FROM auctions
+-- ago: this is also how overdue lots are recovered after a restart. One batch, in
+-- order, after the last one of the batch before.
+SELECT id, ends_at FROM auctions
 WHERE status IN ('scheduled', 'live') AND ends_at <= clock_timestamp()
-ORDER BY ends_at
-LIMIT $1;
+  AND (ends_at, id) > (sqlc.arg(after_time)::timestamptz, sqlc.arg(after_id)::uuid)
+ORDER BY ends_at, id
+LIMIT sqlc.arg(max_rows);
 
 -- name: LockAuctionForClose :one
 -- The closing and cancelling transactions read the reserve: whether the highest bid
@@ -23,6 +31,12 @@ SELECT id, lot_number, slug, listing_id, status, seller_user_id, currency, reser
 FROM auctions
 WHERE id = $1
 FOR UPDATE;
+
+-- name: HoldParties :exec
+-- The accounts a closing transaction will refer to, in the order everybody locks
+-- more than one account in. The foreign keys of the outcome and the settlement
+-- would take the same locks in an order of their own.
+SELECT id FROM users WHERE id = ANY(sqlc.arg(user_ids)::uuid[]) ORDER BY id FOR KEY SHARE;
 
 -- name: StartAuction :exec
 UPDATE auctions SET status = 'live', version = version + 1 WHERE id = $1 AND status = 'scheduled';

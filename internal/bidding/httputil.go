@@ -132,10 +132,18 @@ func (f fieldErrors) err() error {
 	return apperr.Validation(f...)
 }
 
-// parseReason checks a staff reason against the contract and returns it trimmed.
+// storable reports whether PostgreSQL can hold a text: valid UTF-8 without a NUL
+// character. JSON and a query string can carry one; the database refuses it.
+func storable(text string) bool {
+	return utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+}
+
+// reason checks a staff reason against the contract and returns it trimmed.
 func (f *fieldErrors) reason(raw string) string {
 	reason := strings.TrimSpace(raw)
 	switch n := utf8.RuneCountInString(reason); {
+	case !storable(reason):
+		f.add("reason", "invalid_characters", "The reason contains a character that cannot be stored.")
 	case n == 0:
 		f.add("reason", "required", "Give the reason for this action.")
 	case n < minReasonLength:
@@ -171,7 +179,8 @@ func (f *fieldErrors) amount(field, raw, currency string) int64 {
 	return 0
 }
 
-// timestamp parses an RFC 3339 date-time.
+// timestamp parses an RFC 3339 date-time, to the microsecond: the database keeps
+// no more, so two times it cannot tell apart must not pass for different ones here.
 func (f *fieldErrors) timestamp(field, raw string) time.Time {
 	if raw == "" {
 		f.add(field, "required", "Enter a date and time.")
@@ -182,7 +191,7 @@ func (f *fieldErrors) timestamp(field, raw string) time.Time {
 		f.add(field, "invalid_datetime", "Must be a date and time in RFC 3339 form, for example 2026-12-28T13:00:00Z.")
 		return time.Time{}
 	}
-	return t.UTC()
+	return t.UTC().Truncate(time.Microsecond)
 }
 
 // uuidField parses a UUID in its canonical form.

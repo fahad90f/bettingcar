@@ -433,7 +433,6 @@ export interface paths {
          *
          *     - The listing and its evidence are frozen and the listing becomes `in_auction`.
          *       From here on a material error is corrected by cancelling and relisting.
-         *     - The listing's reviewed photographs are published.
          *     - The auction is bound to the fee schedule and the buyer terms that are current
          *       at this moment. Every bid, quote and statement of this lot uses them, whatever
          *       is published later.
@@ -448,13 +447,13 @@ export interface paths {
          *     |---|---|
          *     | `listing_not_approved` | The listing is no longer `approved`, for example because the seller withdrew it. |
          *     | `seller_not_verified` | The seller profile is not `verified`. |
-         *     | `media_not_ready` | A photograph has not finished processing. |
+         *     | `media_not_ready` | A photograph has not finished processing, or has been reviewed and is not published yet. Photographs are published when the listing is approved; a frozen listing's can no longer change. |
          *     | `media_redaction_unreviewed` | A photograph has not been reviewed for redaction. |
          *     | `media_redaction_pending` | A photograph is marked as needing redaction and has not been redacted. |
          *     | `required_photo_missing` | A required photo slot has no usable photograph. |
          *     | `reserve_mismatch` | The draft's reserve is not the reserve recorded on the listing. |
          *     | `start_time_passed` | `starts_at` is not in the future. |
-         *     | `fee_schedule_unavailable` | No fee schedule is published for the auction's currency. |
+         *     | `fee_schedule_unavailable` | No fee schedule is published for the auction's currency, or the current one asks for a deposit, which cannot be taken yet. |
          *     | `buyer_terms_unavailable` | No buyer terms are published. |
          *
          *     A blocker about one photograph names it in `asset_id`. The same list is in
