@@ -3,6 +3,7 @@ import type { Schema } from '@/lib/api/types';
 import { can } from '@/lib/permissions';
 import { adminRecordPath } from '@/lib/routes';
 import { getSession } from '@/lib/session';
+import { Email } from './email';
 
 /**
  * An account by name and email address. The name leads to the account's page when the
@@ -24,7 +25,7 @@ export async function PersonRef({
       ) : (
         <span>{user.display_name}</span>
       )}
-      {!hideEmail && <span className="text-small wrap-anywhere text-graphite">{user.email}</span>}
+      {!hideEmail && <Email address={user.email} />}
     </span>
   );
 }

@@ -58,7 +58,7 @@ const columns = (viewer: string): readonly DataTableColumn<Approval>[] => [
     id: 'status',
     header: 'Status',
     cell: (approval) => (
-      <span className="inline-flex flex-col">
+      <span className="inline-flex flex-col max-md:items-end">
         <RecordStatus kind="approval" value={approval.status} />
         {approval.can_decide && <span className="text-small text-graphite">You can decide it</span>}
       </span>

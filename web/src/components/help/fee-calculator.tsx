@@ -115,7 +115,14 @@ export function SellerProceedsCalculator({ initialAmount }: { initialAmount: str
 }
 
 /** The itemised proceeds of a sale, as the seller statement will list them. */
-export function SellerProceeds({ proceeds }: { proceeds: Proceeds }) {
+export function SellerProceeds({
+  proceeds,
+  totalLabel = 'You receive',
+}: {
+  proceeds: Proceeds;
+  /** How the last line reads when somebody other than the seller looks at it. */
+  totalLabel?: string;
+}) {
   return (
     <DescriptionList>
       {proceeds.lines.map((line) => (
@@ -126,7 +133,7 @@ export function SellerProceeds({ proceeds }: { proceeds: Proceeds }) {
           </span>
         </DescriptionItem>
       ))}
-      <DescriptionItem label="You receive">
+      <DescriptionItem label={totalLabel}>
         <Money value={proceeds.net_proceeds} className="font-semibold" />
       </DescriptionItem>
     </DescriptionList>
