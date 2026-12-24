@@ -206,7 +206,9 @@ test.describe('layout', () => {
     expect(Math.abs(panel.width - gallery.width)).toBeLessThan(1);
 
     // While the page scrolls the bar sits on the bottom edge.
-    const bar = page.getByText(/^Bid bar placeholder/).locator('xpath=ancestor-or-self::div[contains(@class, "sticky")][1]');
+    const bar = page
+      .getByText(/^Bid bar placeholder/)
+      .locator('xpath=ancestor-or-self::div[contains(@class, "sticky")][1]');
     const atTop = await box(bar);
     expect(Math.abs(atTop.y + atTop.height - viewport.height)).toBeLessThan(1);
 
