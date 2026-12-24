@@ -1626,13 +1626,13 @@ paths:
 
         | Case type | `resolution_code` | What it does |
         |---|---|---|
-        | `dispute` | `uphold_buyer_refund` | The buyer's complaint is upheld. The settlement is cancelled and the buyer's payment is refunded through the payment provider. The seller is not paid. |
+        | `dispute` | `uphold_buyer_refund` | The buyer's complaint is upheld. The settlement is cancelled, the seller is not paid, and what the buyer paid is recorded as due back. Finance issues the refund with `refundAdminSettlement`. |
         | `dispute` | `uphold_seller_continue` | The complaint is not upheld. The settlement leaves its hold and continues from the status it had before the dispute. |
-        | `dispute` | `mutual_cancel` | Buyer and seller have agreed to undo the sale. The settlement is cancelled and any payment is refunded. |
+        | `dispute` | `mutual_cancel` | Buyer and seller have agreed to undo the sale. The settlement is cancelled and any payment is recorded as due back, as above. |
         | `default_review` | `extend_deadline` | The buyer has until `payment_due_at` to pay and the settlement returns to `awaiting_payment`. `payment_due_at` is required and must be in the future. |
         | `default_review` | `cancel_sale_buyer_default` | The sale is cancelled because the buyer did not pay. |
         | `settlement_exception` | `retry` | The step that failed is queued again. |
-        | `settlement_exception` | `cancel` | The settlement is cancelled and any payment is refunded. |
+        | `settlement_exception` | `cancel` | The settlement is cancelled and any payment is recorded as due back, as above. |
         | `settlement_exception` | `manual_reconcile` | Staff have cleared up the difference with the provider outside the platform. The order is read from the provider again, and the case closes only if the two records then agree. |
         | `suspicious_bidding` | `no_action` | The pattern was reviewed and needs no action. |
         | `suspicious_bidding` | `warn` | The accounts under review are sent a warning. |
@@ -1648,8 +1648,9 @@ paths:
           sale for buyer default leaves the vehicle unsold in that auction. The buyer is
           not charged a penalty, the next-highest bidder is not charged, and the lot is
           not offered to them. The seller may list the vehicle again.
-        - A refund is requested from the payment provider. The settlement shows `refunded`
-          only once the provider has confirmed it.
+        - **It never moves money.** An outcome that owes the buyer a refund records it as
+          due. Finance requests it from the payment provider with fresh verification, and
+          the settlement shows `refunded` only once the provider has confirmed it.
         - Suspending accounts stops them bidding from then on. Bids already accepted stay
           in the ledger, and a lot is cancelled only through `cancelAdminAuction`.
         - Every `suspicious_bidding` outcome marks the attached flags as reviewed. The
