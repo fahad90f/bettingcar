@@ -1,4 +1,5 @@
 import { adminAccess } from '@/components/admin/access';
+import { Email } from '@/components/admin/email';
 import {
   ALL,
   choice,
@@ -40,7 +41,7 @@ const columns: readonly DataTableColumn<Schema<'AdminSellerProfileSummary'>>[] =
         <TextLink href={adminRecordPath('seller', user.id)}>
           {business_name ?? legal_name ?? user.display_name}
         </TextLink>
-        <span className="text-small wrap-anywhere text-graphite">{user.email}</span>
+        <Email address={user.email} />
       </span>
     ),
   },

@@ -2,7 +2,7 @@
 
 import NextLink from 'next/link';
 import { Tabs as TabsPrimitive } from 'radix-ui';
-import type { ComponentPropsWithoutRef } from 'react';
+import { useEffect, useRef, type ComponentPropsWithoutRef } from 'react';
 import { cn } from '@/lib/cn';
 
 const listClasses = 'flex gap-6 overflow-x-auto border-b border-mineral';
@@ -66,9 +66,22 @@ export interface TabNavProps {
  * sections). Looks like `<Tabs>`, behaves like navigation.
  */
 export function TabNav({ label, items, className }: TabNavProps) {
+  const list = useRef<HTMLUListElement>(null);
+  const current = items.find((item) => item.current)?.href;
+
+  // In a long row the page being shown may lie outside what fits. Only the row scrolls.
+  useEffect(() => {
+    const row = list.current;
+    const tab = row?.querySelector('[aria-current="page"]');
+    if (!row || !tab) return;
+    const [outer, inner] = [row.getBoundingClientRect(), tab.getBoundingClientRect()];
+    if (inner.left >= outer.left && inner.right <= outer.right) return;
+    row.scrollLeft += inner.left - outer.left - (outer.width - inner.width) / 2;
+  }, [current]);
+
   return (
     <nav aria-label={label} className={className}>
-      <ul className={listClasses}>
+      <ul ref={list} className={listClasses}>
         {items.map((item) => (
           <li key={`${item.href}:${item.label}`} className="flex">
             <NextLink

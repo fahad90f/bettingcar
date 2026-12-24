@@ -1,4 +1,5 @@
 import { adminAccess } from '@/components/admin/access';
+import { Email } from '@/components/admin/email';
 import {
   ALL,
   choice,
@@ -62,7 +63,7 @@ const columns: readonly DataTableColumn<Schema<'AdminListingSummary'>>[] = [
     cell: ({ seller }) => (
       <span className="inline-flex flex-col">
         {seller.display_name}
-        <span className="text-small wrap-anywhere text-graphite">{seller.email}</span>
+        <Email address={seller.email} />
       </span>
     ),
   },
