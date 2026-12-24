@@ -5,6 +5,7 @@
  */
 import type { PhotoSlot } from '@/config/market';
 import type { Schema } from '@/lib/api/types';
+import { formatCount } from '@/lib/format';
 
 type Listing = Schema<'AdminListing'>;
 type Asset = Schema<'AdminMediaAsset'>;
@@ -13,7 +14,7 @@ type Code = Schema<'VerificationCode'>;
 export interface ListingCheck {
   key: string;
   text: string;
-  /** The photograph concerned, when it is about one. */
+  /** The photograph concerned, or the first of several. */
   assetId: string | null;
 }
 
@@ -69,13 +70,22 @@ export function approvalChecks(
     add('seller', 'The seller has not been verified.');
   }
   const photographs = listing.media.filter(isPublicMedia);
+  const unseen = photographs.filter(
+    (asset) => asset.status === 'ready' && asset.redaction_status === 'not_reviewed',
+  );
+  if (unseen[0]) {
+    add(
+      'unseen',
+      unseen.length === 1
+        ? `${photographName(unseen[0], photographs, slots)}: not checked for number plates and personal details.`
+        : `${formatCount(unseen.length, 'photograph')} have not been checked for number plates and personal details.`,
+      unseen[0].id,
+    );
+  }
   for (const asset of photographs) {
     const name = photographName(asset, photographs, slots);
     if (inFlight(asset)) add(asset.id, `${name}: still being processed.`, asset.id);
-    else if (asset.status !== 'ready') continue;
-    else if (asset.redaction_status === 'not_reviewed') {
-      add(asset.id, `${name}: not checked for number plates and personal details.`, asset.id);
-    } else if (asset.redaction_status === 'required') {
+    else if (asset.status === 'ready' && asset.redaction_status === 'required') {
       add(asset.id, `${name}: something in it still has to be covered.`, asset.id);
     }
   }

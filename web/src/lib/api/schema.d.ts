@@ -16666,6 +16666,12 @@ export interface operations {
             query?: {
                 type?: components["schemas"]["AdminCaseType"];
                 status?: components["schemas"]["CaseStatus"];
+                /**
+                 * @description With `true`, only cases that still need work: `open`, `in_review` and
+                 *     `awaiting_approval`, as the queues of `getAdminOverview` count them. It cannot
+                 *     be combined with `status`.
+                 */
+                active?: boolean;
                 /** @description Only cases assigned to this member of staff. */
                 assigned_to?: string;
                 /** @description With `true`, only cases assigned to nobody. It cannot be combined with `assigned_to`. */

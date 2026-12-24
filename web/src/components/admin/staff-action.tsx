@@ -50,8 +50,8 @@ export interface StaffActionProps {
   done: string;
   /** Further fields, above the reason. Receives the messages for them. */
   children?: (errors: Readonly<Record<string, string>>) => ReactNode;
-  /** Checks the further fields before anything is sent. Empty when they are fine. */
-  check?: () => Record<string, string>;
+  /** Checks the further fields before anything is sent. No messages when they are fine. */
+  check?: () => Readonly<Record<string, string | undefined>>;
   /** Carries it out. Rejects with an ApiError when the API refuses. */
   send: (reason: string) => Promise<unknown>;
   onOpen?: () => void;
@@ -101,7 +101,10 @@ export function StaffAction({
   async function submit(data: FormData) {
     const reason = String(data.get('reason') ?? '').trim();
     const missing = reasonProblem(reason);
-    const found = { ...check?.(), ...(missing ? { reason: missing } : {}) };
+    const found: Record<string, string> = missing ? { reason: missing } : {};
+    for (const [field, message] of Object.entries(check?.() ?? {})) {
+      if (message) found[field] = message;
+    }
     setErrors(found);
     setProblem(null);
     if (Object.keys(found).length > 0) {

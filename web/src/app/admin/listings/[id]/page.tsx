@@ -109,10 +109,7 @@ export default async function ListingPage({ params }: ListingPageProps) {
   return (
     <>
       <AreaHeading
-        breadcrumbs={[
-          { label: 'Listings', href: routes.adminListings },
-          { label: listing.title },
-        ]}
+        breadcrumbs={[{ label: 'Listings', href: routes.adminListings }, { label: listing.title }]}
         title={listing.title}
         lead={<RecordStatus kind="listing" value={listing.status} />}
       />
@@ -120,7 +117,12 @@ export default async function ListingPage({ params }: ListingPageProps) {
       <RecordLayout
         aside={
           <>
-            <DecisionGroup listing={listing} reviews={reviews} checks={checks} ownId={session.user.id} />
+            <DecisionGroup
+              listing={listing}
+              reviews={reviews}
+              checks={checks}
+              ownId={session.user.id}
+            />
             <AuctionGroup
               listing={listing}
               mayOpenAuction={can(session, ...adminAccess.auctions)}
@@ -158,7 +160,9 @@ export default async function ListingPage({ params }: ListingPageProps) {
             <Text tone="muted">No photograph has been uploaded.</Text>
           ) : (
             <PhotographReview
-              mode={!can(session, 'media.review') ? 'read' : listing.frozen_at ? 'frozen' : 'review'}
+              mode={
+                !can(session, 'media.review') ? 'read' : listing.frozen_at ? 'frozen' : 'review'
+              }
               photographs={photographs.map(({ asset, name }) => ({
                 id: asset.id,
                 name,
@@ -182,7 +186,9 @@ export default async function ListingPage({ params }: ListingPageProps) {
             edits && (
               <FindingsEditor
                 listingId={listing.id}
-                findings={listing.findings.filter(({ source }) => source === 'independent_inspection')}
+                findings={listing.findings.filter(
+                  ({ source }) => source === 'independent_inspection',
+                )}
                 photographs={photographs
                   .filter(({ asset }) => asset.status === 'ready' || asset.status === 'published')
                   .map(({ asset, name }) => ({ id: asset.id, name, image: asset.preview }))}
@@ -213,7 +219,7 @@ export default async function ListingPage({ params }: ListingPageProps) {
                     id: asset.id,
                     name: asset.original_filename ?? `Report ${index + 1}`,
                   }))}
-                today={toMarketDateInput(await requestTime())}
+                today={toMarketDateInput(requestTime())}
               />
             )
           }

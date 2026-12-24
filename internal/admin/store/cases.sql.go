@@ -175,19 +175,21 @@ SELECT c.id, c.case_number, c.type, c.status, c.priority, c.title, c.summary,
 FROM cases c
 WHERE c.type = ANY($1::text[])
   AND ($2::text IS NULL OR c.status = $2::text)
-  AND ($3::uuid IS NULL OR c.assigned_to = $3::uuid)
-  AND (NOT $4::boolean OR c.assigned_to IS NULL)
-  AND ($5::text IS NULL
-       OR c.title ILIKE $5::text
-       OR c.summary ILIKE $5::text
-       OR c.case_number = $6::integer)
+  AND (NOT $3::boolean OR c.status IN ('open', 'in_review', 'awaiting_approval'))
+  AND ($4::uuid IS NULL OR c.assigned_to = $4::uuid)
+  AND (NOT $5::boolean OR c.assigned_to IS NULL)
+  AND ($6::text IS NULL
+       OR c.title ILIKE $6::text
+       OR c.summary ILIKE $6::text
+       OR c.case_number = $7::integer)
 ORDER BY array_position(ARRAY['urgent', 'high', 'normal', 'low'], c.priority), c.created_at, c.case_number
-LIMIT $8 OFFSET $7
+LIMIT $9 OFFSET $8
 `
 
 type ListCasesParams struct {
 	Types      []string
 	Status     *string
+	Active     bool
 	AssignedTo *uuid.UUID
 	Unassigned bool
 	Pattern    *string
@@ -223,6 +225,7 @@ func (q *Queries) ListCases(ctx context.Context, arg ListCasesParams) ([]ListCas
 	rows, err := q.db.Query(ctx, listCases,
 		arg.Types,
 		arg.Status,
+		arg.Active,
 		arg.AssignedTo,
 		arg.Unassigned,
 		arg.Pattern,

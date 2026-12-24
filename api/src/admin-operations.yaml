@@ -109,6 +109,13 @@ paths:
         - name: status
           in: query
           schema: { $ref: '#/components/schemas/CaseStatus' }
+        - name: active
+          in: query
+          description: |
+            With `true`, only cases that still need work: `open`, `in_review` and
+            `awaiting_approval`, as the queues of `getAdminOverview` count them. It cannot
+            be combined with `status`.
+          schema: { type: boolean }
         - name: assigned_to
           in: query
           description: Only cases assigned to this member of staff.

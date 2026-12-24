@@ -52,6 +52,15 @@ describe('approvalChecks', () => {
     expect(checks[2]!.text).toBe('Extra photograph 1: still being processed.');
   });
 
+  it('counts the photographs nobody has looked at in one line', () => {
+    const media = required.map((slot) =>
+      asset({ slot: slot.code, redaction_status: 'not_reviewed' }),
+    );
+    expect(texts(listing({ media }))).toEqual([
+      `${media.length} photographs have not been checked for number plates and personal details.`,
+    ]);
+  });
+
   it('misses a required photograph that was rejected', () => {
     const media = required.map((slot, index) =>
       asset({ slot: slot.code, status: index === 0 ? 'rejected' : 'ready' }),

@@ -79,6 +79,12 @@ func TestAnOverduePaymentGetsOneReview(t *testing.T) {
 	if n := audited(t, h, "settlement.default_review_opened", s.ID.String()); n != 1 {
 		t.Errorf("the review was audited %d times", n)
 	}
+	// The summary is read by people, so the deadline is in the market's time.
+	due := one[time.Time](t, h, `SELECT payment_due_at FROM settlements WHERE id = $1`, s.ID)
+	wantDue := due.In(h.Deps.Market.Location()).Format("Mon 2 Jan 2006, 15:04") + " PKT"
+	if summary := one[string](t, h, `SELECT summary FROM cases WHERE settlement_id = $1 AND type = 'default_review'`, s.ID); !strings.Contains(summary, "due by "+wantDue+" and") {
+		t.Errorf("summary = %q, want the deadline %q in it", summary, wantDue)
+	}
 	if got := strings.Join(notices(t, h, s.Buyer), " "); strings.Count(got, "payment_overdue") != 1 {
 		t.Errorf("notices for the buyer = %s", got)
 	}
