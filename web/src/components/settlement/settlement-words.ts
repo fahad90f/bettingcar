@@ -1,0 +1,70 @@
+/* What the statuses of a sale mean, in words both parties can read. */
+import type { StatusTone } from '@/components/ui/status-label';
+import type { Schema } from '@/lib/api/types';
+
+interface Words {
+  tone: StatusTone;
+  label: string;
+}
+
+export const settlementStatus: Record<Schema<'SettlementStatus'>, Words> = {
+  awaiting_payment: { tone: 'attention', label: 'Awaiting payment' },
+  payment_pending: { tone: 'attention', label: 'Payment being confirmed' },
+  paid: { tone: 'positive', label: 'Paid' },
+  in_handover: { tone: 'positive', label: 'Handover in progress' },
+  completed: { tone: 'inactive', label: 'Completed' },
+  default_review: { tone: 'critical', label: 'Overdue, under review' },
+  disputed: { tone: 'attention', label: 'On hold: dispute' },
+  cancelled: { tone: 'inactive', label: 'Cancelled' },
+  refunded: { tone: 'inactive', label: 'Refunded' },
+};
+
+export const paymentStatus: Record<Schema<'SettlementPaymentStatus'>, Words> = {
+  not_started: { tone: 'attention', label: 'Not paid yet' },
+  pending: { tone: 'attention', label: 'Waiting for confirmation' },
+  received: { tone: 'positive', label: 'Received' },
+  failed: { tone: 'critical', label: 'The last attempt failed' },
+  partially_refunded: { tone: 'neutral', label: 'Partly refunded' },
+  refunded: { tone: 'inactive', label: 'Refunded' },
+};
+
+export const stepStatus: Record<Schema<'HandoverStepStatus'>, Words> = {
+  pending: { tone: 'inactive', label: 'To do' },
+  in_progress: { tone: 'attention', label: 'Waiting for the other side' },
+  done: { tone: 'positive', label: 'Done' },
+  waived: { tone: 'inactive', label: 'Not needed' },
+  blocked: { tone: 'attention', label: 'On hold' },
+};
+
+export const payoutStatus: Record<Schema<'PayoutStatus'>, Words> = {
+  not_due: { tone: 'inactive', label: 'Not due yet' },
+  due: { tone: 'attention', label: 'Due' },
+  held: { tone: 'attention', label: 'Held' },
+  released: { tone: 'positive', label: 'Released' },
+};
+
+export const caseStatus: Record<Schema<'CaseStatus'>, Words> = {
+  open: { tone: 'attention', label: 'Open' },
+  in_review: { tone: 'attention', label: 'Being reviewed' },
+  awaiting_approval: { tone: 'attention', label: 'Awaiting a second decision' },
+  resolved: { tone: 'positive', label: 'Resolved' },
+  dismissed: { tone: 'inactive', label: 'Closed without action' },
+};
+
+export const disputeReasons: Record<Schema<'DisputeReason'>, string> = {
+  not_as_described: 'The car is not as described',
+  documents_problem: 'A problem with the documents',
+  not_handed_over: 'The car was not handed over',
+  not_collected: 'The car was not collected',
+  transfer_not_completed: 'The transfer was not completed',
+  payment_problem: 'A problem with the payment',
+  other: 'Something else',
+};
+
+export const responsibleWords: Record<Schema<'HandoverResponsible'>, string> = {
+  buyer: 'Buyer',
+  seller: 'Seller',
+  both: 'Buyer and seller',
+  staff: 'Our staff',
+  system: 'Automatic',
+};
