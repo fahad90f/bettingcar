@@ -134,7 +134,10 @@ export interface paths {
          *       and a new one is needed.
          *     - `409 approval_not_executable`: the action is no longer possible, for example
          *       the auction has closed in the meantime, or this deployment has nothing that
-         *       could carry the action out. The request stays pending. Reject it.
+         *       could carry the action out. The request stays pending. Reject it. The same
+         *       answer is given when the approver is a party: the seller of the lot or of the
+         *       payout destination, somebody who acts for the seller of the lot, or a bidder
+         *       on it. The request then waits for another member of staff.
          *
          *     The person who made the request is told of the decision by email.
          *
@@ -359,7 +362,8 @@ export interface paths {
          *     approves the request with `approveAdminApproval`, and the database refuses the
          *     cancellation without that approval. Until then the auction runs on. If nobody
          *     approves before the request expires, or before the lot closes, it is not
-         *     cancelled.
+         *     cancelled. Neither of the two may sell the lot, act for its seller or have bid
+         *     on it: such a person is refused the request with `403 forbidden`.
          *
          *     A cancelled auction has no winner. No bidder is bound and no sale results. The
          *     bids already accepted stay in the ledger, and the lot page says the auction was

@@ -89,3 +89,15 @@ SELECT id, case_number, type, status FROM cases WHERE id = ANY(sqlc.arg(case_ids
 
 -- name: GetStaffRoles :many
 SELECT role FROM staff_roles WHERE user_id = $1 ORDER BY role;
+
+-- name: HasStakeInAuction :one
+-- Whether any of these members of staff sells the lot, acts for its seller or has
+-- bid on it.
+SELECT EXISTS (
+  SELECT 1 FROM auctions a
+  WHERE a.id = sqlc.arg(auction_id)
+    AND (a.seller_user_id = ANY(sqlc.arg(staff)::uuid[])
+         OR EXISTS (SELECT 1 FROM seller_team_members t
+                    WHERE t.seller_user_id = a.seller_user_id AND t.member_user_id = ANY(sqlc.arg(staff)::uuid[]))
+         OR EXISTS (SELECT 1 FROM bids b
+                    WHERE b.auction_id = a.id AND b.bidder_user_id = ANY(sqlc.arg(staff)::uuid[]))));

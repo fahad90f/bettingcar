@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -115,4 +116,54 @@ func TestStaffDoNotDecideAboutTheirOwnLots(t *testing.T) {
 	if got := own.POST(t, "/v1/admin/cases/"+about.String()+"/resolve", map[string]any{"dismiss": true, "reason": reason}); got.Code() != "resolution_blocked" {
 		t.Errorf("closing the case about oneself: %d %s, want it blocked", got.Status, got.Code())
 	}
+}
+
+// Cancelling a lot whose bidding has opened takes two people, and neither of them
+// may be the seller, act for the seller or have bid on the lot: with one of them in
+// a seat, the second pair of eyes is not a second pair.
+func TestNeitherSeatOfALiveCancellationIsAParty(t *testing.T) {
+	t.Parallel()
+	h := testkit.NewApp(t)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := h.Pool.Exec(context.Background(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const reason = "The vehicle was damaged on its way to the yard."
+
+	seller, colleague, bidder := h.VerifiedSeller(t), h.VerifiedUser(t), h.ApprovedBidder(t)
+	parties := map[string]testkit.User{"the seller": seller, "a member of the seller's team": colleague, "a bidder": bidder}
+	exec(`INSERT INTO seller_team_members (seller_user_id, member_user_id) VALUES ($1, $2)`, seller.ID, colleague.ID)
+
+	auction := h.PublishedAuction(t, h.Listing(t, seller, testkit.ListingOptions{}), testkit.AuctionOptions{StartsIn: -time.Hour})
+	h.AcceptTerms(t, bidder, auction)
+	h.PlaceBidSQL(t, auction, bidder, auction.OpeningMinor)
+	// Staff accounts cannot bid, so the bidder joins the staff afterwards.
+	for _, user := range parties {
+		exec(`INSERT INTO staff_roles (user_id, role) SELECT $1, unnest($2::text[])`, user.ID,
+			[]string{authz.RoleAuctionManager, authz.RoleCompliance})
+	}
+	cancel := "/v1/admin/auctions/" + auction.ID.String() + "/cancel"
+	body := map[string]any{"reason": reason}
+
+	for who, user := range parties {
+		if got := h.SignIn(t, user).POST(t, cancel, body); got.Status != http.StatusForbidden {
+			t.Errorf("%s asks for the cancellation: %d %s, want 403", who, got.Status, got.Code())
+		}
+	}
+	// Whatever was filed above is taken away, so that the second seat is tried on a
+	// request made by somebody who may make it.
+	exec(`UPDATE dual_approvals SET status = 'withdrawn', decided_at = now(), decision_reason = 'test' WHERE status = 'pending'`)
+	var request struct {
+		ID uuid.UUID `json:"id"`
+	}
+	h.SignIn(t, h.Staff(t, authz.RoleAuctionManager)).POST(t, cancel, body).RequireStatus(t, http.StatusAccepted).Decode(t, &request)
+	approve := "/v1/admin/approvals/" + request.ID.String() + "/approve"
+	for who, user := range parties {
+		if got := h.SignIn(t, user).POST(t, approve, body); got.Status != http.StatusConflict || got.Code() != "approval_not_executable" {
+			t.Fatalf("%s approves the cancellation: %d %s, want 409 approval_not_executable", who, got.Status, got.Code())
+		}
+	}
+	h.SignIn(t, h.Staff(t, authz.RoleCompliance)).POST(t, approve, body).RequireStatus(t, http.StatusOK)
 }

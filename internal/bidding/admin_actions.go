@@ -546,6 +546,9 @@ func (m *Module) cancelOnce(r *http.Request, p authn.Principal, auctionID uuid.U
 			if !p.Can(authz.RequestLiveCancellation) {
 				return errForbidden
 			}
+			if err := refuseStake(ctx, q, auctionID, p.UserID); err != nil {
+				return err
+			}
 			approval, err := m.deps.Approvals.Request(ctx, tx, dualcontrol.RequestInput{
 				Action:      dualcontrol.ActionCancelLiveAuction,
 				TargetType:  dualcontrol.TargetAuction,
@@ -635,6 +638,19 @@ func (m *Module) cancelDraft(ctx context.Context, tx pgx.Tx, row store.LockAucti
 	return m.notifyCancelled(ctx, tx, []uuid.UUID{row.SellerUserID}, row.ID, lot, reason)
 }
 
+// refuseStake keeps the people a lot concerns out of both seats of its live
+// cancellation.
+func refuseStake(ctx context.Context, q *store.Queries, auctionID uuid.UUID, staff ...uuid.UUID) error {
+	stake, err := q.HasStakeInAuction(ctx, store.HasStakeInAuctionParams{AuctionID: auctionID, Staff: staff})
+	if err != nil {
+		return fmt.Errorf("bidding: checking who auction %s concerns: %w", auctionID, err)
+	}
+	if stake {
+		return errOwnLot
+	}
+	return nil
+}
+
 // executeLiveCancellation is the executor of dualcontrol.ActionCancelLiveAuction.
 // It runs inside the approving transaction, after a second member of staff has
 // approved the request. It cancels the lot if it is still open; a lot that closed
@@ -652,14 +668,17 @@ func (m *Module) executeLiveCancellation(ctx context.Context, tx pgx.Tx, approva
 	if (row.Status != statusScheduled && row.Status != statusLive) || !now.Before(row.EndsAt) {
 		return errNotCancellable
 	}
+	if approval.DecidedBy == nil {
+		return errors.New("bidding: an approved cancellation names nobody who approved it")
+	}
+	if err := refuseStake(ctx, q, row.ID, approval.RequestedBy, *approval.DecidedBy); err != nil {
+		return err
+	}
 	err = m.cancelPublished(ctx, tx, row, now, cancellation{
 		reason: approval.Reason, approvalID: &approval.ID, decidedBy: decidedByApproval,
 	})
 	if err != nil {
 		return err
-	}
-	if approval.DecidedBy == nil {
-		return errors.New("bidding: an approved cancellation names nobody who approved it")
 	}
 	roles, err := q.GetStaffRoles(ctx, *approval.DecidedBy)
 	if err != nil {
