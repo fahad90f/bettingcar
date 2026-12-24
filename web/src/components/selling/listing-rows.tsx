@@ -37,7 +37,7 @@ export function ListingRows({
               illustrativeLabel="top"
             />
             <div className="min-w-0">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <div className="flex flex-col gap-x-4 gap-y-1 sm:flex-row sm:items-baseline sm:justify-between">
                 <TextLink href={sellingListingPath(listing.id)} className="font-semibold">
                   {listingTitle(listing)}
                 </TextLink>
