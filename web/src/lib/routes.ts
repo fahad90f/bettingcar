@@ -41,8 +41,11 @@ export const routes = {
 
   selling: '/selling',
   sellingProfile: '/selling/profile',
+  sellingTeam: '/selling/team',
   sellingPayout: '/selling/payout',
+  sellingListings: '/selling/listings',
   sellingNewListing: '/selling/listings/new',
+  sellingSales: '/selling/sales',
 
   admin: '/admin',
 
@@ -60,6 +63,28 @@ export const PRIVATE_PREFIXES = ['/account', '/selling', '/admin', '/watchlist',
 /** `/lots/024-2022-honda-civic-rs` */
 export function lotPath(slug: string): string {
   return `/lots/${encodeURIComponent(slug)}`;
+}
+
+/** The seller's own page of one listing. */
+export function sellingListingPath(listingId: string): string {
+  return `${routes.sellingListings}/${encodeURIComponent(listingId)}`;
+}
+
+/** One step of the listing form: `/selling/listings/<id>/edit/photographs`. */
+export function sellingListingStepPath(listingId: string, step: string): string {
+  return `${sellingListingPath(listingId)}/edit/${encodeURIComponent(step)}`;
+}
+
+export function sellingListingPreviewPath(listingId: string): string {
+  return `${sellingListingPath(listingId)}/preview`;
+}
+
+export function sellingListingQuestionsPath(listingId: string): string {
+  return `${sellingListingPath(listingId)}/questions`;
+}
+
+export function sellingListingViewingsPath(listingId: string): string {
+  return `${sellingListingPath(listingId)}/viewing-requests`;
 }
 
 /**
