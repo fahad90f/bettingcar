@@ -184,7 +184,7 @@ test.describe('the catalogue', () => {
     await page.getByRole('searchbox').fill('Lamborghini');
     await page.getByRole('searchbox').press('Enter');
     await expect(page).toHaveURL(/q=Lamborghini/);
-    await expect(page.getByRole('button', { name: 'Clear all filters' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Clear all filters' })).toBeVisible();
     expect(browserErrors).toEqual([]);
   });
 
