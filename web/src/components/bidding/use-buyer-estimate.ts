@@ -58,7 +58,8 @@ const sameAmount = (a: string, b: string) => compareAmounts(a, b) === 0;
  * abandons the request before it.
  */
 export function useBuyerEstimate(
-  auctionId: string,
+  /** Prices with this auction's frozen fee schedule; null for the current schedule. */
+  auctionId: string | null,
   /** A canonical decimal string, or null when there is nothing to price. */
   amount: string | null,
   options: { initial?: BuyerCostBreakdown | null | undefined; debounceMs: number },
@@ -80,7 +81,7 @@ export function useBuyerEstimate(
       try {
         const breakdown = await unwrap(
           api.POST('/v1/fees/buyer-estimate', {
-            body: { amount, auction_id: auctionId },
+            body: auctionId === null ? { amount } : { amount, auction_id: auctionId },
             signal: controller.signal,
           }),
         );

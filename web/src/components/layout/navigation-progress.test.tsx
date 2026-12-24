@@ -76,6 +76,7 @@ describe('NavigationProgress', () => {
     return render(
       <>
         <NavigationProgress />
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a plain anchor is what is tested */}
         <a href="/lots/024-civic">
           <span>2022 Honda Civic RS</span>
         </a>
