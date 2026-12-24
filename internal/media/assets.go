@@ -448,7 +448,7 @@ func originalAvailable(asset store.MediaAsset) bool {
 // browser only as one of the passive types an upload can be, and downloaded
 // under its sanitised name otherwise.
 func (m *Module) signOriginal(ctx context.Context, asset store.MediaAsset) (link string, expiresAt time.Time, err error) {
-	link, err = m.signObject(ctx, *asset.OriginalKey, storage.SignOptions{
+	link, err = m.signObject(ctx, *asset.OriginalKey, accessTTL, storage.SignOptions{
 		Filename:    deref(asset.OriginalFilename),
 		ContentType: *asset.DetectedContentType,
 		Inline:      slices.Contains(documentTypes, *asset.DetectedContentType),

@@ -190,11 +190,11 @@ func insertAsset(t testing.TB, h *testkit.Harness, owner uuid.UUID, listing uuid
 	if listing != uuid.Nil {
 		listingID = &listing
 	}
+	// Public renditions are recorded at publication, not before: a processed
+	// photograph has private ones, which only the media domain can address.
 	derivatives := "[]"
-	if public && (a.Status == "ready" || a.Status == "published") {
-		derivatives = fmt.Sprintf(
-			`[{"w":1600,"h":1200,"key":"listings/%[1]s/%[2]s/1600.jpg","bytes":220000,"format":"jpeg"},`+
-				`{"w":640,"h":480,"key":"listings/%[1]s/%[2]s/640.jpg","bytes":48000,"format":"jpeg"}]`, listing, id)
+	if public && a.Status == "published" {
+		derivatives = publicRenditions(listing, id)
 	}
 	exec(t, h, `
 		INSERT INTO media_assets (
@@ -209,6 +209,26 @@ func insertAsset(t testing.TB, h *testkit.Harness, owner uuid.UUID, listing uuid
 		id, owner, listingID, a.Purpose, visibility, a.Category, a.Slot, a.Status,
 		contentType, public, a.Scan, a.Redaction, derivatives, "originals/"+id.String())
 	return id
+}
+
+// publicRenditions is what publication records of a photograph.
+func publicRenditions(listing, id uuid.UUID) string {
+	return fmt.Sprintf(
+		`[{"w":1600,"h":1200,"key":"listings/%[1]s/%[2]s/1600.jpg","bytes":220000,"format":"jpeg"},`+
+			`{"w":640,"h":480,"key":"listings/%[1]s/%[2]s/640.jpg","bytes":48000,"format":"jpeg"}]`, listing, id)
+}
+
+// publishPhotos publishes the given photographs of a listing, or all of them, the
+// way the media domain does once staff have reviewed them.
+func publishPhotos(t testing.TB, h *testkit.Harness, listing uuid.UUID, ids ...uuid.UUID) {
+	t.Helper()
+	if len(ids) == 0 {
+		scan(t, h, `SELECT array_agg(id) FROM media_assets WHERE listing_id = $1 AND purpose = 'listing_photo'`, []any{listing}, &ids)
+	}
+	for _, id := range ids {
+		exec(t, h, `UPDATE media_assets SET status = 'published', published_at = now(), metadata_stripped = true, derivatives = $2::jsonb WHERE id = $1`,
+			id, publicRenditions(listing, id))
+	}
 }
 
 // requiredSlots are the guided photographs the market configuration requires.

@@ -1,7 +1,6 @@
 package vehicles
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"regexp"
@@ -13,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/fahad90f/bettingcar/internal/lotview"
-	"github.com/fahad90f/bettingcar/internal/platform/storage"
 	"github.com/fahad90f/bettingcar/internal/vehicles/store"
 )
 
@@ -22,7 +20,8 @@ import (
 // and its read models are made of them. Two moments in a listing's own life also
 // change them, inside the listing's transaction: deleting a draft has to release
 // its uploads before the row can go, and a relisting starts from copies of the old
-// listing's uploads. ListingMedia is that seam.
+// listing's uploads. ListingMedia is that seam. It also names the renditions of what
+// is not published yet: where those are kept is the media domain's own affair.
 
 // ListingMedia is what a listing's life asks of the media domain, which implements
 // it; internal/app connects the two.
@@ -35,6 +34,10 @@ type ListingMedia interface {
 	// again and not reviewed: nothing is public for the new listing until staff have
 	// looked at it again.
 	CopyForRelisting(ctx context.Context, tx pgx.Tx, fromListingID, toListingID uuid.UUID) (map[uuid.UUID]uuid.UUID, error)
+	// PrivateSources addresses the renditions of a processed upload that is not
+	// published, narrowest first, by signed links that work for ttl. Only the owner
+	// and the staff who review the listing may be answered with them.
+	PrivateSources(ctx context.Context, assetID uuid.UUID, width, height int, ttl time.Duration) []lotview.MediaSource
 }
 
 // SetListingMedia connects the media domain. internal/app calls it once, before any
@@ -294,7 +297,10 @@ func (m *Module) previewOf(ctx context.Context, a store.MediaAsset) *lotview.Med
 			return &image
 		}
 	case assetReady:
-		sources := m.signedSources(ctx, a.Derivatives)
+		if !a.MetadataStripped || a.Width == nil || a.Height == nil {
+			return nil
+		}
+		sources := m.media.PrivateSources(ctx, a.ID, int(*a.Width), int(*a.Height), previewTTL)
 		if len(sources) == 0 {
 			return nil
 		}
@@ -337,72 +343,6 @@ func (m *Module) altOf(a store.MediaAsset) string {
 		return *name
 	}
 	return "Photograph"
-}
-
-// rendition is one entry of media_assets.derivatives.
-type rendition struct {
-	Width  int    `json:"w"`
-	Height int    `json:"h"`
-	Key    string `json:"key"`
-	Format string `json:"format"`
-}
-
-// signedSources addresses the renditions of an unpublished image through signed
-// links: one format, ascending by width, as the contract's MediaImage requires.
-// The column lists them widest first; the format of the widest is the one served.
-func (m *Module) signedSources(ctx context.Context, derivatives []byte) []lotview.MediaSource {
-	var entries []json.RawMessage
-	if err := json.Unmarshal(derivatives, &entries); err != nil {
-		return nil
-	}
-	var renditions []rendition
-	for _, entry := range entries {
-		var d rendition
-		if err := json.Unmarshal(entry, &d); err != nil || d.Width < 1 || d.Height < 1 || storage.ValidateKey(d.Key) != nil {
-			continue
-		}
-		renditions = append(renditions, d)
-	}
-	if len(renditions) == 0 {
-		return nil
-	}
-	slices.SortStableFunc(renditions, func(a, b rendition) int { return cmp.Compare(a.Width, b.Width) })
-	widest := renditions[len(renditions)-1].Width
-	format := renditions[slices.IndexFunc(renditions, func(d rendition) bool { return d.Width == widest })].Format
-
-	sources := make([]lotview.MediaSource, 0, len(renditions))
-	for _, d := range renditions {
-		if d.Format != format {
-			continue
-		}
-		if n := len(sources); n > 0 && sources[n-1].Width == d.Width {
-			continue
-		}
-		address, err := m.deps.Blob.SignedURL(ctx, d.Key, previewTTL, storage.SignOptions{
-			ContentType: imageType(d.Format), Inline: true,
-		})
-		if err != nil || address == "" {
-			continue
-		}
-		sources = append(sources, lotview.MediaSource{URL: address, Width: d.Width, Height: d.Height})
-	}
-	return sources
-}
-
-// imageType maps a rendition's format to the media type it is served as. An
-// unknown format is served as a download, never guessed.
-func imageType(format string) string {
-	switch strings.ToLower(format) {
-	case "jpeg", "jpg":
-		return "image/jpeg"
-	case "png":
-		return "image/png"
-	case "webp":
-		return "image/webp"
-	case "avif":
-		return "image/avif"
-	}
-	return ""
 }
 
 func redactionBoxes(raw []byte) []redactionBox {

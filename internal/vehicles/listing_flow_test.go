@@ -474,7 +474,7 @@ func TestListing_FrozenAfterPublication(t *testing.T) {
 	seller := h.SignIn(t, user)
 	listing := h.Listing(t, user, testkit.ListingOptions{ReserveMinor: 840_000_000})
 	photos, _ := furnish(t, h, user.ID, listing.ID)
-	exec(t, h, `UPDATE media_assets SET status = 'published', published_at = now(), metadata_stripped = true WHERE listing_id = $1 AND purpose = 'listing_photo'`, listing.ID)
+	publishPhotos(t, h, listing.ID)
 	auction := h.PublishedAuction(t, listing, testkit.AuctionOptions{})
 	path := "/v1/seller/listings/" + listing.ID.String()
 
@@ -567,7 +567,7 @@ func TestPreviewListing(t *testing.T) {
 
 	d.save(t, seller, completeDetails(d.Version, sentinelChassis, sentinelRegistration))
 	photos, _ := furnish(t, h, user.ID, d.ID)
-	exec(t, h, `UPDATE media_assets SET status = 'published', published_at = now(), metadata_stripped = true WHERE id = $1`, photos["front_three_quarter"])
+	publishPhotos(t, h, d.ID, photos["front_three_quarter"])
 
 	preview := seller.GET(t, d.Path+"/preview").RequireStatus(t, http.StatusOK)
 	for _, property := range []string{"auction_id", "lot_number", "slug", "state", "canonical_path"} {

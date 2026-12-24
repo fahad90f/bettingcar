@@ -299,29 +299,19 @@ func (m *Module) preview(ctx context.Context, a store.MediaAsset, forOwner bool)
 	if a.Status != StatusReady || !a.MetadataStripped || a.Width == nil || a.Height == nil {
 		return nil
 	}
-	plan := planRenditions(int(*a.Width), int(*a.Height))
-	sources := make([]lotview.MediaSource, 0, len(plan))
-	for _, rendition := range plan {
-		link, err := m.signObject(ctx, renditionKey(a.ID, rendition.width), storage.SignOptions{ContentType: TypeJPEG, Inline: true})
-		if err != nil {
-			// The asset is still worth showing without its picture.
-			m.deps.Logger.Error("media: signing a rendition link failed", "asset_id", a.ID.String(), "error", err.Error())
-			return nil
-		}
-		sources = append(sources, lotview.MediaSource{URL: link, Width: rendition.width, Height: rendition.height})
-	}
+	sources := m.PrivateSources(ctx, a.ID, int(*a.Width), int(*a.Height), accessTTL)
 	if len(sources) == 0 {
 		return nil
 	}
-	widest := plan[len(plan)-1]
+	widest := sources[len(sources)-1]
 	image := &lotview.MediaImage{
 		ID:             a.ID,
 		Alt:            m.previewAlt(a, forOwner),
 		Caption:        trimmed(a.Caption),
 		Category:       *a.Category,
 		Slot:           validSlot(a.Slot),
-		Width:          widest.width,
-		Height:         widest.height,
+		Width:          widest.Width,
+		Height:         widest.Height,
 		IsIllustrative: a.IsIllustrative,
 		Credit:         lotview.CreditFrom(a.CreditAuthor, a.CreditLicense, a.CreditSourceURL),
 		Sources:        sources,
@@ -330,6 +320,29 @@ func (m *Module) preview(ctx context.Context, a store.MediaAsset, forOwner bool)
 		image.PlaceholderColor = a.PlaceholderColor
 	}
 	return image
+}
+
+// PrivateSources addresses the renditions of a processed image that is not
+// published, narrowest first, by signed links that work for ttl. Their names follow
+// from the asset and the size of its upright picture; the derivatives column names
+// public renditions only. It returns nil when they cannot be addressed: the asset is
+// still worth showing without its picture.
+//
+// It does no authorisation. These are the pictures as uploaded, before anything is
+// hidden in them, so only their owner and the staff who review them may be answered
+// with these links.
+func (m *Module) PrivateSources(ctx context.Context, asset uuid.UUID, width, height int, ttl time.Duration) []lotview.MediaSource {
+	plan := planRenditions(width, height)
+	sources := make([]lotview.MediaSource, 0, len(plan))
+	for _, rendition := range plan {
+		link, err := m.signObject(ctx, renditionKey(asset, rendition.width), ttl, storage.SignOptions{ContentType: TypeJPEG, Inline: true})
+		if err != nil {
+			m.deps.Logger.Error("media: signing a rendition link failed", "asset_id", asset.String(), "error", err.Error())
+			return nil
+		}
+		sources = append(sources, lotview.MediaSource{URL: link, Width: rendition.width, Height: rendition.height})
+	}
+	return sources
 }
 
 var colourPattern = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
