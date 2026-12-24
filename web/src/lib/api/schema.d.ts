@@ -2133,6 +2133,7 @@ export interface paths {
          *     | `invalid_amount` | 422 | The amount is not a whole multiple of the auction's `bid_unit`. |
          *     | `terms_acceptance_required` | 422 | The caller has not accepted the auction's buyer terms and sent no `accept_terms_version`. |
          *     | `terms_version_mismatch` | 422 | `accept_terms_version` is not the version the auction was published with. |
+         *     | `reauth_required` | 403 | The amount is high (`bidding.high_bid` in the market configuration) and the caller has not proved who they are recently. Call `POST /v1/auth/reauth`, then ask again. |
          */
         post: operations["createBidQuote"];
         delete?: never;
@@ -18255,7 +18256,8 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             /**
              * @description A bid rejection (`not_eligible`, `deposit_required`, `bid_limit_exceeded`), or a
-             *     refusal that concerns the session rather than the bid, such as `csrf_invalid`.
+             *     refusal that concerns the session rather than the bid, such as `reauth_required`
+             *     or `csrf_invalid`.
              */
             403: {
                 headers: {

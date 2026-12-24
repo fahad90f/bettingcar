@@ -5,6 +5,9 @@ Application Security Verification Standard, version 5.0.0.
 
 - **Date:** 24 December 2026
 - **Commit reviewed:** `5d14c26`
+- **Changed since:** 6.1.2 and 6.2.11, the first row on high bids in 5.1 that was missing, and the default of the
+  container image (13.4.2). The rows below show the state after these changes, which were made and tested by the
+  authors of the application, not by the reviewer.
 - **Subject:** the source code, and the service and web application started from it on one machine.
   Nothing is deployed, so everything that belongs to a deployment is open.
 - **Not a certificate.** The reviewer did not write the application but repaired it during the review (section 6).
@@ -21,7 +24,7 @@ Application Security Verification Standard, version 5.0.0.
 | V3 Web frontend | 17 | 1 |  |  | 1 | 19 |
 | V4 API and web service |  | 2 |  | 2 | 6 | 10 |
 | V5 File handling | 7 | 2 |  |  |  | 9 |
-| V6 Authentication | 19 | 7 | 4 |  | 5 | 35 |
+| V6 Authentication | 21 | 7 | 2 |  | 5 | 35 |
 | V7 Session management | 11 | 5 |  |  | 2 | 18 |
 | V8 Authorisation | 5 | 1 |  |  | 1 | 7 |
 | V9 Self-contained tokens | 5 |  |  |  | 2 | 7 |
@@ -33,12 +36,12 @@ Application Security Verification Standard, version 5.0.0.
 | V15 Secure coding and architecture | 5 | 6 | 1 |  | 1 | 13 |
 | V16 Security logging and error handling | 10 | 5 |  | 1 |  | 16 |
 | V17 WebRTC |  |  |  |  | 7 | 7 |
-| **All** | **124** | **48** | **6** | **12** | **63** | **253** |
+| **All** | **126** | **48** | **4** | **12** | **63** | **253** |
 
 | Level | Met | Partly met | Not met | Needs independent review | Not applicable | Total |
 |---|---:|---:|---:|---:|---:|---:|
 | Level 1 | 51 | 6 | 1 | 4 | 8 | 70 |
-| Level 2 | 73 | 42 | 5 | 8 | 55 | 183 |
+| Level 2 | 75 | 42 | 3 | 8 | 55 | 183 |
 
 What the words mean:
 
@@ -50,8 +53,8 @@ What the words mean:
 
 The gaps that matter most, in this order:
 
-1. **Members can use a password alone**, also for high bids (6.3.3), and new passwords are not checked against
-   breached ones or our own names (6.1.2, 6.2.4, 6.2.11, 6.2.12).
+1. **Members can use a password alone** (6.3.3). A high bid asks for it again, but not for a second factor. New
+   passwords are checked against common ones and our own words, but not against breached ones (6.2.4, 6.2.12).
 2. **The edge decides whether addresses can be trusted.** Limits and records depend on an edge proxy that
    overwrites `X-Forwarded-For` (4.1.3, 15.3.4) and does not log queries (14.2.1).
 3. **Unencrypted connections to PostgreSQL, Redis and the scanner are accepted** in production (12.3.1, 12.3.2).
@@ -188,7 +191,7 @@ The names of tests are functions in the Go packages; `go test ./... -run '^TestN
 | Id | Level | Requirement, in short | Status | Evidence | Gap or reason |
 |---|---|---|---|---|---|
 | 6.1.1 | 1 | Defences against password guessing are documented | Partly met | Section 4 below; `api/src/identity.yaml` | Recorded as built. The owner has not decided on them. |
-| 6.1.2 | 2 | A list of words that may not be used in passwords is documented | Not met |  | No list exists. It should hold the company and product names, "auction", and the names of cities and makes. |
+| 6.1.2 | 2 | A list of words that may not be used in passwords is documented | Met | `internal/identity/data/context-words.txt`: our name, the trade, cities and makes | To be revised with the brand and the market. |
 | 6.1.3 | 2 | All ways to sign in are documented with their strength | Partly met | Section 4 below; `api/src/identity.yaml` | Recorded as built. The owner has not decided on them. |
 | 6.2.1 | 1 | Passwords have at least 8 characters | Met | `internal/identity/passwords.go` (12); `TestPasswordPolicy` |  |
 | 6.2.2 | 1 | People can change their password | Met | `internal/identity/reauth.go`; `TestChangePassword` |  |
@@ -200,7 +203,7 @@ The names of tests are functions in the Go packages; `go test ./... -run '^TestN
 | 6.2.8 | 1 | The password is checked exactly as typed | Met | `internal/identity/passwords.go`; `TestPasswordPolicy`, `TestSignIn` |  |
 | 6.2.9 | 2 | 64 characters and more are allowed | Met | `internal/identity/passwords.go` (128); `TestPasswordPolicy` |  |
 | 6.2.10 | 2 | Passwords do not expire | Met | `db/migrations/00002_identity.sql`: no expiry exists; `TestSignIn` |  |
-| 6.2.11 | 2 | The documented words are refused in passwords | Not met |  | See V6.1.2. |
+| 6.2.11 | 2 | The documented words are refused in passwords | Met | `internal/identity/passwords.go`; `TestSignUpValidation` | The names and the email address of the person are not checked. |
 | 6.2.12 | 2 | New passwords are checked against breached passwords | Not met |  | No breached-password set or service is used. |
 | 6.3.1 | 1 | Password guessing and stuffing are held back | Met | `internal/identity/signin.go`, `internal/platform/ratelimit/policies.go`; `TestSignInLockout`, `TestSignInRateLimits`, `TestFailuresFromElsewhereDoNotLockTheHolderOut` |  |
 | 6.3.2 | 1 | No default accounts | Met | `internal/platform/config/database.go`, `cmd/alder/seed.go`; `TestProductionRefusesADemoDatabase`, `TestCheckDatabaseRefusesDemoDataWhenDeployed`; a migrated database holds no account (E9) | There is no command to create the first administrator. It takes a statement by the database owner. |
@@ -350,7 +353,7 @@ The names of tests are functions in the Go packages; `go test ./... -run '^TestN
 | 13.3.1 | 2 | Secrets are kept in a secrets store | Needs independent review | None in the repository, its history or the web bundle (E6, E7). They reach the service as environment variables. | Which store, who can read it, and how it is backed up. |
 | 13.3.2 | 2 | Few can read the secrets | Needs independent review |  | As V13.3.1. |
 | 13.4.1 | 1 | No source control data in a deployment | Needs independent review | The API is a single program without its sources. | No image or package exists yet to look into. |
-| 13.4.2 | 2 | Debugging is off in production | Met | `internal/app/routes.go`, `cmd/alder/serve.go`; `TestDeployedEnvironmentsRefuseLocalConveniences`; `/debug/pprof` and `/v1/dev` answer 404 in production (E4) | `APP_ENV` left out counts as `local` in the API, where none of these rules hold. The deployment must set it. |
+| 13.4.2 | 2 | Debugging is off in production | Met | `internal/app/routes.go`, `cmd/alder/serve.go`; `TestDeployedEnvironmentsRefuseLocalConveniences`; `/debug/pprof` and `/v1/dev` answer 404 in production (E4) | `APP_ENV` left out counts as `local` in the API, where none of these rules hold. The container images set it to `production`; a deployment without them must set it. |
 | 13.4.3 | 2 | No directory listings | Met | `internal/platform/storage/fs_http.go`; `TestFSADirectoryIsNotAnObject`; E6 |  |
 | 13.4.4 | 2 | TRACE is not supported | Met | `internal/platform/httpx/router.go`; `TestUnmatchedRequestsGetProblemDocuments`; the API answers 405 and the web server 500, and neither repeats the request (E3) |  |
 | 13.4.5 | 2 | Internal documents and monitoring are not public | Partly met | `internal/app/health.go`; `TestHealthIsLivenessOnly`; no metrics and no contract are served (E4) | `/api/healthz` and `/api/readyz` can be read by anyone through the web address. They say only whether the database is there and up to date. |
@@ -493,7 +496,7 @@ These go beyond the standard, because of what is at stake here.
 | Sellers, their team and staff do not bid on their own lots | In place | `TestWhoMayNotBid`, `TestSellerTeam_MemberHasNoAccessAndCannotBid` |
 | Patterns of false bidding are marked for people to look at | In place | `internal/bidding/flags.go` |
 | Personal bid limit | Optional, set by a reviewer, for each bid alone | `internal/bidding/decide.go`, `TestDecideEligibility` |
-| **Fresh authentication or a second factor above an amount** | **Missing.** A session stolen from a member can bid any amount for up to 30 days | |
+| From an amount on (PKR 10,000,000 in the sample settings), a bid needs the password or a passkey again if the last time was more than an hour ago | In place, without a second factor. Below that amount a session stolen from a member can bid for up to 30 days | `bidding.high_bid` in `config/market.json`; `TestHighBidsNeedARecentVerification` |
 | **Limit on all open bids together, or a deposit** | **Missing** | |
 
 ### 5.2 Staff privileges

@@ -1,10 +1,12 @@
 package identity
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	_ "embed"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -82,6 +84,48 @@ func isDigitRun(s string) bool {
 	return up || down
 }
 
+// contextWordList holds the words that are easy to guess on this marketplace.
+//
+//go:embed data/context-words.txt
+var contextWordList string
+
+// contextWords are the words of contextWordList, the longest first, so that "motors"
+// goes before "motor".
+var contextWords = func() []string {
+	var words []string
+	for line := range strings.Lines(contextWordList) {
+		if word := strings.TrimSpace(line); word != "" && !strings.HasPrefix(word, "#") {
+			words = append(words, word)
+		}
+	}
+	slices.SortFunc(words, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
+	return words
+}()
+
+// minLettersBesideContext is how many letters a password must have besides the words
+// of the list. "Lahore-Civic-2024" has none; "carbon ladder 7" has plenty.
+const minLettersBesideContext = 4
+
+// isContextPassword reports whether a password consists of nothing but words that are
+// easy to guess here, with digits and symbols around or between them.
+func isContextPassword(password string) bool {
+	rest := strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, password)
+	found := false
+	for _, word := range contextWords {
+		if strings.Contains(rest, word) {
+			found = true
+			// A space keeps the two sides from forming a word that was not there.
+			rest = strings.ReplaceAll(rest, word, " ")
+		}
+	}
+	return found && utf8.RuneCountInString(strings.ReplaceAll(rest, " ", "")) < minLettersBesideContext
+}
+
 // checkNewPassword applies the rules for a password that is being set and returns
 // what to tell the person, if anything, under the given field name.
 func checkNewPassword(field, password string) (apperr.FieldError, bool) {
@@ -95,6 +139,8 @@ func checkNewPassword(field, password string) (apperr.FieldError, bool) {
 		return apperr.Field(field, "too_long", "Use at most 128 characters."), false
 	case isCommonPassword(password):
 		return apperr.Field(field, "too_common", "This password is too common. Choose one that is harder to guess."), false
+	case isContextPassword(password):
+		return apperr.Field(field, "too_common", "Our name, a city or a make of car is easy to guess here. Choose a password made of other words."), false
 	}
 	return apperr.FieldError{}, true
 }

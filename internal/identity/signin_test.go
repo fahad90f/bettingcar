@@ -74,6 +74,8 @@ func TestSignUpValidation(t *testing.T) {
 		{"a common password dressed up", func(b map[string]any) { b["password"] = "!!Unbelievable2024" }, "password", "too_common"},
 		{"a common password twice", func(b map[string]any) { b["password"] = "PasswordPassword" }, "password", "too_common"},
 		{"one key held down", func(b map[string]any) { b["password"] = "aaaaaaaaaaaaaa" }, "password", "too_common"},
+		{"our name and a year", func(b map[string]any) { b["password"] = "AlderMotors2026" }, "password", "too_common"},
+		{"a city and a car", func(b map[string]any) { b["password"] = "lahore-Civic-#24" }, "password", "too_common"},
 		{"a run of digits", func(b map[string]any) { b["password"] = "123456789012" }, "password", "too_common"},
 		{"a common password in capitals", func(b map[string]any) { b["password"] = "UnBelievable" }, "password", "too_common"},
 		{"an empty name", func(b map[string]any) { b["display_name"] = "   " }, "display_name", "invalid"},

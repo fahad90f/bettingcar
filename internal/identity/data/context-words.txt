@@ -1,0 +1,50 @@
+# Words an attacker would try first on this marketplace: our own name, what we do, the
+# cities we serve and the makes we list. A new password made of nothing but these words,
+# digits and symbols is refused. One word a line, lower case; change it with the brand,
+# the market or the vehicles on offer.
+alder
+motor
+motors
+auction
+auctions
+marketplace
+bid
+bidder
+bidding
+buyer
+seller
+car
+cars
+vehicle
+vehicles
+admin
+staff
+password
+welcome
+login
+pakistan
+karachi
+lahore
+islamabad
+rawalpindi
+faisalabad
+multan
+peshawar
+quetta
+sialkot
+gujranwala
+hyderabad
+toyota
+corolla
+honda
+civic
+suzuki
+nissan
+hyundai
+mercedes
+benz
+bmw
+audi
+kia
+haval
+changan

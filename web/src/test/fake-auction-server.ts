@@ -41,9 +41,14 @@ export interface SimulatedViewer {
   blockers: BidBlocker[];
   termsAccepted: boolean;
   bidLimit: Money | null;
+  /** Whether the account proved who it is recently enough for a high bid. */
+  verified: boolean;
   /** The alias the account already has in this auction, when it has bid before. */
   alias: string | null;
 }
+
+/** The password of the simulated account. */
+export const SIMULATED_PASSWORD = 'correct horse battery';
 
 export type StreamMode =
   /** Snapshot, updates and heartbeats, as the contract describes. */
@@ -509,6 +514,7 @@ export class FakeAuctionServer {
   handles(url: string): boolean {
     const { pathname } = new URL(url, 'http://simulation.invalid');
     if (pathname === `${API_PREFIX}/session`) return true;
+    if (pathname === `${API_PREFIX}/auth/reauth`) return true;
     if (pathname === `${API_PREFIX}/fees/buyer-estimate`) return true;
     if (pathname.startsWith(`${API_PREFIX}/me/bid-commands/`)) return true;
     const match = /^\/api\/v1\/auctions\/([^/]+)\//.exec(pathname);
@@ -542,6 +548,15 @@ export class FakeAuctionServer {
       return problem(403, 'csrf_invalid', 'The request did not carry a valid CSRF token.');
     }
 
+    if (pathname === `${API_PREFIX}/auth/reauth` && request.method === 'POST') {
+      if ((await this.body(request)).password !== SIMULATED_PASSWORD) {
+        return problem(422, 'invalid_credentials', 'The password is not correct.');
+      }
+      for (const { viewer } of this.auctions.values()) viewer.verified = true;
+      return json({
+        fresh_until: iso(this.now() + bidding.high_bid.verified_within_seconds * 1000),
+      });
+    }
     if (pathname === `${API_PREFIX}/fees/buyer-estimate` && request.method === 'POST') {
       return this.estimate(await this.body(request));
     }
@@ -779,6 +794,10 @@ export class FakeAuctionServer {
       }
       record.viewer.termsAccepted = true;
       this.note(`${terms.title} ${terms.version} accepted`);
+    }
+
+    if (amountMinor >= BigInt(bidding.high_bid.from_minor) && !record.viewer.verified) {
+      return problem(403, 'reauth_required', 'For a bid of this size we check again it is you.');
     }
 
     const now = this.now();

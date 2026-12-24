@@ -147,6 +147,13 @@ func (m *Module) createBidQuote(w http.ResponseWriter, r *http.Request) error {
 				fmt.Sprintf("Bids on this lot are bound by %s version %s, which you have not accepted yet.", terms.Title, terms.Version))
 		}
 
+		// The last thing asked, so that nobody proves who they are for a bid that
+		// would be refused anyway. The quote is the place for it: every bid needs
+		// one, and the confirmation that follows is never held up near a deadline.
+		if high := m.deps.Market.Bidding.HighBid; high.Applies(amount) && !p.FreshWithin(high.VerifiedWithin()) {
+			return errHighBidNeedsVerification
+		}
+
 		breakdown, err := fees.Buyer(schedule, amount)
 		if err != nil {
 			return fmt.Errorf("bidding: pricing the bid: %w", err)

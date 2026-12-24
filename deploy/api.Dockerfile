@@ -20,6 +20,9 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}"
 # No shell, no package manager, not root.
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/alder /alder
+# An image is never a developer's machine. Without this a deployment that forgets
+# APP_ENV would run with the settings of one.
+ENV APP_ENV=production
 EXPOSE 8080
 ENTRYPOINT ["/alder"]
 CMD ["api"]
