@@ -247,6 +247,17 @@ func caseListParams(r *http.Request, p authn.Principal) (store.ListCasesParams, 
 			params.AssignedTo = &id
 		}
 	}
+	if raw := httpx.QueryString(r, "active"); raw != "" {
+		active, err := strconv.ParseBool(raw)
+		switch {
+		case err != nil || (raw != "true" && raw != "false"):
+			problems = append(problems, apperr.Field("active", "invalid_value", "Must be true or false."))
+		case active && params.Status != nil:
+			problems = append(problems, apperr.Field("active", "conflict", "Cannot be combined with status."))
+		default:
+			params.Active = active
+		}
+	}
 	if raw := httpx.QueryString(r, "unassigned"); raw != "" {
 		unassigned, err := strconv.ParseBool(raw)
 		switch {

@@ -23,6 +23,23 @@ export function formatFixed(value: number, fractionDigits: number): string {
   }).format(value);
 }
 
+/** A part of a whole, 0 to 1, as a percentage: 0.415 becomes "41.5%". */
+export function formatFraction(value: number): string {
+  return new Intl.NumberFormat(market.locale, {
+    style: 'percent',
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
+const KIBIBYTE = 1024;
+const MEBIBYTE = KIBIBYTE * KIBIBYTE;
+
+/** The size of a file: "884 KB", "5.5 MB". */
+export function formatBytes(bytes: number): string {
+  if (bytes >= MEBIBYTE) return `${formatFixed(bytes / MEBIBYTE, 1)} MB`;
+  return `${formatNumber(Math.max(1, Math.round(bytes / KIBIBYTE)))} KB`;
+}
+
 export interface NumberSeparators {
   groupSeparator: string;
   decimalSeparator: string;

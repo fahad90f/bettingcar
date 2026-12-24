@@ -1245,6 +1245,8 @@ export interface paths {
          *     file is never served before its scan has passed. `original_available` and
          *     `scan_status` of the asset say which it is.
          *
+         *     `reason` is stored with the audit entry. The staff console always asks for one.
+         *
          *     Permission: as in the table.
          */
         get: operations["getAdminMediaAccess"];
@@ -16711,6 +16713,12 @@ export interface operations {
             query?: {
                 type?: components["schemas"]["AdminCaseType"];
                 status?: components["schemas"]["CaseStatus"];
+                /**
+                 * @description With `true`, only cases that still need work: `open`, `in_review` and
+                 *     `awaiting_approval`, as the queues of `getAdminOverview` count them. It cannot
+                 *     be combined with `status`.
+                 */
+                active?: boolean;
                 /** @description Only cases assigned to this member of staff. */
                 assigned_to?: string;
                 /** @description With `true`, only cases assigned to nobody. It cannot be combined with `assigned_to`. */
@@ -17289,7 +17297,13 @@ export interface operations {
     };
     getAdminMediaAccess: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Why the file is being opened, in the caller's own words.
+                 * @example Comparing the chassis number with the registration book.
+                 */
+                reason?: string;
+            };
             header?: never;
             path: {
                 /** @description Identifier of the media asset. */

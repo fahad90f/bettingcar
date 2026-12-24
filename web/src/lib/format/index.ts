@@ -25,11 +25,13 @@ export {
   type DurationParts,
   type FormatDurationOptions,
 } from './duration';
-export { fromMarketInput, toMarketInput } from './market-input';
+export { fromMarketInput, toMarketDateInput, toMarketInput } from './market-input';
 export { formatBasisPoints, formatDecimal, formatMoney, type FormatMoneyOptions } from './money';
 export {
+  formatBytes,
   formatCount,
   formatFixed,
+  formatFraction,
   formatNumber,
   numberSeparators,
   type NumberSeparators,

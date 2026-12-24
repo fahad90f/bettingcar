@@ -101,6 +101,15 @@ func (m *Module) reviewOverduePayments(ctx context.Context) error {
 	return failed
 }
 
+// inMarketTime writes a moment for people to read: "Thu 24 Dec 2026, 18:00 PKT".
+func (m *Module) inMarketTime(at time.Time) string {
+	const layout = "Mon 2 Jan 2006, 15:04"
+	if m.deps.Market == nil {
+		return at.UTC().Format(layout) + " UTC"
+	}
+	return at.In(m.deps.Market.Location()).Format(layout) + " " + m.deps.Market.Market.TimeZoneLabel
+}
+
 func (m *Module) openDefaultReview(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	q := store.New(tx)
 	st, err := q.LockSettlement(ctx, id)
@@ -128,7 +137,7 @@ func (m *Module) openDefaultReview(ctx context.Context, tx pgx.Tx, id uuid.UUID)
 		Type:  casework.TypeDefaultReview,
 		Title: title,
 		Summary: fmt.Sprintf("%s was due by %s and has not been confirmed by the payment provider.",
-			money.Display(st.BuyerTotalMinor, st.Currency), st.PaymentDueAt.Format(time.RFC3339)),
+			money.Display(st.BuyerTotalMinor, st.Currency), m.inMarketTime(st.PaymentDueAt)),
 		Details: map[string]any{
 			"payment_due_at": st.PaymentDueAt, "buyer_total_minor": st.BuyerTotalMinor, "currency": st.Currency,
 			"status_when_overdue": st.Status,

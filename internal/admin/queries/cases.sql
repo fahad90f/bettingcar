@@ -8,6 +8,7 @@ SELECT c.id, c.case_number, c.type, c.status, c.priority, c.title, c.summary,
 FROM cases c
 WHERE c.type = ANY(sqlc.arg(types)::text[])
   AND (sqlc.narg(status)::text IS NULL OR c.status = sqlc.narg(status)::text)
+  AND (NOT sqlc.arg(active)::boolean OR c.status IN ('open', 'in_review', 'awaiting_approval'))
   AND (sqlc.narg(assigned_to)::uuid IS NULL OR c.assigned_to = sqlc.narg(assigned_to)::uuid)
   AND (NOT sqlc.arg(unassigned)::boolean OR c.assigned_to IS NULL)
   AND (sqlc.narg(pattern)::text IS NULL

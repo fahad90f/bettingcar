@@ -291,11 +291,13 @@ Seller: `/selling`, `/selling/profile`, `/selling/payout`, `/selling/listings/ne
 `/selling/listings/[id]`, `/selling/listings/[id]/edit/[step]`, `/selling/sales/[id]`,
 `/selling/statements/[id]`.
 
-Staff: `/admin`, `/admin/reviews/sellers`, `/admin/reviews/bidders`,
-`/admin/reviews/listings`, `/admin/reviews/listings/[id]`, `/admin/auctions`,
-`/admin/auctions/[id]`, `/admin/questions`, `/admin/cases`, `/admin/cases/[id]`,
-`/admin/settlements`, `/admin/settlements/[id]`, `/admin/approvals`, `/admin/records`,
-`/admin/users/[id]`, `/admin/audit`, `/admin/staff`.
+Staff: `/admin`, `/admin/sellers`, `/admin/sellers/[userId]`, `/admin/bidders`,
+`/admin/bidders/[userId]`, `/admin/listings`, `/admin/listings/[id]`, `/admin/auctions`,
+`/admin/auctions/new`, `/admin/auctions/[auctionId]`, `/admin/questions`, `/admin/flags`,
+`/admin/flags/[id]`, `/admin/cases`, `/admin/cases/[id]`, `/admin/approvals`,
+`/admin/approvals/[id]`, `/admin/payout-destinations`, `/admin/settlements`,
+`/admin/settlements/[id]`, `/admin/reconciliation`, `/admin/users`, `/admin/users/[id]`,
+`/admin/staff`, `/admin/search`, `/admin/audit`.
 
 Local only: `/dev`, `/dev/mailbox`, `/dev/accounts`, `/dev/styleguide`.
 
