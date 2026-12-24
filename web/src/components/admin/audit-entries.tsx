@@ -4,6 +4,7 @@ import { TextLink } from '@/components/ui/link';
 import { Money } from '@/components/ui/money';
 import type { Schema } from '@/lib/api/types';
 import { moneyFromMinor } from '@/lib/amount';
+import type { PermissionHolder } from '@/lib/permissions';
 import { auditFacts, auditTargetLabel, auditTargetPath } from './audit.logic';
 import { actorKindLabels, roleLabels } from './labels';
 import { isRecordId } from './list-query.logic';
@@ -14,10 +15,13 @@ type Entry = Schema<'AdminAuditEntry'>;
 /** Entries of the audit log. It is read here and written nowhere: there is nothing to press. */
 export function AuditEntries({
   entries,
+  reader,
   caption,
   actorPath,
 }: {
   entries: readonly Entry[];
+  /** Who is reading. A record they may not open is named without a link. */
+  reader: PermissionHolder;
   caption: string;
   /** Where the entries of one person alone are shown. Their name leads there. */
   actorPath?: (actorId: string) => string;
@@ -43,7 +47,7 @@ export function AuditEntries({
         {
           id: 'record',
           header: 'Record',
-          cell: (entry) => <Target entry={entry} />,
+          cell: (entry) => <Target entry={entry} reader={reader} />,
         },
         {
           id: 'actor',
@@ -65,8 +69,8 @@ export function AuditEntries({
   );
 }
 
-function Target({ entry }: { entry: Entry }) {
-  const path = auditTargetPath(entry);
+function Target({ entry, reader }: { entry: Entry; reader: PermissionHolder }) {
+  const path = auditTargetPath(entry, reader);
   const label = auditTargetLabel(entry.target_type);
   // The first part of an identifier is enough to tell two records apart by eye.
   const short = isRecordId(entry.target_id) ? entry.target_id.slice(0, 8) : null;

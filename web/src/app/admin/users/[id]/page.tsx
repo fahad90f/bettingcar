@@ -101,7 +101,11 @@ export default async function UserPage({ params }: UserPageProps) {
           }
         >
           {user.recent_audit.length > 0 ? (
-            <AuditEntries entries={user.recent_audit} caption="Recent audit entries" />
+            <AuditEntries
+              entries={user.recent_audit}
+              reader={session}
+              caption="Recent audit entries"
+            />
           ) : (
             <Text tone="muted">Nothing is recorded yet.</Text>
           )}

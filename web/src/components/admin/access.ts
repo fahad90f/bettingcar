@@ -1,5 +1,6 @@
 import type { Schema } from '@/lib/api/types';
-import { can, type StaffPermission } from '@/lib/permissions';
+import { can, type PermissionHolder, type StaffPermission } from '@/lib/permissions';
+import type { AdminRecordKind } from '@/lib/routes';
 
 /*
  * Which permissions open each part of the staff area: any one of them is enough. The
@@ -48,6 +49,35 @@ export const caseAccess = {
   settlement_exception: 'settlements.manage',
   default_review: 'settlements.manage',
 } as const satisfies Readonly<Record<string, StaffPermission>>;
+
+/** The part of the staff area in which each kind of record has its page. */
+const recordPages = {
+  seller: 'sellers',
+  bidder: 'bidders',
+  listing: 'listings',
+  auction: 'auctions',
+  flag: 'flags',
+  case: 'cases',
+  approval: 'approvals',
+  settlement: 'settlements',
+  user: 'users',
+} as const satisfies Readonly<Record<AdminRecordKind, AdminPage>>;
+
+/**
+ * Whether a link to a record would open for this person. A case needs the permission of
+ * its type: without the type the answer is yes only for those who work every type.
+ */
+export function mayOpenRecord(
+  holder: PermissionHolder,
+  kind: AdminRecordKind,
+  caseType?: unknown,
+): boolean {
+  if (kind !== 'case') return can(holder, ...adminAccess[recordPages[kind]]);
+  const known = caseAccess[caseType as keyof typeof caseAccess] as StaffPermission | undefined;
+  return known
+    ? can(holder, known)
+    : Object.values(caseAccess).every((permission) => can(holder, permission));
+}
 
 const listingMedia = ['media.review', 'listings.review'] as const;
 const personalPapers = ['documents.view_private'] as const;

@@ -1,5 +1,7 @@
 import type { Schema } from '@/lib/api/types';
+import type { PermissionHolder } from '@/lib/permissions';
 import { adminRecordPath, routes, withQuery } from '@/lib/routes';
+import { mayOpenRecord } from './access';
 import { isRecordId, param, type SearchParams } from './list-query.logic';
 import { humanise } from './status';
 
@@ -74,10 +76,19 @@ const recordPages = {
   dual_approval: 'approval',
 } as const;
 
-/** The staff page of the record an entry is about, for the kinds that have one. */
-export function auditTargetPath(entry: Pick<Entry, 'target_type' | 'target_id'>): string | null {
+/**
+ * The staff page of the record an entry is about: null for a kind that has none, and for
+ * a record the reader may not open.
+ */
+export function auditTargetPath(
+  entry: Pick<Entry, 'target_type' | 'target_id' | 'metadata'>,
+  reader: PermissionHolder,
+): string | null {
   const kind = recordPages[entry.target_type as keyof typeof recordPages];
-  return kind && isRecordId(entry.target_id) ? adminRecordPath(kind, entry.target_id) : null;
+  if (!kind || !isRecordId(entry.target_id)) return null;
+  return mayOpenRecord(reader, kind, entry.metadata.case_type)
+    ? adminRecordPath(kind, entry.target_id)
+    : null;
 }
 
 export const auditTargetLabel = (type: string): string => auditTargets[type] ?? humanise(type);

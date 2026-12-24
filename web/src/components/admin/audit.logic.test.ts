@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { STAFF_PERMISSIONS } from '@/lib/permissions';
 import {
   auditActions,
   auditFacts,
@@ -11,18 +12,39 @@ import {
 const ID = '0b9f6c1e-7d3a-4c58-9e21-4a6f0d2b8c24';
 
 describe('auditTargetPath', () => {
+  const everything = { permissions: STAFF_PERMISSIONS };
+  const compliance = {
+    permissions: ['bidding.review_suspicious', 'disputes.handle', 'users.view', 'records.view'],
+  };
+  const about = (target_type: string, target_id = ID, metadata = {}) => ({
+    target_type,
+    target_id,
+    metadata,
+  });
+
   it('leads to the staff page of a record that has one', () => {
-    expect(auditTargetPath({ target_type: 'auction', target_id: ID })).toBe(
-      `/admin/auctions/${ID}`,
-    );
-    expect(auditTargetPath({ target_type: 'seller_profile', target_id: ID })).toBe(
-      `/admin/sellers/${ID}`,
-    );
+    expect(auditTargetPath(about('auction'), everything)).toBe(`/admin/auctions/${ID}`);
+    expect(auditTargetPath(about('seller_profile'), everything)).toBe(`/admin/sellers/${ID}`);
+    expect(auditTargetPath(about('case'), everything)).toBe(`/admin/cases/${ID}`);
   });
 
   it('is null for a record without a page and for an identifier that is none', () => {
-    expect(auditTargetPath({ target_type: 'bid', target_id: ID })).toBeNull();
-    expect(auditTargetPath({ target_type: 'auction', target_id: 'queue' })).toBeNull();
+    expect(auditTargetPath(about('bid'), everything)).toBeNull();
+    expect(auditTargetPath(about('auction', 'queue'), everything)).toBeNull();
+  });
+
+  it('offers no link to a record the reader may not open', () => {
+    expect(auditTargetPath(about('user'), compliance)).toBe(`/admin/users/${ID}`);
+    expect(auditTargetPath(about('bidder_profile'), compliance)).toBeNull();
+    expect(auditTargetPath(about('seller_profile'), compliance)).toBeNull();
+    expect(auditTargetPath(about('dual_approval'), compliance)).toBeNull();
+  });
+
+  it('asks for the type of a case, and leaves out one whose type is not recorded', () => {
+    const ofType = (case_type: string) => about('case', ID, { case_type });
+    expect(auditTargetPath(ofType('dispute'), compliance)).toBe(`/admin/cases/${ID}`);
+    expect(auditTargetPath(ofType('support_request'), compliance)).toBeNull();
+    expect(auditTargetPath(about('case'), compliance)).toBeNull();
   });
 
   it('names a kind of record it does not know', () => {

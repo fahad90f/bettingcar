@@ -20,7 +20,7 @@ export const metadata = pageMetadata({
 const PAGE = 50;
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  await requireStaff(...adminAccess.audit);
+  const session = await requireStaff(...adminAccess.audit);
   const query = await searchParams;
   const { filters, before, problems } = readAuditQuery(query);
   const api = await serverApi();
@@ -61,6 +61,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       ) : (
         <AuditEntries
           entries={items}
+          reader={session}
           caption="Entries of the audit log"
           actorPath={(id) => withQuery(routes.adminAudit, { ...filters, actor: id })}
         />
