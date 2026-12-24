@@ -90,11 +90,18 @@ WHERE o.settlement_id = $1
 ORDER BY e.received_at, e.id;
 
 -- name: ListPaymentOrdersToReconcile :many
--- What the scheduled reconciliation looks at: orders still open that have had time
--- to receive their events, orders whose state changed recently, and orders with an
--- open finding. Each is looked at no more often than its interval.
+-- What the scheduled reconciliation looks at, each no more often than its interval:
+--   orders still open that have had time to receive their events;
+--   orders that ended recently, in case the provider returns a payment later. Recent
+--   is measured from the payment and from the last event about it, never from
+--   updated_at, which every look at an order moves;
+--   orders of a sale cancelled recently, whose buyer may still have finished paying
+--   on the provider's page;
+--   orders with an open finding.
+-- An order the provider never answered for has no reference to ask about.
 SELECT o.id FROM payment_orders o
-WHERE o.provider = @provider
+JOIN settlements s ON s.id = o.settlement_id
+WHERE o.provider = @provider AND o.provider_ref IS NOT NULL
   AND (
     (o.status IN ('created', 'pending')
        AND o.created_at <= clock_timestamp() - make_interval(secs => @grace_seconds::double precision)
@@ -102,8 +109,17 @@ WHERE o.provider = @provider
             OR o.last_reconciled_at <= clock_timestamp() - make_interval(secs => @open_interval_seconds::double precision)))
     OR
     (o.status IN ('succeeded', 'partially_refunded', 'failed')
-       AND o.updated_at >= clock_timestamp() - make_interval(secs => @recent_seconds::double precision)
+       AND (o.created_at >= clock_timestamp() - make_interval(secs => @recent_seconds::double precision)
+            OR s.paid_at >= clock_timestamp() - make_interval(secs => @recent_seconds::double precision)
+            OR EXISTS (SELECT 1 FROM payment_events e
+                       WHERE e.order_id = o.id
+                         AND e.received_at >= clock_timestamp() - make_interval(secs => @recent_seconds::double precision)))
        AND o.updated_at <= clock_timestamp() - make_interval(secs => @grace_seconds::double precision)
+       AND (o.last_reconciled_at IS NULL
+            OR o.last_reconciled_at <= clock_timestamp() - make_interval(secs => @settled_interval_seconds::double precision)))
+    OR
+    (o.status = 'cancelled'
+       AND s.updated_at >= clock_timestamp() - make_interval(secs => @cancelled_seconds::double precision)
        AND (o.last_reconciled_at IS NULL
             OR o.last_reconciled_at <= clock_timestamp() - make_interval(secs => @settled_interval_seconds::double precision)))
     OR
@@ -137,9 +153,11 @@ UPDATE payment_discrepancies
 SET cleared_at = now()
 WHERE order_id = $1 AND cleared_at IS NULL;
 
--- name: ClearPaymentDiscrepanciesForCase :execrows
+-- name: DetachPaymentDiscrepancies :execrows
+-- The case about these findings is being closed to try again. A finding that is
+-- still there afterwards needs a new one.
 UPDATE payment_discrepancies
-SET cleared_at = now()
+SET case_id = NULL
 WHERE case_id = $1 AND cleared_at IS NULL;
 
 -- name: CountOpenDiscrepanciesForCase :one

@@ -24,20 +24,6 @@ func (q *Queries) CancelUnsettledPaymentOrders(ctx context.Context, settlementID
 	return err
 }
 
-const clearPaymentDiscrepanciesForCase = `-- name: ClearPaymentDiscrepanciesForCase :execrows
-UPDATE payment_discrepancies
-SET cleared_at = now()
-WHERE case_id = $1 AND cleared_at IS NULL
-`
-
-func (q *Queries) ClearPaymentDiscrepanciesForCase(ctx context.Context, caseID *uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, clearPaymentDiscrepanciesForCase, caseID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const clearPaymentDiscrepancy = `-- name: ClearPaymentDiscrepancy :execrows
 UPDATE payment_discrepancies
 SET cleared_at = now()
@@ -73,6 +59,22 @@ func (q *Queries) CountOpenPaymentDiscrepancies(ctx context.Context) (int64, err
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const detachPaymentDiscrepancies = `-- name: DetachPaymentDiscrepancies :execrows
+UPDATE payment_discrepancies
+SET case_id = NULL
+WHERE case_id = $1 AND cleared_at IS NULL
+`
+
+// The case about these findings is being closed to try again. A finding that is
+// still there afterwards needs a new one.
+func (q *Queries) DetachPaymentDiscrepancies(ctx context.Context, caseID *uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, detachPaymentDiscrepancies, caseID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getLatestPaymentOrder = `-- name: GetLatestPaymentOrder :one
@@ -562,7 +564,8 @@ func (q *Queries) ListPaymentOrders(ctx context.Context, settlementID uuid.UUID)
 
 const listPaymentOrdersToReconcile = `-- name: ListPaymentOrdersToReconcile :many
 SELECT o.id FROM payment_orders o
-WHERE o.provider = $1
+JOIN settlements s ON s.id = o.settlement_id
+WHERE o.provider = $1 AND o.provider_ref IS NOT NULL
   AND (
     (o.status IN ('created', 'pending')
        AND o.created_at <= clock_timestamp() - make_interval(secs => $2::double precision)
@@ -570,8 +573,17 @@ WHERE o.provider = $1
             OR o.last_reconciled_at <= clock_timestamp() - make_interval(secs => $3::double precision)))
     OR
     (o.status IN ('succeeded', 'partially_refunded', 'failed')
-       AND o.updated_at >= clock_timestamp() - make_interval(secs => $4::double precision)
+       AND (o.created_at >= clock_timestamp() - make_interval(secs => $4::double precision)
+            OR s.paid_at >= clock_timestamp() - make_interval(secs => $4::double precision)
+            OR EXISTS (SELECT 1 FROM payment_events e
+                       WHERE e.order_id = o.id
+                         AND e.received_at >= clock_timestamp() - make_interval(secs => $4::double precision)))
        AND o.updated_at <= clock_timestamp() - make_interval(secs => $2::double precision)
+       AND (o.last_reconciled_at IS NULL
+            OR o.last_reconciled_at <= clock_timestamp() - make_interval(secs => $5::double precision)))
+    OR
+    (o.status = 'cancelled'
+       AND s.updated_at >= clock_timestamp() - make_interval(secs => $6::double precision)
        AND (o.last_reconciled_at IS NULL
             OR o.last_reconciled_at <= clock_timestamp() - make_interval(secs => $5::double precision)))
     OR
@@ -580,7 +592,7 @@ WHERE o.provider = $1
             OR o.last_reconciled_at <= clock_timestamp() - make_interval(secs => $3::double precision)))
   )
 ORDER BY o.last_reconciled_at NULLS FIRST, o.created_at
-LIMIT $6
+LIMIT $7
 `
 
 type ListPaymentOrdersToReconcileParams struct {
@@ -589,12 +601,21 @@ type ListPaymentOrdersToReconcileParams struct {
 	OpenIntervalSeconds    float64
 	RecentSeconds          float64
 	SettledIntervalSeconds float64
+	CancelledSeconds       float64
 	MaxRows                int32
 }
 
-// What the scheduled reconciliation looks at: orders still open that have had time
-// to receive their events, orders whose state changed recently, and orders with an
-// open finding. Each is looked at no more often than its interval.
+// What the scheduled reconciliation looks at, each no more often than its interval:
+//
+//	orders still open that have had time to receive their events;
+//	orders that ended recently, in case the provider returns a payment later. Recent
+//	is measured from the payment and from the last event about it, never from
+//	updated_at, which every look at an order moves;
+//	orders of a sale cancelled recently, whose buyer may still have finished paying
+//	on the provider's page;
+//	orders with an open finding.
+//
+// An order the provider never answered for has no reference to ask about.
 func (q *Queries) ListPaymentOrdersToReconcile(ctx context.Context, arg ListPaymentOrdersToReconcileParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listPaymentOrdersToReconcile,
 		arg.Provider,
@@ -602,6 +623,7 @@ func (q *Queries) ListPaymentOrdersToReconcile(ctx context.Context, arg ListPaym
 		arg.OpenIntervalSeconds,
 		arg.RecentSeconds,
 		arg.SettledIntervalSeconds,
+		arg.CancelledSeconds,
 		arg.MaxRows,
 	)
 	if err != nil {

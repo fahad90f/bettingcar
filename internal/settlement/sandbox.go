@@ -55,16 +55,22 @@ func sandboxPaymentView(p payments.HostedPayment) devSandboxPayment {
 }
 
 // returnPath reduces the address the buyer is sent back to, to a path on the web
-// application, so the page never navigates anywhere else.
+// application, so the page never navigates anywhere else. The path stays escaped:
+// a browser reads a backslash as a slash and drops tabs, so "/\host" and
+// "/<tab>/host" would lead to another site.
 func returnPath(returnURL string) string {
 	u, err := url.Parse(returnURL)
-	if err != nil || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") {
+	if err != nil {
+		return "/"
+	}
+	path := u.EscapedPath()
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.Contains(path, `\`) {
 		return "/"
 	}
 	if u.RawQuery != "" {
-		return u.Path + "?" + u.RawQuery
+		return path + "?" + u.RawQuery
 	}
-	return u.Path
+	return path
 }
 
 var errSandboxPaymentNotFound = apperr.NotFound("sandbox payment")

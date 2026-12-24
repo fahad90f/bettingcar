@@ -98,7 +98,12 @@ func (m *Module) markOrderPending(ctx context.Context, tx pgx.Tx, st store.Settl
 			return err
 		}
 	}
-	return q.SyncHandoverStepStatuses(ctx, st.ID)
+	if err := q.SyncHandoverStepStatuses(ctx, st.ID); err != nil {
+		return err
+	}
+	return audit.Record(ctx, tx, from.audit("payment.pending", order, map[string]any{
+		"amount_minor": order.AmountMinor, "currency": order.Currency,
+	}))
 }
 
 // markOrderFailed records an attempt that ended without payment. The amount is

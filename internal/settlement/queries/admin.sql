@@ -46,3 +46,13 @@ SELECT a.id AS auction_id, a.lot_number, a.slug, a.status, l.model_year, l.make,
 FROM auctions a
 JOIN listings l ON l.id = a.listing_id
 WHERE a.id = ANY(@auction_ids::uuid[]);
+
+-- name: HasStakeInSale :one
+-- Whether an account is a party to a sale: its buyer, its seller or somebody on the
+-- seller's team. Such a member of staff does not decide about it.
+SELECT EXISTS (
+  SELECT 1 FROM settlements s
+  WHERE s.id = @settlement_id
+    AND (s.buyer_user_id = @user_id OR s.seller_user_id = @user_id
+         OR EXISTS (SELECT 1 FROM seller_team_members t
+                    WHERE t.seller_user_id = s.seller_user_id AND t.member_user_id = @user_id)));

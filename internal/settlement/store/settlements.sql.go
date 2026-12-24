@@ -12,9 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
+const awaitRefundsInFlight = `-- name: AwaitRefundsInFlight :exec
+SELECT pg_advisory_xact_lock(hashtextextended('alder/settlement/refund/' || ($1::uuid)::text, 0))
+`
+
+// Waits until no refund of the settlement is being carried out by the provider, and
+// keeps a new one from starting until this transaction ends. Taken before the
+// settlement row, which a refund locks while it holds its own side of this lock.
+func (q *Queries) AwaitRefundsInFlight(ctx context.Context, settlementID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, awaitRefundsInFlight, settlementID)
+	return err
+}
+
 const cancelSettlement = `-- name: CancelSettlement :exec
 UPDATE settlements
-SET status = 'cancelled', status_before_hold = NULL, cancel_reason = $1
+SET status = 'cancelled', status_before_hold = NULL, cancel_reason = $1,
+    payout_status = CASE WHEN payout_status = 'released' THEN payout_status ELSE 'not_due' END
 WHERE id = $2
 `
 
@@ -23,6 +36,7 @@ type CancelSettlementParams struct {
 	ID           uuid.UUID
 }
 
+// A sale that was undone owes the seller nothing.
 func (q *Queries) CancelSettlement(ctx context.Context, arg CancelSettlementParams) error {
 	_, err := q.db.Exec(ctx, cancelSettlement, arg.CancelReason, arg.ID)
 	return err
@@ -362,6 +376,18 @@ func (q *Queries) GetStaffRef(ctx context.Context, id uuid.UUID) (GetStaffRefRow
 	var i GetStaffRefRow
 	err := row.Scan(&i.ID, &i.DisplayName)
 	return i, err
+}
+
+const holdReleaseDuringRefund = `-- name: HoldReleaseDuringRefund :exec
+SELECT pg_advisory_lock_shared(hashtextextended('alder/settlement/refund/' || ($1::uuid)::text, 0))
+`
+
+// The refund's side: held by the session, not a transaction, because the provider
+// is asked while no transaction is open. Refunds do not exclude each other; the
+// provider decides between them.
+func (q *Queries) HoldReleaseDuringRefund(ctx context.Context, settlementID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, holdReleaseDuringRefund, settlementID)
+	return err
 }
 
 const holdSettlementPayout = `-- name: HoldSettlementPayout :exec
@@ -931,10 +957,12 @@ func (q *Queries) MarkSettlementPaid(ctx context.Context, arg MarkSettlementPaid
 
 const markSettlementRefunded = `-- name: MarkSettlementRefunded :exec
 UPDATE settlements
-SET status = 'refunded', status_before_hold = NULL
+SET status = 'refunded', status_before_hold = NULL,
+    payout_status = CASE WHEN payout_status = 'released' THEN payout_status ELSE 'not_due' END
 WHERE id = $1
 `
 
+// The whole payment went back to the buyer, so there are no proceeds to pay out.
 func (q *Queries) MarkSettlementRefunded(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, markSettlementRefunded, id)
 	return err

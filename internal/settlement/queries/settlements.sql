@@ -144,8 +144,10 @@ SET paid_at = @paid_at,
 WHERE id = @id;
 
 -- name: MarkSettlementRefunded :exec
+-- The whole payment went back to the buyer, so there are no proceeds to pay out.
 UPDATE settlements
-SET status = 'refunded', status_before_hold = NULL
+SET status = 'refunded', status_before_hold = NULL,
+    payout_status = CASE WHEN payout_status = 'released' THEN payout_status ELSE 'not_due' END
 WHERE id = $1;
 
 -- name: PutSettlementOnHold :exec
@@ -162,8 +164,10 @@ SET status = @status, status_before_hold = @status_before_hold
 WHERE id = @id;
 
 -- name: CancelSettlement :exec
+-- A sale that was undone owes the seller nothing.
 UPDATE settlements
-SET status = 'cancelled', status_before_hold = NULL, cancel_reason = @cancel_reason
+SET status = 'cancelled', status_before_hold = NULL, cancel_reason = @cancel_reason,
+    payout_status = CASE WHEN payout_status = 'released' THEN payout_status ELSE 'not_due' END
 WHERE id = @id;
 
 -- name: SetSettlementPaymentDue :exec
@@ -183,6 +187,18 @@ UPDATE settlements
 SET status = 'completed', completed_at = @completed_at,
     payout_status = CASE WHEN payout_status = 'not_due' AND seller_net_minor > 0 THEN 'due' ELSE payout_status END
 WHERE id = @id;
+
+-- name: AwaitRefundsInFlight :exec
+-- Waits until no refund of the settlement is being carried out by the provider, and
+-- keeps a new one from starting until this transaction ends. Taken before the
+-- settlement row, which a refund locks while it holds its own side of this lock.
+SELECT pg_advisory_xact_lock(hashtextextended('alder/settlement/refund/' || (@settlement_id::uuid)::text, 0));
+
+-- name: HoldReleaseDuringRefund :exec
+-- The refund's side: held by the session, not a transaction, because the provider
+-- is asked while no transaction is open. Refunds do not exclude each other; the
+-- provider decides between them.
+SELECT pg_advisory_lock_shared(hashtextextended('alder/settlement/refund/' || (@settlement_id::uuid)::text, 0));
 
 -- name: HoldSettlementPayout :exec
 UPDATE settlements SET payout_status = 'held' WHERE id = $1;
