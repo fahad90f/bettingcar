@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef } from 'react';
-import { SellerProceeds } from '@/components/help/fee-calculator';
+import { SellerProceeds } from '@/components/settlement/seller-proceeds';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { TextLink } from '@/components/ui/link';

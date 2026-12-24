@@ -7,7 +7,7 @@ import { RecordStatus } from '@/components/admin/record-status';
 import { humanise } from '@/components/admin/status';
 import { Withheld } from '@/components/admin/withheld';
 import { CostSummary } from '@/components/bidding/cost-summary';
-import { SellerProceeds } from '@/components/help/fee-calculator';
+import { SellerProceeds } from '@/components/settlement/seller-proceeds';
 import { responsibleWords, stepStatus } from '@/components/settlement/settlement-words';
 import { DataTable } from '@/components/ui/data-table';
 import { DateTime } from '@/components/ui/date-time';

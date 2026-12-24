@@ -71,15 +71,15 @@ function Target({ entry }: { entry: Entry }) {
   // The first part of an identifier is enough to tell two records apart by eye.
   const short = isRecordId(entry.target_id) ? entry.target_id.slice(0, 8) : null;
   return (
-    <span className="inline-flex min-w-0 flex-col">
+    <span className="block min-w-0">
       {path ? (
-        <TextLink href={path} aria-label={`${label} ${short}`} className="self-start">
+        <TextLink href={path} aria-label={`${label} ${short}`}>
           {label}
         </TextLink>
       ) : (
         <span>{label}</span>
       )}
-      {short && <span className="text-graphite tabular">{short}</span>}
+      {short && <span className="block text-graphite tabular">{short}</span>}
     </span>
   );
 }
@@ -89,20 +89,16 @@ function Actor({ entry, path }: { entry: Entry; path?: string | null | undefined
     .map((role) => roleLabels[role as Schema<'StaffRole'>] ?? humanise(role))
     .join(', ');
   return (
-    <span className="inline-flex min-w-0 flex-col">
+    <span className="block min-w-0">
       {entry.actor && path ? (
-        <TextLink
-          href={path}
-          aria-label={`${entry.actor.display_name}: only what they did`}
-          className="self-start"
-        >
+        <TextLink href={path} aria-label={`${entry.actor.display_name}: only what they did`}>
           {entry.actor.display_name}
         </TextLink>
       ) : (
         <span>{entry.actor?.display_name ?? actorKindLabels[entry.actor_kind]}</span>
       )}
       {entry.actor && (
-        <span className="text-graphite">{roles || actorKindLabels[entry.actor_kind]}</span>
+        <span className="block text-graphite">{roles || actorKindLabels[entry.actor_kind]}</span>
       )}
     </span>
   );

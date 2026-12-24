@@ -30,7 +30,8 @@ export interface CostSummaryProps {
   className?: string;
 }
 
-function Row({
+/** One line of a calculation: what it is on the left, the figure on the right edge. */
+export function CostRow({
   label,
   detail,
   inlineDetail = false,
@@ -92,24 +93,24 @@ export function CostSummary({
     <div className={className}>
       <dl className={cn('flex flex-col text-body', compact ? 'gap-1' : 'gap-2.5')}>
         {emphasiseBid ? (
-          <Row muted={superseded} label={bidLabel} strong className="pb-1">
+          <CostRow muted={superseded} label={bidLabel} strong className="pb-1">
             <Money value={costs.amount} className="text-title-3" />
-          </Row>
+          </CostRow>
         ) : (
-          <Row muted={superseded} label={bidLabel}>
+          <CostRow muted={superseded} label={bidLabel}>
             <Money value={costs.amount} />
-          </Row>
+          </CostRow>
         )}
-        <Row
+        <CostRow
           muted={superseded}
           label={feeLine?.label ?? 'Buyer fee'}
           detail={feeLine?.detail}
           inlineDetail={compact}
         >
           <Money value={costs.buyer_fee} />
-        </Row>
+        </CostRow>
         {otherLines.map((line) => (
-          <Row
+          <CostRow
             muted={superseded}
             key={line.code}
             label={line.label}
@@ -117,11 +118,11 @@ export function CostSummary({
             inlineDetail={compact}
           >
             <Money value={line.amount} />
-          </Row>
+          </CostRow>
         ))}
         {taxLines.length > 0 ? (
           taxLines.map((line) => (
-            <Row
+            <CostRow
               muted={superseded}
               key={line.code}
               label={line.label}
@@ -129,21 +130,21 @@ export function CostSummary({
               inlineDetail={compact}
             >
               <Money value={line.amount} />
-            </Row>
+            </CostRow>
           ))
         ) : (
-          <Row muted={superseded} label="Known taxes">
+          <CostRow muted={superseded} label="Known taxes">
             <Money value={costs.taxes} />
-          </Row>
+          </CostRow>
         )}
-        <Row
+        <CostRow
           muted={superseded}
           label={totalLabel}
           strong
           className={cn('border-t border-control', compact ? 'mt-1.5 pt-2.5' : 'mt-1 pt-3')}
         >
           <Money value={costs.total} />
-        </Row>
+        </CostRow>
       </dl>
 
       {showExcluded && (

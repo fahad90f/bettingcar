@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { CostSummary } from '@/components/bidding/cost-summary';
-import { SellerProceeds } from '@/components/help/fee-calculator';
+import { SellerProceeds } from '@/components/settlement/seller-proceeds';
 import { AreaHeading } from '@/components/layout/area-heading';
 import { Checklist, ChecklistItem, type ChecklistState } from '@/components/ui/checklist';
 import { DateTime } from '@/components/ui/date-time';

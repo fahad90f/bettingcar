@@ -3,9 +3,8 @@
 import { useEffect, useState } from 'react';
 import { CostSummary } from '@/components/bidding/cost-summary';
 import { useBuyerEstimate } from '@/components/bidding/use-buyer-estimate';
-import { DescriptionItem, DescriptionList } from '@/components/ui/description-list';
+import { SellerProceeds } from '@/components/settlement/seller-proceeds';
 import { Field } from '@/components/ui/field';
-import { Money } from '@/components/ui/money';
 import { MoneyInput } from '@/components/ui/money-input';
 import { Notice } from '@/components/ui/notice';
 import { SkeletonText } from '@/components/ui/skeleton';
@@ -111,31 +110,5 @@ export function SellerProceedsCalculator({ initialAmount }: { initialAmount: str
         )}
       </div>
     </section>
-  );
-}
-
-/** The itemised proceeds of a sale, as the seller statement will list them. */
-export function SellerProceeds({
-  proceeds,
-  totalLabel = 'You receive',
-}: {
-  proceeds: Proceeds;
-  /** How the last line reads when somebody other than the seller looks at it. */
-  totalLabel?: string;
-}) {
-  return (
-    <DescriptionList>
-      {proceeds.lines.map((line) => (
-        <DescriptionItem key={line.code} label={line.label} note={line.detail ?? undefined}>
-          <span className="tabular">
-            {line.direction === 'subtract' && '− '}
-            <Money value={line.amount} />
-          </span>
-        </DescriptionItem>
-      ))}
-      <DescriptionItem label={totalLabel}>
-        <Money value={proceeds.net_proceeds} className="font-semibold" />
-      </DescriptionItem>
-    </DescriptionList>
   );
 }

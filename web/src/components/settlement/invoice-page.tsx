@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { CostSummary } from '@/components/bidding/cost-summary';
-import { SellerProceeds } from '@/components/help/fee-calculator';
+import { SellerProceeds } from '@/components/settlement/seller-proceeds';
 import { DateTime } from '@/components/ui/date-time';
 import { DescriptionItem, DescriptionList } from '@/components/ui/description-list';
 import { TextLink } from '@/components/ui/link';
