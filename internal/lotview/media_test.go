@@ -257,10 +257,10 @@ func TestGroupMedia(t *testing.T) {
 
 	// Given in no particular order of category; the cover slot is not first.
 	fault, engine := picture("faults", ""), picture("mechanical", "engine_bay")
-	side, front := picture("exterior", "left_side"), picture("exterior", "front_three_quarter")
+	side, rear, front := picture("exterior", "left_side"), picture("exterior", "rear"), picture("exterior", "front_three_quarter")
 	dash, paper := picture("interior", "dashboard"), picture("documents", "")
 	stray := lotview.MediaImage{ID: uuid.New(), Category: "identity", Alt: "Not a gallery category"}
-	media := lotview.GroupMedia([]lotview.MediaImage{fault, engine, stray, side, front, dash, paper})
+	media := lotview.GroupMedia([]lotview.MediaImage{fault, engine, stray, side, rear, front, dash, paper})
 	conform(t, "LotMedia", media)
 
 	var categories []string
@@ -270,11 +270,11 @@ func TestGroupMedia(t *testing.T) {
 	if want := []string{"exterior=Exterior", "interior=Interior", "mechanical=Mechanical", "documents=Documents", "faults=Faults"}; !reflect.DeepEqual(categories, want) {
 		t.Errorf("groups = %v, want %v", categories, want)
 	}
-	if media.Total != 6 {
-		t.Errorf("total = %d, want 6: an image outside the five categories is not shown", media.Total)
+	if media.Total != 7 {
+		t.Errorf("total = %d, want 7: an image outside the five categories is not shown", media.Total)
 	}
-	if exterior := media.Groups[0].Images; len(exterior) != 2 || exterior[0].ID != side.ID || exterior[1].ID != front.ID {
-		t.Errorf("a group keeps the order it was given: %s", encode(t, exterior))
+	if exterior := media.Groups[0].Images; len(exterior) != 3 || exterior[0].ID != front.ID || exterior[1].ID != side.ID || exterior[2].ID != rear.ID {
+		t.Errorf("the cover leads its group and the others keep the order they were given: %s", encode(t, exterior))
 	}
 	if media.Cover == nil || media.Cover.ID != front.ID {
 		t.Errorf("cover = %v, want the cover slot's image wherever it stands", media.Cover)

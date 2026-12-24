@@ -31,10 +31,13 @@ export function PaymentPanel({
   settlementId,
   total,
   payment,
+  holdExplained = false,
 }: {
   settlementId: string;
   total: Schema<'Money'>;
   payment: Schema<'SettlementPayment'>;
+  /** The page already says why the payment is on hold. */
+  holdExplained?: boolean;
 }) {
   const router = useRouter();
   const form = useSubmission();
@@ -84,7 +87,10 @@ export function PaymentPanel({
     window.location.assign(session.redirect_url);
   }
 
-  const reason = payment.unavailable_reason ? unavailable[payment.unavailable_reason] : null;
+  const reason =
+    payment.unavailable_reason && !(holdExplained && payment.unavailable_reason === 'on_hold')
+      ? unavailable[payment.unavailable_reason]
+      : null;
   return (
     <div className="flex flex-col gap-4">
       <FormProblem message={form.message} />

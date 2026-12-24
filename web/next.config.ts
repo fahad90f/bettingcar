@@ -15,9 +15,9 @@ const nextConfig: NextConfig = {
   ...(process.env.BUILD_STANDALONE === 'true' ? { output: 'standalone' as const } : {}),
   reactStrictMode: true,
   poweredByHeader: false,
-  // Server-Sent Events pass through the /api rewrite and must not be buffered by gzip.
-  // The edge proxy compresses responses in production.
-  compress: false,
+  // Server-Sent Events pass through the /api rewrite. They are marked no-transform, which
+  // keeps the compression from holding them back (e2e/marketplace.spec.ts depends on it).
+  compress: true,
   turbopack: { root: repositoryRoot },
   outputFileTracingRoot: repositoryRoot,
   async rewrites() {

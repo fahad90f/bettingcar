@@ -31,7 +31,7 @@ export const paymentStatus: Record<Schema<'SettlementPaymentStatus'>, Words> = {
 
 export const stepStatus: Record<Schema<'HandoverStepStatus'>, Words> = {
   pending: { tone: 'inactive', label: 'To do' },
-  in_progress: { tone: 'attention', label: 'Waiting for the other side' },
+  in_progress: { tone: 'attention', label: 'In progress' },
   done: { tone: 'positive', label: 'Done' },
   waived: { tone: 'inactive', label: 'Not needed' },
   blocked: { tone: 'attention', label: 'On hold' },
@@ -114,4 +114,18 @@ export function nextStepLine(
   const mine = step.responsible === side || step.responsible === 'both';
   if (sale.needs_action && mine) return `Next: ${yourMove[step.code]}`;
   return `${waitingOn[step.responsible]}: ${waitingFor[step.code]}`;
+}
+
+/** The state of a handover step, as one of the two parties sees it. */
+export function stepStateLabel(
+  step: Pick<
+    Schema<'HandoverStep'>,
+    'status' | 'can_act' | 'buyer_confirmed_at' | 'seller_confirmed_at'
+  >,
+  side: SaleRole,
+): string {
+  if (step.can_act) return 'Waiting for you';
+  const mine = side === 'buyer' ? step.buyer_confirmed_at : step.seller_confirmed_at;
+  if (step.status === 'in_progress' && mine) return 'Waiting for the other side';
+  return stepStatus[step.status].label;
 }
