@@ -1,6 +1,7 @@
 /* What the statuses of a sale mean, in words both parties can read. */
 import type { StatusTone } from '@/components/ui/status-label';
 import type { Schema } from '@/lib/api/types';
+import type { SaleRole } from '@/lib/routes';
 
 interface Words {
   tone: StatusTone;
@@ -68,3 +69,49 @@ export const responsibleWords: Record<Schema<'HandoverResponsible'>, string> = {
   staff: 'Our staff',
   system: 'Automatic',
 };
+
+type StepCode = Schema<'HandoverStepCode'>;
+
+/** The next step as something to do, for the person whose move it is. */
+const yourMove: Record<StepCode, string> = {
+  payment: 'pay for the car',
+  pickup_arranged: 'agree a time for the collection',
+  documents_ready: 'get the documents ready and confirm it',
+  vehicle_collected: 'confirm that the car was handed over',
+  transfer_submitted: 'submit the transfer of registration and confirm it',
+  transfer_completed: 'upload the proof of transfer',
+  completion_confirmed: 'confirm that everything is complete',
+  payout_released: 'our staff release the proceeds',
+};
+
+/** The same step for somebody who is waiting for it. */
+const waitingFor: Record<StepCode, string> = {
+  payment: 'the payment',
+  pickup_arranged: 'a collection time',
+  documents_ready: 'the documents',
+  vehicle_collected: 'the handover to be confirmed',
+  transfer_submitted: 'the transfer to be submitted',
+  transfer_completed: 'the proof of transfer',
+  completion_confirmed: 'the final confirmation',
+  payout_released: 'the proceeds to be released',
+};
+
+const waitingOn: Record<Schema<'HandoverResponsible'>, string> = {
+  buyer: 'Waiting for the buyer',
+  seller: 'Waiting for the seller',
+  both: 'Waiting for the other side',
+  staff: 'Waiting for our staff',
+  system: 'Waiting',
+};
+
+/** What happens next in a sale, as one line said to one of its two sides. */
+export function nextStepLine(
+  sale: Pick<Schema<'SettlementSummary'>, 'next_step' | 'needs_action'>,
+  side: SaleRole,
+): string | null {
+  const step = sale.next_step;
+  if (!step) return null;
+  const mine = step.responsible === side || step.responsible === 'both';
+  if (sale.needs_action && mine) return `Next: ${yourMove[step.code]}`;
+  return `${waitingOn[step.responsible]}: ${waitingFor[step.code]}`;
+}

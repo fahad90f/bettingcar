@@ -1,3 +1,4 @@
+import { bidStanding } from '@/components/account/bid-standing';
 import { parsePage, type SearchParams } from '@/components/catalogue/catalogue-query.logic';
 import { AreaHeading } from '@/components/layout/area-heading';
 import { Countdown } from '@/components/ui/countdown';
@@ -6,11 +7,10 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { LinkButton, TextLink } from '@/components/ui/link';
 import { Money } from '@/components/ui/money';
 import { Pagination } from '@/components/ui/pagination';
-import { StatusLabel, type StatusTone } from '@/components/ui/status-label';
+import { StatusLabel } from '@/components/ui/status-label';
 import { TabNav } from '@/components/ui/tabs';
 import { VehicleImage } from '@/components/ui/vehicle-image';
 import { serverApi, unwrap } from '@/lib/api/server';
-import type { Schema } from '@/lib/api/types';
 import { formatCount, formatLot, lotPath } from '@/lib/format';
 import { pageMetadata } from '@/lib/metadata';
 import { requestTime } from '@/lib/request-time';
@@ -18,15 +18,6 @@ import { routes, salePath } from '@/lib/routes';
 import { requireUser } from '@/lib/session';
 
 export const metadata = pageMetadata({ title: 'Bids', path: routes.accountBids, noindex: true });
-
-const standings: Record<Schema<'MyBidStanding'>, { tone: StatusTone; label: string }> = {
-  leading: { tone: 'positive', label: 'You’re leading' },
-  outbid: { tone: 'attention', label: 'You’ve been outbid' },
-  won: { tone: 'positive', label: 'You won' },
-  lost: { tone: 'inactive', label: 'Not won' },
-  closed_unsold: { tone: 'inactive', label: 'Not sold' },
-  cancelled: { tone: 'inactive', label: 'Auction cancelled' },
-};
 
 export default async function BidsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireUser();
@@ -67,7 +58,7 @@ export default async function BidsPage({ searchParams }: { searchParams: Promise
         <ul className="mt-6 border-t border-mineral">
           {bids.items.map((bid) => {
             const { lot } = bid;
-            const standing = standings[bid.standing];
+            const standing = bidStanding[bid.standing];
             return (
               <li
                 key={lot.auction_id}

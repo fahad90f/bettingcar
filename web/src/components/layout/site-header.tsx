@@ -37,7 +37,7 @@ export function SiteHeader({ session }: { session: Session }) {
 
           <PrimaryNav items={primaryNav} className="ml-4 hidden md:block lg:ml-8" />
 
-          <div className="ml-auto flex items-baseline gap-2">
+          <div className="ml-auto flex items-center gap-2 self-center">
             <NextLink
               href={routes.sell}
               className="inline-flex h-10 items-center rounded-md px-2 text-small font-medium text-green transition-colors duration-fast hover:text-green-hover md:hidden"
@@ -53,7 +53,7 @@ export function SiteHeader({ session }: { session: Session }) {
                 </LinkButton>
               )}
             </div>
-            <MobileNav items={primaryNav} user={user} className="self-center md:hidden" />
+            <MobileNav items={primaryNav} user={user} className="md:hidden" />
           </div>
         </div>
       </Container>

@@ -1,6 +1,7 @@
+import { bidStanding } from '@/components/account/bid-standing';
 import { LotCard } from '@/components/catalogue/lot-card';
 import { AreaHeading } from '@/components/layout/area-heading';
-import { settlementStatus } from '@/components/settlement/settlement-words';
+import { nextStepLine, settlementStatus } from '@/components/settlement/settlement-words';
 import { EmptyState } from '@/components/ui/empty-state';
 import { LinkButton, TextLink } from '@/components/ui/link';
 import { Notice } from '@/components/ui/notice';
@@ -87,7 +88,7 @@ export default async function AccountPage() {
                 <div>
                   <TextLink href={salePath(sale.id)}>{sale.lot.title}</TextLink>
                   <p className="mt-1 text-small text-graphite">
-                    {sale.next_step ? `Next: ${sale.next_step.label}` : 'Open the sale to continue'}
+                    {nextStepLine(sale, 'buyer') ?? 'Open the sale to continue'}
                   </p>
                 </div>
                 <StatusLabel tone={settlementStatus[sale.status].tone}>
@@ -125,7 +126,12 @@ export default async function AccountPage() {
           <ul className="grid gap-x-gutter gap-y-10 sm:grid-cols-2 xl:grid-cols-3">
             {bids.items.map((bid) => (
               <li key={bid.lot.auction_id}>
-                <LotCard lot={bid.lot} now={now} returnTo={routes.account} />
+                <LotCard
+                  lot={bid.lot}
+                  now={now}
+                  returnTo={routes.account}
+                  standing={bidStanding[bid.standing]}
+                />
               </li>
             ))}
           </ul>
