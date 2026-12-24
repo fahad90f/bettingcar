@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"time"
 	"unicode/utf8"
 
@@ -147,15 +148,24 @@ func (m *Module) signIn(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	ctx := r.Context()
-	if err := m.throttle(ctx, ratelimit.AuthAccount, "sign-in:"+emailKey(email)); err != nil {
+	rm := metaOf(r)
+	known, err := m.knownNetwork(ctx, email, rm)
+	if err != nil {
 		return err
 	}
-	if err := m.checkLockout(ctx, email); err != nil {
+	bucket := "sign-in:" + emailKey(email)
+	if known != nil {
+		bucket += ":" + known.String()
+	}
+	if err := m.throttle(ctx, ratelimit.AuthAccount, bucket); err != nil {
+		return err
+	}
+	if err := m.checkLockout(ctx, email, known); err != nil {
 		return err
 	}
 
 	creds, err := m.q.GetCredentials(ctx, email)
-	known := err == nil
+	exists := err == nil
 	if err != nil && !isNotFound(err) {
 		return fmt.Errorf("identity: reading credentials: %w", err)
 	}
@@ -163,10 +173,9 @@ func (m *Module) signIn(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rm := metaOf(r)
 	// A closed account answers like an address nobody has.
-	if !known || !matches || creds.Status == statusClosed {
-		if err := m.noteFailedSignIn(ctx, email, creds, known, rm); err != nil {
+	if !exists || !matches || creds.Status == statusClosed {
+		if err := m.noteFailedSignIn(ctx, email, creds, exists, rm); err != nil {
 			return err
 		}
 		return errInvalidCredentials
@@ -220,11 +229,35 @@ func (m *Module) signIn(w http.ResponseWriter, r *http.Request) error {
 	return httpx.JSON(w, http.StatusOK, signedIn)
 }
 
-// checkLockout refuses a sign-in for an address that has failed too often. The
-// count is kept by address, so it is the same for an address without an account.
-func (m *Module) checkLockout(ctx context.Context, email string) error {
+// knownNetwork returns the network a request comes from if the account has been
+// signed in to from there lately, and nil otherwise.
+//
+// Attempts from a known network are counted by themselves, under the same limits.
+// Otherwise anyone who knows a bidder's address could keep them from signing in for
+// as long as they cared to go on failing, in the last minutes of an auction say.
+func (m *Module) knownNetwork(ctx context.Context, email string, rm requestMeta) (*netip.Prefix, error) {
+	network, ok := rm.network()
+	if !ok {
+		return nil, nil
+	}
+	known, err := m.q.HasSignedInFrom(ctx, store.HasSignedInFromParams{
+		Email: emailKey(email), Network: network, Lookback: knownNetworkFor,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("identity: reading where an account signs in from: %w", err)
+	}
+	if !known {
+		return nil, nil
+	}
+	return &network, nil
+}
+
+// checkLockout refuses a sign-in for an address that has failed too often: from the
+// known network it is tried from, or from anywhere if there is none. The count is
+// kept by address, so it is the same for an address without an account.
+func (m *Module) checkLockout(ctx context.Context, email string, known *netip.Prefix) error {
 	state, err := m.q.RecentLoginFailures(ctx, store.RecentLoginFailuresParams{
-		Lookback: lockoutWindow, Email: emailKey(email), MaxFailures: lockoutThreshold,
+		Lookback: lockoutWindow, Email: emailKey(email), Network: known, MaxFailures: lockoutThreshold,
 	})
 	if err != nil {
 		return fmt.Errorf("identity: reading the sign-in throttle: %w", err)

@@ -19,7 +19,8 @@ type requestState struct {
 	requestID string
 	clientIP  netip.Addr
 	// viaProxyOnly is true when the client address is itself a trusted proxy: the
-	// request came from our own infrastructure and carries no browser address.
+	// request came from our own infrastructure and carries no browser address, not
+	// even one that cannot be read.
 	viaProxyOnly bool
 	pattern      string // the ServeMux pattern that matched, "" if none
 	userID       string

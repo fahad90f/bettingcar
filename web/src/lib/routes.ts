@@ -152,6 +152,8 @@ export function safeNextPath(candidate: string | null | undefined, fallback = '/
   if (url.origin !== INTERNAL_BASE) return fallback;
 
   const path = url.pathname;
+  // "/.//host" is a path until its dot segments are resolved, and names a host after.
+  if (path.startsWith('//')) return fallback;
   const blocked = ['/api', '/_next', routes.signIn, routes.signUp, routes.recover];
   if (blocked.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) {
     return fallback;

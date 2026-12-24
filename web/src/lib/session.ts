@@ -79,13 +79,14 @@ export type Session =
 export const CURRENT_PATH_HEADER = 'x-current-path';
 
 async function loadSession(): Promise<Session> {
-  // Read outside the try: while a page is being built this is what tells the framework
-  // that the page belongs to one visitor, and that signal must not be swallowed.
-  const forwarded = await forwardedHeaders();
+  // Read outside the try: while the site is being built, reading the request is how
+  // Next.js learns that a page depends on its visitor and must not be rendered in
+  // advance. Caught here, that signal would look like an API that does not answer.
+  const requestHeaders = await forwardedHeaders();
   let response: Response;
   try {
     response = await fetch(`${apiInternalUrl()}/v1/session`, {
-      headers: forwarded,
+      headers: requestHeaders,
       cache: 'no-store',
     });
   } catch {

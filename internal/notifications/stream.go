@@ -73,14 +73,12 @@ func (m *Module) streamMyEvents(w http.ResponseWriter, r *http.Request) error {
 		return errTooManyStreams
 	}
 	defer release()
-	// The platform's cap counts the streams of every domain per client address.
-	if address := httpx.ClientIPFrom(ctx); address.IsValid() {
-		releaseClient, ok := m.deps.Streams.Acquire(address.String())
-		if !ok {
-			return errTooManyStreams
-		}
-		defer releaseClient()
+	// The platform's cap counts the streams of every domain per client.
+	releaseClient, ok := m.deps.Streams.Acquire(httpx.ClientKey(ctx))
+	if !ok {
+		return errTooManyStreams
 	}
+	defer releaseClient()
 
 	// Subscribe first, then read the counts: a notification that commits between
 	// the two arrives as an event, and the client reads the list again after

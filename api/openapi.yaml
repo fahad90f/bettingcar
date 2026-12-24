@@ -472,7 +472,10 @@ paths:
           and a new one is needed.
         - `409 approval_not_executable`: the action is no longer possible, for example
           the auction has closed in the meantime, or this deployment has nothing that
-          could carry the action out. The request stays pending. Reject it.
+          could carry the action out. The request stays pending. Reject it. The same
+          answer is given when the approver is a party: the seller of the lot or of the
+          payout destination, somebody who acts for the seller of the lot, or a bidder
+          on it. The request then waits for another member of staff.
 
         The person who made the request is told of the decision by email.
 
@@ -867,7 +870,8 @@ paths:
         approves the request with `approveAdminApproval`, and the database refuses the
         cancellation without that approval. Until then the auction runs on. If nobody
         approves before the request expires, or before the lot closes, it is not
-        cancelled.
+        cancelled. Neither of the two may sell the lot, act for its seller or have bid
+        on it: such a person is refused the request with `403 forbidden`.
 
         A cancelled auction has no winner. No bidder is bound and no sale results. The
         bids already accepted stay in the ledger, and the lot page says the auction was
@@ -1669,8 +1673,9 @@ paths:
         - `422 resolution_blocked`: the outcome cannot take effect, for example a refund
           after the seller's proceeds have been released, or `manual_reconcile` while the
           provider still disagrees. It is also the answer when this deployment has
-          nothing that could carry out the outcomes of the case's type. `detail` says
-          what stands in the way, and nothing has changed.
+          nothing that could carry out the outcomes of the case's type, or when the case
+          is about the member of staff or a lot they sell or act for: somebody else has
+          to decide it. `detail` says what stands in the way, and nothing has changed.
 
         Permission: the permission of the case's type (see `listAdminCases`).
         `suspend_accounts` needs `users.suspend` as well: `403 forbidden` without it.
@@ -2342,6 +2347,9 @@ paths:
         - `422 redaction_not_applicable`: the asset is not a photograph meant for the
           public.
 
+        A member of staff cannot review a photograph of a listing of their own or of a
+        seller whose team they are on (`403 forbidden`).
+
         Permission: `media.review`.
       operationId: reviewAdminMediaRedaction
       requestBody:
@@ -2402,6 +2410,9 @@ paths:
 
         `409 decision_not_applicable`: the asset is already rejected or removed, or its
         upload never completed.
+
+        A member of staff cannot reject a file of their own account, or of a listing of
+        their own or of a seller whose team they are on (`403 forbidden`).
 
         Permission: `media.review`.
       operationId: rejectAdminMediaAsset
@@ -2675,6 +2686,9 @@ paths:
         `409 decision_not_applicable`: the target is not `pending`. It was already
         decided, the question has no answer yet, or the answer belongs to a question
         that is not `published`.
+
+        A member of staff cannot decide about a question they asked, or about a lot of
+        their own or of a seller whose team they are on (`403 forbidden`).
 
         Permission: `questions.moderate`.
       operationId: moderateAdminQuestion

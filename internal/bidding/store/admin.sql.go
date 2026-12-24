@@ -60,6 +60,31 @@ func (q *Queries) GetStaffRoles(ctx context.Context, userID uuid.UUID) ([]string
 	return items, nil
 }
 
+const hasStakeInAuction = `-- name: HasStakeInAuction :one
+SELECT EXISTS (
+  SELECT 1 FROM auctions a
+  WHERE a.id = $1
+    AND (a.seller_user_id = ANY($2::uuid[])
+         OR EXISTS (SELECT 1 FROM seller_team_members t
+                    WHERE t.seller_user_id = a.seller_user_id AND t.member_user_id = ANY($2::uuid[]))
+         OR EXISTS (SELECT 1 FROM bids b
+                    WHERE b.auction_id = a.id AND b.bidder_user_id = ANY($2::uuid[]))))
+`
+
+type HasStakeInAuctionParams struct {
+	AuctionID uuid.UUID
+	Staff     []uuid.UUID
+}
+
+// Whether any of these members of staff sells the lot, acts for its seller or has
+// bid on it.
+func (q *Queries) HasStakeInAuction(ctx context.Context, arg HasStakeInAuctionParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasStakeInAuction, arg.AuctionID, arg.Staff)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listAdminAuctionEvents = `-- name: ListAdminAuctionEvents :many
 SELECT version, type, occurred_at FROM auction_events WHERE auction_id = $1 ORDER BY version
 `

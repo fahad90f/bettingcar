@@ -68,7 +68,17 @@ describe('proxy', () => {
     expect(matches('/lots/024-civic?_rsc=abc')).toBe(true);
     expect(matches('/api/v1/session')).toBe(false);
     expect(matches('/_next/static/chunks/main.js')).toBe(false);
-    expect(matches('/icons/icon-192.png')).toBe(false);
-    expect(matches('/manifest.webmanifest')).toBe(false);
+  });
+
+  it('covers a page whose last segment looks like a file, and the files beside it', () => {
+    const matches = (url: string) =>
+      doesProxyMatch({ config, nextConfig: {}, url: `https://site.example${url}` });
+
+    // Dynamic segments accept any text, so an extension does not make it a file.
+    expect(matches('/lots/024-civic.png')).toBe(true);
+    expect(matches('/account/wins/4711.jpg')).toBe(true);
+    expect(matches('/admin/users/x.txt')).toBe(true);
+    expect(matches('/icons/icon-192.png')).toBe(true);
+    expect(matches('/manifest.webmanifest')).toBe(true);
   });
 });

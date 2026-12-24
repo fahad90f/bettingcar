@@ -6,6 +6,8 @@ import "github.com/fahad90f/bettingcar/internal/platform/apperr"
 var (
 	errOwnLot = apperr.Forbidden(apperr.CodeForbidden,
 		"You cannot do this on a lot you are selling.")
+	errPartyToQuestion = apperr.Forbidden(apperr.CodeForbidden,
+		"You asked this question or act for the seller of the lot, so another member of staff has to decide about it.")
 	errQuestionsClosed = apperr.Conflict("questions_closed",
 		"Questions on this lot are closed: the auction has ended.")
 	errQuestionAnswered = apperr.Conflict("question_already_answered",

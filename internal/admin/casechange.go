@@ -487,6 +487,13 @@ func (m *Module) resolveCase(w http.ResponseWriter, r *http.Request) error {
 		if closedCase(locked.Status) {
 			return errCaseClosed
 		}
+		own, err := q.HasStakeInCase(ctx, store.HasStakeInCaseParams{CaseID: id, Staff: p.UserID})
+		if err != nil {
+			return fmt.Errorf("admin: reading whom case %s is about: %w", id, err)
+		}
+		if own {
+			return resolutionBlocked("This case is about you or a lot you have a part in, so another member of staff has to decide it.")
+		}
 		caseType := casework.Type(locked.Type)
 		if !decision.dismiss {
 			if !contains(caseOutcomes[caseType], decision.code) {
