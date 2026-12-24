@@ -3,6 +3,7 @@
 import { createContext, use, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { announce } from '@/components/ui/announcer';
 import type { Schema } from '@/lib/api/types';
+import { formatMoney } from '@/lib/format';
 import { lotPath } from '@/lib/routes';
 import type {
   AuctionLiveState,
@@ -56,6 +57,10 @@ export interface BiddingContextValue {
   /** The cost of the amount entered, or of the next minimum while there is none. */
   estimate: BuyerEstimate;
 }
+
+/** New prices are read out at most this often, and once the person's own standing is known. */
+const PRICE_ANNOUNCEMENT_GAP_MS = 8_000;
+const PRICE_ANNOUNCEMENT_DELAY_MS = 600;
 
 const BiddingContext = createContext<BiddingContextValue | null>(null);
 
@@ -150,7 +155,7 @@ export function BiddingProvider({
     debounceMs: flowTimings.estimateDebounceMs,
   });
 
-  // Speak the changes that matter, once each. Ticks and other people's bids are silent.
+  // Speak the changes that matter, once each. The countdown is never spoken.
   const { known, alias, leading, outbid } = standing;
   const view = useMemo<AnnouncedView>(
     () => ({
@@ -162,11 +167,34 @@ export function BiddingProvider({
     [phase, auction, live.extension, known, alias, leading, outbid],
   );
   const spoken = useRef(view);
+  const spokenBid = useRef({ count: auction.bid_count, at: 0 });
   useEffect(() => {
     const messages = liveAnnouncements(spoken.current, view);
     spoken.current = view;
-    if (messages.length > 0) announce(messages.join(' '));
+    if (messages.length === 0) return;
+    announce(messages.join(' '));
+    spokenBid.current = { count: view.auction.bid_count, at: Date.now() };
   }, [view]);
+
+  // A new price is spoken too, unless a message above has just given it or the bid is the
+  // person's own. While bids follow each other quickly only the latest price is, now and then.
+  const { bid_count: bidCount, current_bid: currentBid } = auction;
+  useEffect(() => {
+    if (bidCount <= spokenBid.current.count) return undefined;
+    if (phase !== 'live' || leading || !currentBid) {
+      spokenBid.current.count = bidCount;
+      return undefined;
+    }
+    const pause = spokenBid.current.at + PRICE_ANNOUNCEMENT_GAP_MS - Date.now();
+    const timer = setTimeout(
+      () => {
+        spokenBid.current = { count: bidCount, at: Date.now() };
+        announce(`New bid. The current bid is ${formatMoney(currentBid)}.`);
+      },
+      Math.max(PRICE_ANNOUNCEMENT_DELAY_MS, pause),
+    );
+    return () => clearTimeout(timer);
+  }, [bidCount, currentBid, leading, phase]);
 
   const value: BiddingContextValue = {
     lot,

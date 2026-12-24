@@ -102,6 +102,10 @@ type finding struct {
 	rule     string
 	subjects []uuid.UUID
 	evidence map[string]any
+	// wholeLot marks a pattern of the lot rather than of particular accounts:
+	// while a flag for it waits for review, more of the same is no news, whoever
+	// has joined in.
+	wholeLot bool
 }
 
 // analyseBid is the handler of jobAnalyseBid. It is idempotent: the flags it
@@ -237,7 +241,7 @@ func (m *Module) findPatterns(ctx context.Context, q *store.Queries, bid store.G
 		accounts = append(accounts, row.BidderUserID)
 	}
 	if burstTotal >= burstBids && slices.Contains(accounts, bid.BidderUserID) {
-		findings = append(findings, finding{rule: ruleNewAccountBurst, subjects: accounts, evidence: map[string]any{
+		findings = append(findings, finding{rule: ruleNewAccountBurst, subjects: accounts, wholeLot: true, evidence: map[string]any{
 			"bids_in_window":       burstTotal,
 			"window_minutes":       int(burstWindow / time.Minute),
 			"new_accounts":         len(accounts),
@@ -384,6 +388,11 @@ func alternatingPair(recent []store.ListRecentBiddersRow, bidder uuid.UUID) (uui
 // raiseFlag records a finding once per rule, lot and set of accounts, and puts
 // it in a case for review: the open case about the same accounts on the same lot
 // when there is one, a new case otherwise.
+//
+// Findings about one lot are recorded one at a time, and everything that may take
+// a while is waited for before anything of the auction is touched: a suspension
+// of the account, before the transaction and without holding on to it, and the
+// decision of the case. No bid ever waits behind a review.
 func (m *Module) raiseFlag(ctx context.Context, bid store.GetBidForAnalysisRow, f finding) error {
 	subjects := slices.Clone(f.subjects)
 	slices.SortFunc(subjects, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
@@ -393,56 +402,78 @@ func (m *Module) raiseFlag(ctx context.Context, bid store.GetBidForAnalysisRow, 
 		names[i] = id.String()
 	}
 	subjectKey := strings.Join(names, ",")
+	flagID, flagKey := uuid.New(), f.rule+":"+bid.AuctionID.String()+":"+subjectKey
 
 	evidence, err := json.Marshal(f.evidence)
 	if err != nil {
 		return fmt.Errorf("bidding: encoding the evidence of a %s flag: %w", f.rule, err)
 	}
+	if err := store.New(m.deps.Pool).AwaitAccount(ctx, bid.BidderUserID); err != nil {
+		return fmt.Errorf("bidding: waiting for the bidder's account: %w", err)
+	}
 	return pg.InTx(ctx, m.deps.Pool, func(tx pgx.Tx) error {
 		q := store.New(tx)
-		flagID, err := q.InsertBiddingFlag(ctx, store.InsertBiddingFlagParams{
+		if err := q.SerialiseFlags(ctx, bid.AuctionID); err != nil {
+			return fmt.Errorf("bidding: serialising the flags of a lot: %w", err)
+		}
+		known, err := q.HasBiddingFlag(ctx, store.HasBiddingFlagParams{
+			DedupeKey: flagKey, WholeLot: f.wholeLot, AuctionID: bid.AuctionID, RuleCode: f.rule,
+		})
+		if err != nil {
+			return fmt.Errorf("bidding: looking for an earlier %s flag: %w", f.rule, err)
+		}
+		if known {
+			return nil
+		}
+
+		caseID, err := q.HoldOpenCase(ctx, store.HoldOpenCaseParams{AuctionID: &bid.AuctionID, SubjectUserIds: subjects})
+		if errors.Is(err, pgx.ErrNoRows) {
+			caseID, err = m.openFlagCase(ctx, tx, bid, f.rule, subjects, subjectKey, flagID)
+		}
+		if err != nil {
+			return fmt.Errorf("bidding: finding the review case of a %s flag: %w", f.rule, err)
+		}
+		err = q.InsertBiddingFlag(ctx, store.InsertBiddingFlagParams{
+			ID:             flagID,
 			AuctionID:      bid.AuctionID,
 			RuleCode:       f.rule,
 			SubjectUserIds: subjects,
 			Evidence:       evidence,
-			DedupeKey:      f.rule + ":" + bid.AuctionID.String() + ":" + subjectKey,
+			DedupeKey:      flagKey,
+			CaseID:         &caseID,
 		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil // this pattern is already flagged for these accounts on this lot
-		}
 		if err != nil {
 			return fmt.Errorf("bidding: recording a %s flag: %w", f.rule, err)
 		}
-
-		auctionID, bidder := bid.AuctionID, bid.BidderUserID
-		open := casework.OpenInput{
-			Type:          casework.TypeSuspiciousBidding,
-			Title:         fmt.Sprintf("Possible coordinated bidding on Lot %03d", bid.LotNumber),
-			Summary:       "An automatic check found a pattern of bidding that is worth a look. It proves nothing by itself.",
-			Details:       map[string]any{"first_rule": f.rule, "accounts": len(subjects)},
-			Priority:      casework.PriorityNormal,
-			SubjectUserID: &bidder,
-			AuctionID:     &auctionID,
-			OpenedByKind:  casework.ActorSystem,
-			DedupeKey:     "suspicious_bidding:" + bid.AuctionID.String() + ":" + subjectKey,
-		}
-		reviewCase, _, err := m.deps.Cases.Open(ctx, tx, open)
-		if err != nil {
-			return fmt.Errorf("bidding: opening the review case: %w", err)
-		}
-		if reviewCase.Closed() {
-			// The earlier case about these accounts was decided. A new pattern
-			// is a new occurrence and gets a case of its own.
-			open.DedupeKey += ":" + flagID.String()
-			if reviewCase, _, err = m.deps.Cases.Open(ctx, tx, open); err != nil {
-				return fmt.Errorf("bidding: opening the review case: %w", err)
-			}
-		}
-		if err := q.AttachFlagToCase(ctx, store.AttachFlagToCaseParams{ID: flagID, CaseID: &reviewCase.ID}); err != nil {
-			return fmt.Errorf("bidding: attaching the flag to its case: %w", err)
-		}
 		return nil
 	})
+}
+
+// openFlagCase opens a case about the given accounts on the bid's lot. The caller
+// has made sure that none is open.
+func (m *Module) openFlagCase(ctx context.Context, tx pgx.Tx, bid store.GetBidForAnalysisRow, rule string,
+	subjects []uuid.UUID, subjectKey string, flagID uuid.UUID) (uuid.UUID, error) {
+	auctionID, bidder := bid.AuctionID, bid.BidderUserID
+	open := casework.OpenInput{
+		Type:          casework.TypeSuspiciousBidding,
+		Title:         fmt.Sprintf("Possible coordinated bidding on Lot %03d", bid.LotNumber),
+		Summary:       "An automatic check found a pattern of bidding that is worth a look. It proves nothing by itself.",
+		Details:       map[string]any{"first_rule": rule, "accounts": len(subjects)},
+		Priority:      casework.PriorityNormal,
+		SubjectUserID: &bidder,
+		AuctionID:     &auctionID,
+		OpenedByKind:  casework.ActorSystem,
+		DedupeKey:     "suspicious_bidding:" + bid.AuctionID.String() + ":" + subjectKey,
+	}
+	reviewCase, created, err := m.deps.Cases.Open(ctx, tx, open)
+	if err != nil || created {
+		return reviewCase.ID, err
+	}
+	// The earlier case about these accounts was decided. A new pattern is a new
+	// occurrence and gets a case of its own.
+	open.DedupeKey += ":" + flagID.String()
+	reviewCase, _, err = m.deps.Cases.Open(ctx, tx, open)
+	return reviewCase.ID, err
 }
 
 // adminFlagSubject and adminBiddingFlag are the contract's AdminFlagSubject and

@@ -134,7 +134,11 @@ export default async function LotPreviewPage({
           </Panel>
         }
         bottomBar={
-          <Text size="small" tone="muted">
+          <Text
+            size="small"
+            tone="muted"
+            className="border-t border-control bg-surface px-margin py-3"
+          >
             Bid bar placeholder: the current price and the bid action sit here on a small screen.
           </Text>
         }

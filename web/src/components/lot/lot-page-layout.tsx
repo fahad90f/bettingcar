@@ -63,9 +63,7 @@ export function LotPageLayout({
         </Grid>
       </Container>
       {bottomBar && (
-        <div className="sticky bottom-0 z-sticky mt-section border-t border-control bg-surface lg:hidden">
-          <Container className="py-3">{bottomBar}</Container>
-        </div>
+        <div className="sticky bottom-0 z-sticky mt-section lg:hidden">{bottomBar}</div>
       )}
     </div>
   );

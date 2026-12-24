@@ -207,3 +207,33 @@ func sorted(s []string) []string {
 	slices.Sort(out)
 	return out
 }
+
+// A row trigger does not see a TRUNCATE, so every table whose rows may only be added
+// needs a second trigger. The list comes from the schema itself, so that a ledger
+// added later cannot be forgotten here.
+func TestEveryLedgerRefusesTruncate(t *testing.T) {
+	ctx := context.Background()
+	url := pgtest.New(t)
+	pool := pgtest.Pool(t, url)
+	if err := migrate.Up(ctx, url); err != nil {
+		t.Fatalf("Up: %v", err)
+	}
+	rows, err := pool.Query(ctx, `
+		SELECT DISTINCT tgrelid::regclass::text FROM pg_trigger
+		WHERE NOT tgisinternal AND tgname LIKE '%\_append\_only' ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledgers, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ledgers) < 12 {
+		t.Fatalf("found %d append-only tables, want at least the 12 of migration 00008: %v", len(ledgers), ledgers)
+	}
+	for _, ledger := range ledgers {
+		if _, err := pool.Exec(ctx, "TRUNCATE "+pgx.Identifier{ledger}.Sanitize()+" CASCADE"); err == nil {
+			t.Errorf("%s can be emptied with TRUNCATE", ledger)
+		}
+	}
+}

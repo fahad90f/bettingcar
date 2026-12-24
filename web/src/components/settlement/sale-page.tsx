@@ -25,7 +25,7 @@ import {
   payoutStatus,
   responsibleWords,
   settlementStatus,
-  stepStatus,
+  stepStateLabel,
 } from './settlement-words';
 import { StepAction } from './step-action';
 
@@ -80,7 +80,9 @@ export async function SalePage({ id, side }: { id: string; side: SaleRole }) {
           {sale.status === 'default_review' && (
             <Notice tone="attention" title="The payment is overdue">
               {side === 'buyer'
-                ? 'Staff are reviewing this sale. Write to them below if you still want the car.'
+                ? sale.messages.length > 0
+                  ? 'Payment is paused while staff review this sale. Answer them below if you still want the car.'
+                  : 'Payment is paused while staff review this sale. If you still want the car, use “Report a problem” below to tell them.'
                 : 'Staff are reviewing this sale and will tell you what happens next. Nobody else is charged automatically.'}
             </Notice>
           )}
@@ -117,6 +119,7 @@ export async function SalePage({ id, side }: { id: string; side: SaleRole }) {
                   settlementId={sale.id}
                   total={sale.buyer_costs.total}
                   payment={sale.payment}
+                  holdExplained={sale.status === 'default_review'}
                 />
               )}
             </section>
@@ -284,7 +287,7 @@ function Step({
   return (
     <ChecklistItem
       state={stepStates[step.status]}
-      stateLabel={half && !mine && theirs ? 'Waiting for you' : stepStatus[step.status].label}
+      stateLabel={stepStateLabel(step, side)}
       title={step.label}
       meta={
         <>

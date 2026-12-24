@@ -226,6 +226,18 @@ func (q *Queries) GetPublicationFacts(ctx context.Context, id uuid.UUID) (GetPub
 	return i, err
 }
 
+const holdParties = `-- name: HoldParties :exec
+SELECT id FROM users WHERE id = ANY($1::uuid[]) ORDER BY id FOR KEY SHARE
+`
+
+// The accounts a closing transaction will refer to, in the order everybody locks
+// more than one account in. The foreign keys of the outcome and the settlement
+// would take the same locks in an order of their own.
+func (q *Queries) HoldParties(ctx context.Context, userIds []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, holdParties, userIds)
+	return err
+}
+
 const insertDraftAuction = `-- name: InsertDraftAuction :one
 INSERT INTO auctions (lot_number, slug, listing_id, seller_user_id, currency, opening_minor, increment_minor,
                       bid_unit_minor, reserve_minor, starts_at, scheduled_ends_at, ends_at,
@@ -310,6 +322,19 @@ func (q *Queries) InsertOutcome(ctx context.Context, arg InsertOutcomeParams) (t
 	return decided_at, err
 }
 
+const limitLockWait = `-- name: LimitLockWait :exec
+
+SELECT set_config('lock_timeout', $1::bigint::text, true)
+`
+
+// Starting, closing and cancelling (docs/ARCHITECTURE.md section 5.3). Every one of
+// these runs under the auction row lock and re-reads the database clock.
+// How long the rest of this transaction waits for any one lock, in milliseconds.
+func (q *Queries) LimitLockWait(ctx context.Context, milliseconds int64) error {
+	_, err := q.db.Exec(ctx, limitLockWait, milliseconds)
+	return err
+}
+
 const listAuctionBidders = `-- name: ListAuctionBidders :many
 SELECT user_id, alias_no FROM auction_bidders WHERE auction_id = $1 ORDER BY alias_no
 `
@@ -364,27 +389,40 @@ func (q *Queries) ListAuctionWatchers(ctx context.Context, auctionID uuid.UUID) 
 }
 
 const listAuctionsDueToClose = `-- name: ListAuctionsDueToClose :many
-SELECT id FROM auctions
+SELECT id, ends_at FROM auctions
 WHERE status IN ('scheduled', 'live') AND ends_at <= clock_timestamp()
-ORDER BY ends_at
-LIMIT $1
+  AND (ends_at, id) > ($1::timestamptz, $2::uuid)
+ORDER BY ends_at, id
+LIMIT $3
 `
 
+type ListAuctionsDueToCloseParams struct {
+	AfterTime time.Time
+	AfterID   uuid.UUID
+	MaxRows   int32
+}
+
+type ListAuctionsDueToCloseRow struct {
+	ID     uuid.UUID
+	EndsAt time.Time
+}
+
 // Every auction whose deadline has passed and which has no outcome yet, however long
-// ago: this is also how overdue lots are recovered after a restart.
-func (q *Queries) ListAuctionsDueToClose(ctx context.Context, limit int32) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listAuctionsDueToClose, limit)
+// ago: this is also how overdue lots are recovered after a restart. One batch, in
+// order, after the last one of the batch before.
+func (q *Queries) ListAuctionsDueToClose(ctx context.Context, arg ListAuctionsDueToCloseParams) ([]ListAuctionsDueToCloseRow, error) {
+	rows, err := q.db.Query(ctx, listAuctionsDueToClose, arg.AfterTime, arg.AfterID, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []ListAuctionsDueToCloseRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i ListAuctionsDueToCloseRow
+		if err := rows.Scan(&i.ID, &i.EndsAt); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -393,28 +431,38 @@ func (q *Queries) ListAuctionsDueToClose(ctx context.Context, limit int32) ([]uu
 }
 
 const listAuctionsDueToStart = `-- name: ListAuctionsDueToStart :many
-
-SELECT id FROM auctions
+SELECT id, starts_at FROM auctions
 WHERE status = 'scheduled' AND starts_at <= clock_timestamp() AND ends_at > clock_timestamp()
-ORDER BY starts_at
-LIMIT $1
+  AND (starts_at, id) > ($1::timestamptz, $2::uuid)
+ORDER BY starts_at, id
+LIMIT $3
 `
 
-// Starting, closing and cancelling (docs/ARCHITECTURE.md section 5.3). Every one of
-// these runs under the auction row lock and re-reads the database clock.
-func (q *Queries) ListAuctionsDueToStart(ctx context.Context, limit int32) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listAuctionsDueToStart, limit)
+type ListAuctionsDueToStartParams struct {
+	AfterTime time.Time
+	AfterID   uuid.UUID
+	MaxRows   int32
+}
+
+type ListAuctionsDueToStartRow struct {
+	ID       uuid.UUID
+	StartsAt time.Time
+}
+
+// One batch, in order, after the last one of the batch before.
+func (q *Queries) ListAuctionsDueToStart(ctx context.Context, arg ListAuctionsDueToStartParams) ([]ListAuctionsDueToStartRow, error) {
+	rows, err := q.db.Query(ctx, listAuctionsDueToStart, arg.AfterTime, arg.AfterID, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []ListAuctionsDueToStartRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i ListAuctionsDueToStartRow
+		if err := rows.Scan(&i.ID, &i.StartsAt); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

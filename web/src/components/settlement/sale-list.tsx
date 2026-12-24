@@ -6,7 +6,7 @@ import { VehicleImage } from '@/components/ui/vehicle-image';
 import type { Schema } from '@/lib/api/types';
 import { formatLot } from '@/lib/format';
 import { salePath, type SaleRole } from '@/lib/routes';
-import { responsibleWords, settlementStatus } from './settlement-words';
+import { nextStepLine, settlementStatus } from './settlement-words';
 
 /** Sales a person is part of, as buyer or seller, each with what happens next. */
 export function SaleList({
@@ -23,12 +23,19 @@ export function SaleList({
     <ul aria-label={label} className="border-t border-mineral">
       {sales.map((sale) => {
         const status = settlementStatus[sale.status];
+        const next = nextStepLine(sale, side);
         return (
           <li
             key={sale.id}
             className="grid grid-cols-[6rem_1fr] gap-4 border-b border-mineral py-5 sm:grid-cols-[8rem_1fr_auto]"
           >
-            <VehicleImage image={sale.lot.cover} ratio="4:3" sizes="8rem" alt="" />
+            <VehicleImage
+              image={sale.lot.cover}
+              ratio="4:3"
+              sizes="8rem"
+              alt=""
+              illustrativeLabel="top"
+            />
             <div className="min-w-0">
               <p className="eyebrow text-graphite tabular">{formatLot(sale.lot.lot_number)}</p>
               <TextLink href={salePath(sale.id, side)} className="font-semibold">
@@ -37,12 +44,7 @@ export function SaleList({
               <p className="mt-2">
                 <StatusLabel tone={status.tone}>{status.label}</StatusLabel>
               </p>
-              {sale.next_step && (
-                <p className="mt-1 text-small text-graphite">
-                  Next: {sale.next_step.label} (
-                  {responsibleWords[sale.next_step.responsible].toLowerCase()})
-                </p>
-              )}
+              {next && <p className="mt-1 text-small text-graphite">{next}</p>}
             </div>
             <dl className="col-span-2 text-small tabular sm:col-span-1 sm:text-right">
               <div className="mb-1">

@@ -30,7 +30,7 @@ export function BuyerCostCalculator({ initialAmount }: { initialAmount: string }
   return (
     <section
       aria-labelledby="buyer-costs"
-      className="rounded-lg border border-mineral bg-surface p-5 sm:p-6"
+      className="min-w-0 rounded-lg border border-mineral bg-surface p-5 sm:p-6"
     >
       <Heading level={3} id="buyer-costs">
         If you win a bid
@@ -92,7 +92,7 @@ export function SellerProceedsCalculator({ initialAmount }: { initialAmount: str
   return (
     <section
       aria-labelledby="seller-proceeds"
-      className="rounded-lg border border-mineral bg-surface p-5 sm:p-6"
+      className="min-w-0 rounded-lg border border-mineral bg-surface p-5 sm:p-6"
     >
       <Heading level={3} id="seller-proceeds">
         If you sell a car
