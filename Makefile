@@ -79,6 +79,10 @@ dev-api: ## Run the API on HTTP_ADDR (with the workers when RUN_WORKERS_IN_API=t
 dev-worker: ## Run the job runner and background loops as their own process
 	go run ./cmd/alder worker
 
+.PHONY: dev-web
+dev-web: ## Run the web application on port 3000 against the local API
+	APP_ENV=local DEMO_MODE=true pnpm --dir $(WEB) dev
+
 ##@ Generated code
 
 .PHONY: sqlc
