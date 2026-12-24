@@ -1,7 +1,7 @@
 'use client';
 
 import { Search, SlidersHorizontal, X } from 'lucide-react';
-import { useId, useState } from 'react';
+import { type ComponentProps, useDeferredValue, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DialogBody, DialogFooter } from '@/components/ui/dialog';
 import { Icon } from '@/components/ui/icon';
@@ -130,6 +130,15 @@ export function CatalogueSidebar({ facets }: { facets: Facets }) {
   );
 }
 
+/**
+ * The fields of the sheet, one step after the sheet itself: a slow phone shows that the
+ * tap was heard before it builds some forty controls.
+ */
+function DeferredFields(props: ComponentProps<typeof FilterFields>) {
+  const ready = useDeferredValue(true, false);
+  return ready ? <FilterFields {...props} /> : <div className="h-[70dvh]" />;
+}
+
 /** The filters in a sheet, for smaller screens. Changes apply together, on confirmation. */
 export function CatalogueFilterSheet({ facets }: { facets: Facets }) {
   const { query, show } = useCatalogue();
@@ -151,7 +160,7 @@ export function CatalogueFilterSheet({ facets }: { facets: Facets }) {
       </SheetTrigger>
       <SheetContent title="Filters">
         <DialogBody>
-          <FilterFields facets={facets} query={draft} onChange={setDraft} />
+          <DeferredFields facets={facets} query={draft} onChange={setDraft} />
         </DialogBody>
         <DialogFooter>
           <Button
