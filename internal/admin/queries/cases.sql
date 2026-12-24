@@ -26,6 +26,23 @@ FROM cases c
 WHERE c.id = $1
 FOR UPDATE;
 
+-- name: HasStakeInCase :one
+-- Whether a member of staff is somebody the case is about, or is on the seller's side
+-- of the lot it is about.
+SELECT EXISTS (
+  SELECT 1 FROM cases c
+  LEFT JOIN auctions a ON a.id = c.auction_id
+  LEFT JOIN listings l ON l.id = c.listing_id
+  WHERE c.id = sqlc.arg(case_id)
+    AND (c.subject_user_id = sqlc.arg(staff)::uuid
+         OR a.seller_user_id = sqlc.arg(staff)::uuid
+         OR l.seller_user_id = sqlc.arg(staff)::uuid
+         OR EXISTS (SELECT 1 FROM seller_team_members t
+                    WHERE t.member_user_id = sqlc.arg(staff)::uuid
+                      AND t.seller_user_id IN (a.seller_user_id, l.seller_user_id))
+         OR EXISTS (SELECT 1 FROM bidding_flags f
+                    WHERE f.case_id = c.id AND sqlc.arg(staff)::uuid = ANY (f.subject_user_ids))));
+
 -- name: GetCaseReport :one
 -- The report about a lot that opened a case.
 SELECT r.id, r.reason_code, r.details, r.reporter_user_id, r.reporter_email, r.created_at

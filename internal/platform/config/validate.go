@@ -341,6 +341,21 @@ func (c Config) checkDeployed(v *validator) {
 	if hasScheme(c.APIPublicURL, "http") {
 		v.addf("API_PUBLIC_URL", "must use https when APP_ENV is %s", env)
 	}
+	if hasScheme(c.MediaPublicBaseURL, "http") {
+		v.addf("MEDIA_PUBLIC_BASE_URL", "must use https when APP_ENV is %s", env)
+	}
+	if c.MailDriver == MailSMTP && !c.SMTPStartTLS && !isLoopback(c.SMTPHost) {
+		v.addf("SMTP_STARTTLS", "must be true when APP_ENV is %s, unless the relay is on this machine: "+
+			"password links would travel in clear text", env)
+	}
+	// The address of a trusted proxy is the one thing that keeps a caller from
+	// naming its own address in X-Forwarded-For.
+	for _, prefix := range c.TrustedProxies {
+		if prefix.Bits() == 0 {
+			v.addf("TRUSTED_PROXY_CIDRS", "must not contain %s when APP_ENV is %s: "+
+				"any caller could choose the address it is counted under", prefix, env)
+		}
+	}
 	// A signed link is the permission to read a private document: it must not
 	// travel in clear text between the browser and the storage service.
 	if c.StorageDriver == StorageS3 && c.S3Endpoint != "" && !c.signedLinksUseTLS() {
@@ -401,6 +416,11 @@ func parseHTTPURL(s string) (*url.URL, error) {
 		return nil, errors.New("must not contain credentials, a query or a fragment")
 	}
 	return u, nil
+}
+
+// isLoopback reports whether host is this machine.
+func isLoopback(host string) bool {
+	return host == "localhost" || net.ParseIP(host).IsLoopback()
 }
 
 func hasScheme(raw string, schemes ...string) bool {

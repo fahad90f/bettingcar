@@ -32,6 +32,7 @@ type Asset struct {
 	RemovedReason    *string             `json:"removed_reason"`
 	ScanStatus       string              `json:"scan_status"`
 	RedactionStatus  string              `json:"redaction_status"`
+	RedactionBoxes   []Box               `json:"redaction_boxes"`
 	OriginalFilename *string             `json:"original_filename"`
 	ContentType      *string             `json:"content_type"`
 	ByteSize         *int64              `json:"byte_size"`
@@ -193,6 +194,7 @@ func (m *Module) ownerView(ctx context.Context, a store.MediaAsset, listingFroze
 		RemovedReason:    a.RemovedReason,
 		ScanStatus:       a.ScanStatus,
 		RedactionStatus:  a.RedactionStatus,
+		RedactionBoxes:   decodeBoxes(a.RedactionBoxes),
 		OriginalFilename: a.OriginalFilename,
 		ContentType:      acceptedType(a.DetectedContentType),
 		ByteSize:         a.ByteSize,
@@ -297,7 +299,7 @@ func (m *Module) preview(ctx context.Context, a store.MediaAsset, forOwner bool)
 	if a.Status != StatusReady || !a.MetadataStripped || a.Width == nil || a.Height == nil {
 		return nil
 	}
-	sources := m.UnpublishedRenditions(ctx, a.ID, int(*a.Width), int(*a.Height))
+	sources := m.PrivateSources(ctx, a.ID, int(*a.Width), int(*a.Height), accessTTL)
 	if len(sources) == 0 {
 		return nil
 	}
@@ -320,17 +322,20 @@ func (m *Module) preview(ctx context.Context, a store.MediaAsset, forOwner bool)
 	return image
 }
 
-// UnpublishedRenditions addresses the renditions of a processed photograph that is
-// not published yet, ascending by width. They exist in private storage only, so each
-// address is a link signed for a few minutes; the listing read models of the vehicles
-// domain show them to the seller and to staff (vehicles.ListingMedia). It returns
-// nothing when a link cannot be made: the asset is still worth showing without its
-// picture.
-func (m *Module) UnpublishedRenditions(ctx context.Context, asset uuid.UUID, width, height int) []lotview.MediaSource {
+// PrivateSources addresses the renditions of a processed image that is not
+// published, narrowest first, by signed links that work for ttl. Their names follow
+// from the asset and the size of its upright picture; the derivatives column names
+// public renditions only. It returns nil when they cannot be addressed: the asset is
+// still worth showing without its picture.
+//
+// It does no authorisation. These are the pictures as uploaded, before anything is
+// hidden in them, so only their owner and the staff who review them may be answered
+// with these links.
+func (m *Module) PrivateSources(ctx context.Context, asset uuid.UUID, width, height int, ttl time.Duration) []lotview.MediaSource {
 	plan := planRenditions(width, height)
 	sources := make([]lotview.MediaSource, 0, len(plan))
 	for _, rendition := range plan {
-		link, err := m.signObject(ctx, renditionKey(asset, rendition.width), storage.SignOptions{ContentType: TypeJPEG, Inline: true})
+		link, err := m.signObject(ctx, renditionKey(asset, rendition.width), ttl, storage.SignOptions{ContentType: TypeJPEG, Inline: true})
 		if err != nil {
 			m.deps.Logger.Error("media: signing a rendition link failed", "asset_id", asset.String(), "error", err.Error())
 			return nil

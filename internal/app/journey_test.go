@@ -236,6 +236,15 @@ func (j *journey) processed(p *person, ids ...uuid.UUID) {
 	}
 }
 
+// shows opens the address of a picture the way a browser does.
+func (j *journey) shows(p *person, address string) {
+	j.t.Helper()
+	picture := p.GET(j.t, address).RequireStatus(j.t, http.StatusOK)
+	if _, err := jpeg.Decode(bytes.NewReader(picture.Body)); err != nil {
+		j.t.Errorf("%s is not a picture: %v", address, err)
+	}
+}
+
 var journeyPDF = []byte("%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n")
 
 var journeyPhotoBytes = sync.OnceValues(func() ([]byte, error) {
@@ -300,6 +309,12 @@ func (j *journey) approvedListing(seller, reviewer *person) string {
 	photos := append(uploads, closeup)
 	j.processed(seller, append(photos, j.upload(seller, map[string]any{"purpose": "ownership_document", "listing_id": id}))...)
 
+	// The seller sees each photograph as soon as it is processed, long before any
+	// of it is public, and the listing has a cover to be recognised by.
+	guided := seller.get(path + "/media")
+	j.shows(seller, j.text(guided, "slots", 0, "assets", 0, "preview", "sources", 0, "url"))
+	j.shows(seller, j.text(seller.get("/v1/seller/listings"), "items", 0, "cover", "sources", 0, "url"))
+
 	saved := seller.send(http.MethodPatch, path, map[string]any{
 		"version":        created["version"],
 		"authority":      map[string]any{"authority_to_sell": "registered_owner", "owners_count": 1, "ownership_notes": "Bought new by the seller in 2022."},
@@ -327,14 +342,11 @@ func (j *journey) approvedListing(seller, reviewer *person) string {
 	}, http.StatusCreated)
 	approved := reviewer.send(http.MethodPost, review+"/review", map[string]any{"decision": "approved", "reason": journeyReason}, http.StatusOK)
 	j.want("status after the review", approved["status"], "approved")
-	j.eventually("publishing the photographs", 20*time.Second, func() bool {
-		for _, photo := range photos {
-			if seller.get("/v1/media/" + photo.String())["status"] != "published" {
-				return false
-			}
-		}
-		return true
-	})
+	for _, photo := range photos {
+		j.eventually("publishing the photographs", 20*time.Second, func() bool {
+			return seller.get("/v1/media/" + photo.String())["status"] == "published"
+		})
+	}
 	return id
 }
 
@@ -355,7 +367,12 @@ func (j *journey) publishedAuction(manager *person, listing string, openFor, ext
 		j.t.Fatal(err)
 	}
 	published := manager.send(http.MethodPost, "/v1/admin/auctions/"+id+"/publish", map[string]any{"reason": journeyReason}, http.StatusOK)
-	j.eventually("the start of the auction", 10*time.Second, func() bool { return j.state(id)["phase"] == "live" })
+	// The phase follows the clock; the status follows the worker, whose change also
+	// makes quotes issued before it stale.
+	j.eventually("the start of the auction", 10*time.Second, func() bool {
+		state := j.state(id)
+		return state["phase"] == "live" && state["status"] == "live"
+	})
 	return id, published["lot_number"]
 }
 

@@ -554,12 +554,14 @@ func (m *Module) moderateAdminQuestion(w http.ResponseWriter, r *http.Request) e
 	var decided store.GetAdminQuestionRow
 	err = pg.InTx(ctx, m.deps.Pool, func(tx pgx.Tx) error {
 		q := store.New(tx)
-		question, err := q.LockQuestionForModeration(ctx, questionID)
+		question, err := q.LockQuestionForModeration(ctx, store.LockQuestionForModerationParams{QuestionID: questionID, Moderator: p.UserID})
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return apperr.NotFound("question")
 		case err != nil:
 			return fmt.Errorf("auctions: reading question %s: %w", questionID, err)
+		case question.IsParty:
+			return errPartyToQuestion
 		}
 		lot, err := m.lots.Ref(ctx, tx, question.AuctionID)
 		if err != nil {

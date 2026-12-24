@@ -49,6 +49,7 @@ const (
 // any one of several permissions, which authn.RequireStaff cannot express.
 var (
 	errForbidden   = apperr.Forbidden(apperr.CodeForbidden, "You do not have permission to do this.")
+	errOwnLot      = apperr.Forbidden(apperr.CodeForbidden, "You sell this lot, act for its seller or have bid on it. Two other members of staff have to decide.")
 	errMFARequired = apperr.Forbidden("mfa_required", "Verify your second factor to use the staff console.")
 )
 

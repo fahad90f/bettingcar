@@ -60,6 +60,16 @@ describe('safeNextPath', () => {
     expect(safeNextPath('/account/../../sign-in')).toBe('/');
   });
 
+  it.each([
+    '/.//evil.example',
+    '/..//evil.example/x',
+    '/account/..//evil.example',
+    '/%2e//evil.example',
+  ])('rejects %s, which names another host once its dot segments are gone', (candidate) => {
+    expect(safeNextPath(candidate)).toBe('/');
+    expect(signInPath(candidate)).toBe('/sign-in');
+  });
+
   it('rejects absurdly long values', () => {
     expect(safeNextPath(`/${'a'.repeat(3000)}`)).toBe('/');
   });

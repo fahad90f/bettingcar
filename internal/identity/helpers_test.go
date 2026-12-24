@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,11 +69,12 @@ type member struct {
 	Client   *testkit.Client
 }
 
-var memberSeq = time.Now().UnixNano()
+var memberSeq atomic.Int64
+
+func init() { memberSeq.Store(time.Now().UnixNano()) }
 
 func uniqueEmail(prefix string) string {
-	memberSeq++
-	return fmt.Sprintf("%s-%d@test.alder.example", prefix, memberSeq)
+	return fmt.Sprintf("%s-%d@test.alder.example", prefix, memberSeq.Add(1))
 }
 
 // signUp creates an account through the API and returns it with the client that

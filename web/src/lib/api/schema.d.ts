@@ -134,7 +134,10 @@ export interface paths {
          *       and a new one is needed.
          *     - `409 approval_not_executable`: the action is no longer possible, for example
          *       the auction has closed in the meantime, or this deployment has nothing that
-         *       could carry the action out. The request stays pending. Reject it.
+         *       could carry the action out. The request stays pending. Reject it. The same
+         *       answer is given when the approver is a party: the seller of the lot or of the
+         *       payout destination, somebody who acts for the seller of the lot, or a bidder
+         *       on it. The request then waits for another member of staff.
          *
          *     The person who made the request is told of the decision by email.
          *
@@ -359,7 +362,8 @@ export interface paths {
          *     approves the request with `approveAdminApproval`, and the database refuses the
          *     cancellation without that approval. Until then the auction runs on. If nobody
          *     approves before the request expires, or before the lot closes, it is not
-         *     cancelled.
+         *     cancelled. Neither of the two may sell the lot, act for its seller or have bid
+         *     on it: such a person is refused the request with `403 forbidden`.
          *
          *     A cancelled auction has no winner. No bidder is bound and no sale results. The
          *     bids already accepted stay in the ledger, and the lot page says the auction was
@@ -875,8 +879,9 @@ export interface paths {
          *     - `422 resolution_blocked`: the outcome cannot take effect, for example a refund
          *       after the seller's proceeds have been released, or `manual_reconcile` while the
          *       provider still disagrees. It is also the answer when this deployment has
-         *       nothing that could carry out the outcomes of the case's type. `detail` says
-         *       what stands in the way, and nothing has changed.
+         *       nothing that could carry out the outcomes of the case's type, or when the case
+         *       is about the member of staff or a lot they sell or act for: somebody else has
+         *       to decide it. `detail` says what stands in the way, and nothing has changed.
          *
          *     Permission: the permission of the case's type (see `listAdminCases`).
          *     `suspend_accounts` needs `users.suspend` as well: `403 forbidden` without it.
@@ -1287,6 +1292,9 @@ export interface paths {
          *     - `422 redaction_not_applicable`: the asset is not a photograph meant for the
          *       public.
          *
+         *     A member of staff cannot review a photograph of a listing of their own or of a
+         *     seller whose team they are on (`403 forbidden`).
+         *
          *     Permission: `media.review`.
          */
         post: operations["reviewAdminMediaRedaction"];
@@ -1322,6 +1330,9 @@ export interface paths {
          *
          *     `409 decision_not_applicable`: the asset is already rejected or removed, or its
          *     upload never completed.
+         *
+         *     A member of staff cannot reject a file of their own account, or of a listing of
+         *     their own or of a seller whose team they are on (`403 forbidden`).
          *
          *     Permission: `media.review`.
          */
@@ -1506,6 +1517,9 @@ export interface paths {
          *     `409 decision_not_applicable`: the target is not `pending`. It was already
          *     decided, the question has no answer yet, or the answer belongs to a question
          *     that is not `published`.
+         *
+         *     A member of staff cannot decide about a question they asked, or about a lot of
+         *     their own or of a seller whose team they are on (`403 forbidden`).
          *
          *     Permission: `questions.moderate`.
          */
@@ -4340,10 +4354,20 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change the description, caption, order or category of an upload
+         * Change the description, caption, order or category of an upload, or mark what to hide in it
          * @description Only the properties sent are changed. `alt_text` is the text alternative published
          *     with a photograph: describe what the picture shows. `category` applies to
          *     photographs and public documents only.
+         *
+         *     `redaction_boxes` replaces the regions the owner asks to have hidden, such as a
+         *     number plate or a face. It is a request: the asset's `redaction_status` becomes
+         *     `required` (or `not_reviewed` when the list is empty), a reviewer confirms or
+         *     corrects the regions, and only then are they covered in what is published. The
+         *     owner's own preview does not change.
+         *
+         *     - `409 media_not_ready`: `redaction_boxes` was sent before processing finished.
+         *     - `409 redaction_reviewed`: `redaction_boxes` was sent for a photograph whose
+         *       regions staff have already hidden, or that is published.
          *
          *     Once the listing's auction is published its media is frozen
          *     (`409 media_locked`), as is an asset that was removed.
@@ -12326,6 +12350,7 @@ export interface components {
          *       "preview": null,
          *       "published_at": null,
          *       "purpose": "identity_document",
+         *       "redaction_boxes": [],
          *       "redaction_status": "not_reviewed",
          *       "reject_reason": null,
          *       "removed_reason": null,
@@ -12372,6 +12397,11 @@ export interface components {
             /** Format: date-time */
             published_at: string | null;
             purpose: components["schemas"]["MediaPurpose"];
+            /**
+             * @description The regions to be covered before publication: those the owner marked, or those
+             *     a reviewer settled on. Empty for a private document.
+             */
+            redaction_boxes: components["schemas"]["MediaRedactionBox"][];
             redaction_status: components["schemas"]["MediaRedactionStatus"];
             /** @description Why the upload was refused, in words meant for its owner. Null unless `status` is `rejected`. */
             reject_reason: string | null;
@@ -12393,6 +12423,8 @@ export interface components {
             alt_text?: string | null;
             caption?: string | null;
             category?: components["schemas"]["MediaCategory"];
+            /** @description The regions to hide, in place of those marked before. Photographs and public documents only. */
+            redaction_boxes?: components["schemas"]["MediaRedactionBox"][];
             sort_order?: number;
         };
         /**
@@ -12476,6 +12508,22 @@ export interface components {
          * @enum {string}
          */
         MediaPurpose: "listing_photo" | "listing_document_public" | "ownership_document" | "authority_document" | "identity_document" | "inspection_report" | "service_evidence" | "handover_evidence" | "transfer_evidence" | "dispute_evidence" | "payment_receipt";
+        /**
+         * @description A rectangle to cover, in fractions of the picture's width and height. `x` and
+         *     `y` are its top left corner, and it must lie inside the picture.
+         * @example {
+         *       "h": 0.07,
+         *       "w": 0.18,
+         *       "x": 0.41,
+         *       "y": 0.58
+         *     }
+         */
+        MediaRedactionBox: {
+            h: number;
+            w: number;
+            x: number;
+            y: number;
+        };
         /**
          * @description Staff review of a photograph for number plates and personal details. `required`
          *     means something must be hidden before publication; `redacted` means it has been.

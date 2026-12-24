@@ -474,7 +474,7 @@ func TestListing_FrozenAfterPublication(t *testing.T) {
 	seller := h.SignIn(t, user)
 	listing := h.Listing(t, user, testkit.ListingOptions{ReserveMinor: 840_000_000})
 	photos, _ := furnish(t, h, user.ID, listing.ID)
-	publishPhotographs(t, h, listing.ID, "")
+	publishPhotos(t, h, listing.ID)
 	auction := h.PublishedAuction(t, listing, testkit.AuctionOptions{})
 	path := "/v1/seller/listings/" + listing.ID.String()
 
@@ -566,8 +566,8 @@ func TestPreviewListing(t *testing.T) {
 	}
 
 	d.save(t, seller, completeDetails(d.Version, sentinelChassis, sentinelRegistration))
-	furnish(t, h, user.ID, d.ID)
-	publishPhotographs(t, h, d.ID, "front_three_quarter")
+	photos, _ := furnish(t, h, user.ID, d.ID)
+	publishPhotos(t, h, d.ID, photos["front_three_quarter"])
 
 	preview := seller.GET(t, d.Path+"/preview").RequireStatus(t, http.StatusOK)
 	for _, property := range []string{"auction_id", "lot_number", "slug", "state", "canonical_path"} {

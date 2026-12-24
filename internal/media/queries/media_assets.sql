@@ -101,9 +101,16 @@ WHERE m.id = sqlc.arg(id);
 
 -- name: LockAsset :one
 -- The asset, locked, with what its listing says about it: for a staff decision.
+-- is_own says that the member of staff is on the seller's side of the listing or,
+-- for a file without one, that it is a file of their own account.
 SELECT sqlc.embed(m),
        l.status    AS listing_status,
-       l.frozen_at AS listing_frozen_at
+       l.frozen_at AS listing_frozen_at,
+       (CASE WHEN l.id IS NULL THEN m.owner_user_id = sqlc.arg(staff)::uuid
+             ELSE l.seller_user_id = sqlc.arg(staff)::uuid
+                  OR EXISTS (SELECT 1 FROM seller_team_members t
+                             WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = sqlc.arg(staff)::uuid)
+        END)::boolean AS is_own
 FROM media_assets m
 LEFT JOIN listings l ON l.id = m.listing_id
 WHERE m.id = sqlc.arg(id)
@@ -320,6 +327,16 @@ SET redaction_status      = sqlc.arg(redaction_status),
     redaction_reviewed_by = sqlc.narg(reviewed_by),
     redaction_reviewed_at = clock_timestamp(),
     status                = sqlc.arg(status)
+WHERE id = sqlc.arg(id);
+
+-- name: ProposeRedaction :exec
+-- The regions the owner asks to have hidden. Whatever a reviewer had decided about
+-- the photograph is open again: "required" with regions, "not_reviewed" without.
+UPDATE media_assets
+SET redaction_status      = sqlc.arg(redaction_status),
+    redaction_boxes       = sqlc.arg(redaction_boxes),
+    redaction_reviewed_by = NULL,
+    redaction_reviewed_at = NULL
 WHERE id = sqlc.arg(id);
 
 -- name: SetTrustedDetails :exec

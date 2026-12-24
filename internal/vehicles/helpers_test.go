@@ -161,20 +161,6 @@ type asset struct {
 	Scan      string // clean unless set
 }
 
-// publicRenditions is a value of media_assets.derivatives for a published photograph.
-const publicRenditions = `[{"w":1600,"h":1200,"key":"listings/fixture/1600.jpg","bytes":220000,"format":"jpeg"},` +
-	`{"w":640,"h":480,"key":"listings/fixture/640.jpg","bytes":48000,"format":"jpeg"}]`
-
-// publishPhotographs marks the photographs of a listing as published with their public
-// renditions, as the media domain does after an approval. slot names one, "" means all.
-func publishPhotographs(t testing.TB, h *testkit.Harness, listing uuid.UUID, slot string) {
-	t.Helper()
-	exec(t, h, `
-		UPDATE media_assets
-		SET status = 'published', published_at = now(), metadata_stripped = true, derivatives = $2::jsonb
-		WHERE listing_id = $1 AND purpose = 'listing_photo' AND ($3 = '' OR slot = $3)`, listing, publicRenditions, slot)
-}
-
 // insertAsset stores an upload for the listing (or for no listing when listing is
 // uuid.Nil) and returns its id.
 func insertAsset(t testing.TB, h *testkit.Harness, owner uuid.UUID, listing uuid.UUID, a asset) uuid.UUID {
@@ -204,10 +190,11 @@ func insertAsset(t testing.TB, h *testkit.Harness, owner uuid.UUID, listing uuid
 	if listing != uuid.Nil {
 		listingID = &listing
 	}
-	// Like the media domain, it names public renditions, which exist once published.
+	// Public renditions are recorded at publication, not before: a processed
+	// photograph has private ones, which only the media domain can address.
 	derivatives := "[]"
 	if public && a.Status == "published" {
-		derivatives = publicRenditions
+		derivatives = publicRenditions(listing, id)
 	}
 	exec(t, h, `
 		INSERT INTO media_assets (
@@ -222,6 +209,26 @@ func insertAsset(t testing.TB, h *testkit.Harness, owner uuid.UUID, listing uuid
 		id, owner, listingID, a.Purpose, visibility, a.Category, a.Slot, a.Status,
 		contentType, public, a.Scan, a.Redaction, derivatives, "originals/"+id.String())
 	return id
+}
+
+// publicRenditions is what publication records of a photograph.
+func publicRenditions(listing, id uuid.UUID) string {
+	return fmt.Sprintf(
+		`[{"w":1600,"h":1200,"key":"listings/%[1]s/%[2]s/1600.jpg","bytes":220000,"format":"jpeg"},`+
+			`{"w":640,"h":480,"key":"listings/%[1]s/%[2]s/640.jpg","bytes":48000,"format":"jpeg"}]`, listing, id)
+}
+
+// publishPhotos publishes the given photographs of a listing, or all of them, the
+// way the media domain does once staff have reviewed them.
+func publishPhotos(t testing.TB, h *testkit.Harness, listing uuid.UUID, ids ...uuid.UUID) {
+	t.Helper()
+	if len(ids) == 0 {
+		scan(t, h, `SELECT array_agg(id) FROM media_assets WHERE listing_id = $1 AND purpose = 'listing_photo'`, []any{listing}, &ids)
+	}
+	for _, id := range ids {
+		exec(t, h, `UPDATE media_assets SET status = 'published', published_at = now(), metadata_stripped = true, derivatives = $2::jsonb WHERE id = $1`,
+			id, publicRenditions(listing, id))
+	}
 }
 
 // requiredSlots are the guided photographs the market configuration requires.

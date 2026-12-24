@@ -721,6 +721,9 @@ paths:
         - `422 redaction_not_applicable`: the asset is not a photograph meant for the
           public.
 
+        A member of staff cannot review a photograph of a listing of their own or of a
+        seller whose team they are on (`403 forbidden`).
+
         Permission: `media.review`.
       security:
         - sessionCookie: []
@@ -768,6 +771,9 @@ paths:
 
         `409 decision_not_applicable`: the asset is already rejected or removed, or its
         upload never completed.
+
+        A member of staff cannot reject a file of their own account, or of a listing of
+        their own or of a seller whose team they are on (`403 forbidden`).
 
         Permission: `media.review`.
       security:

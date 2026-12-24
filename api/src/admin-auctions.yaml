@@ -275,7 +275,8 @@ paths:
         approves the request with `approveAdminApproval`, and the database refuses the
         cancellation without that approval. Until then the auction runs on. If nobody
         approves before the request expires, or before the lot closes, it is not
-        cancelled.
+        cancelled. Neither of the two may sell the lot, act for its seller or have bid
+        on it: such a person is refused the request with `403 forbidden`.
 
         A cancelled auction has no winner. No bidder is bound and no sale results. The
         bids already accepted stay in the ledger, and the lot page says the auction was
@@ -419,6 +420,9 @@ paths:
         `409 decision_not_applicable`: the target is not `pending`. It was already
         decided, the question has no answer yet, or the answer belongs to a question
         that is not `published`.
+
+        A member of staff cannot decide about a question they asked, or about a lot of
+        their own or of a seller whose team they are on (`403 forbidden`).
 
         Permission: `questions.moderate`.
       security:

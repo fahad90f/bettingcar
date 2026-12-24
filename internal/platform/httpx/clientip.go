@@ -17,22 +17,29 @@ import (
 //
 // The zero Addr is returned when the peer address cannot be parsed.
 func ClientIP(r *http.Request, trustedProxies []netip.Prefix) netip.Addr {
-	client := parseHop(r.RemoteAddr)
+	client, _ := resolveClient(r, trustedProxies)
+	return client
+}
+
+// resolveClient is ClientIP, and reports besides whether the address it returns is
+// only the nearest one known, because the entry before it could not be read.
+func resolveClient(r *http.Request, trustedProxies []netip.Prefix) (client netip.Addr, malformed bool) {
+	client = parseHop(r.RemoteAddr)
 	if !client.IsValid() || !isTrusted(client, trustedProxies) {
-		return client
+		return client, false
 	}
 	hops := forwardedFor(r)
 	for i := len(hops) - 1; i >= 0; i-- {
 		hop := parseHop(hops[i])
 		if !hop.IsValid() {
-			break // nothing left of a malformed entry can be relied on
+			return client, true // nothing left of a malformed entry can be relied on
 		}
 		client = hop
 		if !isTrusted(hop, trustedProxies) {
 			break
 		}
 	}
-	return client
+	return client, false
 }
 
 // forwardedFor returns the entries of every X-Forwarded-For header, in order.

@@ -143,6 +143,8 @@ var (
 		"This file supports a check that is under way or complete, so it cannot be withdrawn.")
 	errMediaNotAvailable = apperr.Conflict("media_not_available",
 		"There is no file to open: it has not arrived, did not pass its checks, or was removed.")
+	errRedactionReviewed = apperr.Conflict("redaction_reviewed",
+		"Staff have already reviewed what this photograph shows. Replace the photograph to change what is hidden.")
 	errMediaNotReady = apperr.Conflict("media_not_ready",
 		"This file has not finished processing yet.")
 	errDecisionNotApplicable = apperr.Conflict("decision_not_applicable",
@@ -163,6 +165,7 @@ var (
 	errImageTooLarge = apperr.Unprocessable("image_too_large",
 		"The image has more pixels than can be processed. Upload a smaller version, up to 50 megapixels.")
 	errForbidden   = apperr.Forbidden(apperr.CodeForbidden, "You do not have permission to do this.")
+	errOwnRecord   = apperr.Forbidden(apperr.CodeForbidden, "This file is yours or belongs to a seller you act for, so another member of staff has to decide about it.")
 	errMFARequired = apperr.Forbidden("mfa_required", "Verify your second factor to use the staff console.")
 )
 

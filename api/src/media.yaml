@@ -6,7 +6,8 @@
 # original after staff review.
 #
 # Shared schemas defined here: MediaPurpose, MediaAssetStatus, MediaScanStatus,
-# MediaRedactionStatus, UploadContentType, MediaAsset. Shared parameter: MediaAssetId.
+# MediaRedactionStatus, MediaRedactionBox, UploadContentType, MediaAsset. Shared
+# parameter: MediaAssetId.
 tags:
   - name: media
     description: |
@@ -186,6 +187,7 @@ paths:
                     removed_reason: null
                     scan_status: clean
                     redaction_status: redacted
+                    redaction_boxes: [{ x: 0.41, y: 0.58, w: 0.18, h: 0.07 }]
                     original_filename: IMG_2041.jpg
                     content_type: image/jpeg
                     byte_size: 4183220
@@ -227,6 +229,7 @@ paths:
                     removed_reason: null
                     scan_status: pending
                     redaction_status: not_reviewed
+                    redaction_boxes: []
                     original_filename: bumper-chips.jpg
                     content_type: null
                     byte_size: 2210344
@@ -247,11 +250,21 @@ paths:
     patch:
       operationId: updateMediaAsset
       tags: [media]
-      summary: Change the description, caption, order or category of an upload
+      summary: Change the description, caption, order or category of an upload, or mark what to hide in it
       description: |
         Only the properties sent are changed. `alt_text` is the text alternative published
         with a photograph: describe what the picture shows. `category` applies to
         photographs and public documents only.
+
+        `redaction_boxes` replaces the regions the owner asks to have hidden, such as a
+        number plate or a face. It is a request: the asset's `redaction_status` becomes
+        `required` (or `not_reviewed` when the list is empty), a reviewer confirms or
+        corrects the regions, and only then are they covered in what is published. The
+        owner's own preview does not change.
+
+        - `409 media_not_ready`: `redaction_boxes` was sent before processing finished.
+        - `409 redaction_reviewed`: `redaction_boxes` was sent for a photograph whose
+          regions staff have already hidden, or that is published.
 
         Once the listing's auction is published its media is frozen
         (`409 media_locked`), as is an asset that was removed.
@@ -480,6 +493,7 @@ components:
         - removed_reason
         - scan_status
         - redaction_status
+        - redaction_boxes
         - original_filename
         - content_type
         - byte_size
@@ -518,6 +532,12 @@ components:
         removed_reason: { type: string, nullable: true }
         scan_status: { $ref: '#/components/schemas/MediaScanStatus' }
         redaction_status: { $ref: '#/components/schemas/MediaRedactionStatus' }
+        redaction_boxes:
+          type: array
+          description: |
+            The regions to be covered before publication: those the owner marked, or those
+            a reviewer settled on. Empty for a private document.
+          items: { $ref: '#/components/schemas/MediaRedactionBox' }
         original_filename: { type: string, nullable: true }
         content_type:
           description: |
@@ -561,6 +581,7 @@ components:
         removed_reason: null
         scan_status: clean
         redaction_status: not_reviewed
+        redaction_boxes: []
         original_filename: cnic-front.pdf
         content_type: application/pdf
         byte_size: 482113
@@ -583,6 +604,24 @@ components:
         caption: { type: string, nullable: true, minLength: 1, maxLength: 300 }
         sort_order: { type: integer, minimum: 0, maximum: 999 }
         category: { $ref: '#/components/schemas/MediaCategory' }
+        redaction_boxes:
+          type: array
+          maxItems: 20
+          description: The regions to hide, in place of those marked before. Photographs and public documents only.
+          items: { $ref: '#/components/schemas/MediaRedactionBox' }
+    MediaRedactionBox:
+      type: object
+      description: |
+        A rectangle to cover, in fractions of the picture's width and height. `x` and
+        `y` are its top left corner, and it must lie inside the picture.
+      required: [x, y, w, h]
+      additionalProperties: false
+      properties:
+        x: { type: number, minimum: 0, maximum: 1 }
+        y: { type: number, minimum: 0, maximum: 1 }
+        w: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 1 }
+        h: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 1 }
+      example: { x: 0.41, y: 0.58, w: 0.18, h: 0.07 }
     MediaAccess:
       type: object
       description: A signed, short-lived address for one private file.

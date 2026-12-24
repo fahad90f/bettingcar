@@ -63,20 +63,22 @@ export interface TabNavProps {
 
 /**
  * Tabs that are links to separate pages (live and upcoming auctions, account
- * sections). Looks like `<Tabs>`, behaves like navigation.
+ * sections). Looks like `<Tabs>`, behaves like navigation. On a narrow screen the row
+ * scrolls sideways, and starts where the current page can be seen.
  */
 export function TabNav({ label, items, className }: TabNavProps) {
   const list = useRef<HTMLUListElement>(null);
   const current = items.find((item) => item.current)?.href;
 
-  // In a long row the page being shown may lie outside what fits. Only the row scrolls.
   useEffect(() => {
     const row = list.current;
-    const tab = row?.querySelector('[aria-current="page"]');
+    const tab = row?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!row || !tab) return;
-    const [outer, inner] = [row.getBoundingClientRect(), tab.getBoundingClientRect()];
-    if (inner.left >= outer.left && inner.right <= outer.right) return;
-    row.scrollLeft += inner.left - outer.left - (outer.width - inner.width) / 2;
+    // Moves the row only: scrollIntoView would move the page as well.
+    const hidden = tab.getBoundingClientRect().right - row.getBoundingClientRect().right;
+    const before = tab.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    if (hidden > 0) row.scrollLeft += hidden;
+    else if (before < 0) row.scrollLeft += before;
   }, [current]);
 
   return (

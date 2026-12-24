@@ -40,8 +40,8 @@ export interface QuestionsProps {
   open: boolean;
   /** This page's path, to come back to after signing in. */
   returnTo: string;
-  /** Sends a question for moderation. */
-  onAsk: AskQuestion;
+  /** Sends a question for moderation. Left out in a preview, where nothing can be sent. */
+  onAsk?: AskQuestion;
   id?: string;
   headingLevel?: 2 | 3;
   className?: string;
@@ -110,7 +110,9 @@ export function Questions({
           published.
         </Text>
         <div className="mt-5">
-          {!open ? (
+          {!onAsk ? (
+            <Text>The form is here from publication until the auction ends.</Text>
+          ) : !open ? (
             <Text>Questions closed when the auction ended.</Text>
           ) : viewer === 'visitor' ? (
             <div className="flex flex-col items-start gap-3">

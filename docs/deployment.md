@@ -42,8 +42,9 @@ them in a staging environment first.
    recomputing the indexes.
 4. **Configuration.** `.env.example` documents every variable. `alder api` lists everything
    that is wrong at once and exits with status 3. Production requires https origins, a
-   `__Host-` session cookie, S3 storage, ClamAV, a real mail relay and separate workers, and
-   refuses demo mode, the payment sandbox and a database marked as demo.
+   `__Host-` session cookie, S3 storage, ClamAV, a mail relay over TLS and separate workers.
+   It refuses demo mode, the payment sandbox, a database marked as demo, photographs served
+   over plain http, and a list of trusted proxies that covers every address.
 
    | Variable | Production value |
    |---|---|
@@ -64,7 +65,8 @@ them in a staging environment first.
    `X-Forwarded-For` **set**, not appended, from the real client address. Do not buffer or
    time out `/api/v1/auctions/*/events` and `/api/v1/me/events`: they are long-lived streams
    with a heartbeat every 15 seconds. Do not cache anything except `/_next/static/` and the
-   public media domain. The API itself needs no public address; the browser reaches it
+   public media domain. The web server compresses its own answers and leaves the streams
+   alone; an edge that compresses must do the same. The API itself needs no public address; the browser reaches it
    through `/api`.
 6. **First member of staff.** Sign up in the browser, then grant the role once, as the
    database owner. Every later role is granted in the staff area, with an audit entry.

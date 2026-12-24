@@ -43,7 +43,7 @@ export function contentSecurityPolicy(options: ContentSecurityPolicyOptions): st
     'font-src': ["'self'"],
     'connect-src': ["'self'", ...(isDevelopment ? [`ws://${host}`, `wss://${host}`] : [])],
     'object-src': ["'none'"],
-    'base-uri': ["'self'"],
+    'base-uri': ["'none'"],
     'form-action': ["'self'"],
     'frame-ancestors': ["'none'"],
   };

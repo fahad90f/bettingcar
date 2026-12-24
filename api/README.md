@@ -4,7 +4,7 @@
 as one fragment per area. `api/openapi.yaml` is the single document bundled from the
 fragments. It is generated and committed. Never edit it by hand.
 
-The contract currently has 162 paths, 182 operations and 442 schemas.
+The contract currently has 162 paths, 182 operations and 443 schemas.
 
 ## Bundling
 
@@ -47,7 +47,7 @@ client types from it (`web/src/lib/api/schema.d.ts`). A change here is a change 
 | `catalogue.yaml` | The public catalogue: home, search, lot pages, live auction state and its event stream, the sitemap and the photo credits. | 8 | 69 | auctions, bidding |
 | `dev.yaml` | Local development and demonstration helpers: the mailbox of captured messages, the seeded demo accounts and the demo sign-in. | 4 | 7 | identity |
 | `identity.yaml` | Identity: the session, sign-up and sign-in, the second factor, passkeys, verification of the email address and mobile number, password recovery, fresh verification and the account's security settings. | 30 | 40 | identity |
-| `media.yaml` | Media: uploading photographs and documents, following them through quarantine, scanning and processing, editing their captions, and opening a private original. | 6 | 11 | media |
+| `media.yaml` | Media: uploading photographs and documents, following them through quarantine, scanning and processing, editing their captions, and opening a private original. | 6 | 12 | media |
 | `meta.yaml` | Probes, market metadata, legal terms, fee schedules and estimates, and the support form. | 11 | 34 | admin, auctions, system |
 | `notifications.yaml` | Notifications: the caller's in-app notifications, how each type is delivered, and the private event stream that tells an open page about new notifications and about changes in the caller's bid standing. | 6 | 11 | notifications |
 | `seller.yaml` | Selling: the seller profile, the seller's team, the payout destination, listings from first draft to relisting, the evidence and media of a listing, and the seller's side of questions, viewing requests and sales. | 28 | 62 | auctions, settlement, vehicles |

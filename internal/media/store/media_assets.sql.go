@@ -913,22 +913,35 @@ func (q *Queries) ListStuckAssets(ctx context.Context, arg ListStuckAssetsParams
 const lockAsset = `-- name: LockAsset :one
 SELECT m.id, m.owner_user_id, m.listing_id, m.settlement_id, m.purpose, m.visibility, m.category, m.slot, m.status, m.reject_reason, m.removed_reason, m.original_key, m.original_filename, m.declared_content_type, m.detected_content_type, m.byte_size, m.sha256, m.width, m.height, m.scan_status, m.scan_engine, m.scanned_at, m.metadata_stripped, m.redaction_status, m.redaction_boxes, m.redaction_reviewed_by, m.redaction_reviewed_at, m.derivatives, m.placeholder_color, m.alt_text, m.caption, m.sort_order, m.is_illustrative, m.credit_author, m.credit_license, m.credit_source_url, m.purged_at, m.created_at, m.updated_at, m.published_at,
        l.status    AS listing_status,
-       l.frozen_at AS listing_frozen_at
+       l.frozen_at AS listing_frozen_at,
+       (CASE WHEN l.id IS NULL THEN m.owner_user_id = $1::uuid
+             ELSE l.seller_user_id = $1::uuid
+                  OR EXISTS (SELECT 1 FROM seller_team_members t
+                             WHERE t.seller_user_id = l.seller_user_id AND t.member_user_id = $1::uuid)
+        END)::boolean AS is_own
 FROM media_assets m
 LEFT JOIN listings l ON l.id = m.listing_id
-WHERE m.id = $1
+WHERE m.id = $2
 FOR UPDATE OF m
 `
+
+type LockAssetParams struct {
+	Staff uuid.UUID
+	ID    uuid.UUID
+}
 
 type LockAssetRow struct {
 	MediaAsset      MediaAsset
 	ListingStatus   *string
 	ListingFrozenAt *time.Time
+	IsOwn           bool
 }
 
 // The asset, locked, with what its listing says about it: for a staff decision.
-func (q *Queries) LockAsset(ctx context.Context, id uuid.UUID) (LockAssetRow, error) {
-	row := q.db.QueryRow(ctx, lockAsset, id)
+// is_own says that the member of staff is on the seller's side of the listing or,
+// for a file without one, that it is a file of their own account.
+func (q *Queries) LockAsset(ctx context.Context, arg LockAssetParams) (LockAssetRow, error) {
+	row := q.db.QueryRow(ctx, lockAsset, arg.Staff, arg.ID)
 	var i LockAssetRow
 	err := row.Scan(
 		&i.MediaAsset.ID,
@@ -973,6 +986,7 @@ func (q *Queries) LockAsset(ctx context.Context, id uuid.UUID) (LockAssetRow, er
 		&i.MediaAsset.PublishedAt,
 		&i.ListingStatus,
 		&i.ListingFrozenAt,
+		&i.IsOwn,
 	)
 	return i, err
 }
@@ -1311,6 +1325,28 @@ func (q *Queries) MarkScanned(ctx context.Context, arg MarkScannedParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const proposeRedaction = `-- name: ProposeRedaction :exec
+UPDATE media_assets
+SET redaction_status      = $1,
+    redaction_boxes       = $2,
+    redaction_reviewed_by = NULL,
+    redaction_reviewed_at = NULL
+WHERE id = $3
+`
+
+type ProposeRedactionParams struct {
+	RedactionStatus string
+	RedactionBoxes  []byte
+	ID              uuid.UUID
+}
+
+// The regions the owner asks to have hidden. Whatever a reviewer had decided about
+// the photograph is open again: "required" with regions, "not_reviewed" without.
+func (q *Queries) ProposeRedaction(ctx context.Context, arg ProposeRedactionParams) error {
+	_, err := q.db.Exec(ctx, proposeRedaction, arg.RedactionStatus, arg.RedactionBoxes, arg.ID)
+	return err
 }
 
 const rejectAsset = `-- name: RejectAsset :exec

@@ -99,8 +99,8 @@ func (m *Module) deleteObject(ctx context.Context, bucket storage.Bucket, key st
 	return withoutKey(m.deps.Blob.Delete(ctx, bucket, key), key)
 }
 
-func (m *Module) signObject(ctx context.Context, key string, opts storage.SignOptions) (string, error) {
-	link, err := m.deps.Blob.SignedURL(ctx, key, accessTTL, opts)
+func (m *Module) signObject(ctx context.Context, key string, ttl time.Duration, opts storage.SignOptions) (string, error) {
+	link, err := m.deps.Blob.SignedURL(ctx, key, ttl, opts)
 	return link, withoutKey(err, key)
 }
 

@@ -9,7 +9,8 @@ const notFound = vi.fn(() => {
   throw new Error('NOT_FOUND');
 });
 
-vi.mock('next/headers', () => ({ headers: () => Promise.resolve(incoming) }));
+let requestHeaders: () => Promise<Headers> = () => Promise.resolve(incoming);
+vi.mock('next/headers', () => ({ headers: () => requestHeaders() }));
 vi.mock('next/navigation', () => ({ redirect, notFound }));
 // React's per-request cache only exists while rendering server components.
 vi.mock('react', async (original) => ({
@@ -142,6 +143,18 @@ describe('getSession', () => {
 
     respond({ code: 'rate_limited' }, 429);
     await expect(getSession()).resolves.toEqual({ state: 'unavailable' });
+  });
+
+  it('lets Next.js know that the page depends on the request', async () => {
+    // While building, headers() rejects to stop a page from being rendered in advance.
+    const signal = new Error('Dynamic server usage: headers');
+    requestHeaders = () => Promise.reject(signal);
+    try {
+      await expect(getSession()).rejects.toBe(signal);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      requestHeaders = () => Promise.resolve(incoming);
+    }
   });
 
   it('does not trust a body it cannot read', async () => {
