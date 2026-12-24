@@ -433,7 +433,10 @@ export async function publishAuction(manager: Person, auctionId: string): Promis
   await manager.send('POST', `/v1/admin/auctions/${auctionId}/publish`, { reason: REASON });
 }
 
-/** Publishes an auction and waits until bidding has opened. */
+/**
+ * Publishes an auction and waits until bidding has opened and the worker has recorded it:
+ * a review made in the moment between the two is out of date once it has.
+ */
 export async function liveAuction(
   manager: Person,
   listingId: string,
@@ -442,8 +445,8 @@ export async function liveAuction(
   const id = await draftAuction(manager, listingId, { ...plan, startsInSeconds: 2 });
   await publishAuction(manager, id);
   await eventually('the start of the auction', async () => {
-    const state = await manager.get<{ phase: string }>(`/v1/auctions/${id}/state`);
-    return state.phase === 'live';
+    const state = await manager.get<{ status: string }>(`/v1/auctions/${id}/state`);
+    return state.status === 'live';
   });
   return id;
 }
