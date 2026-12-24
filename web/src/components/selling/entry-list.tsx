@@ -1,7 +1,7 @@
 'use client';
 
 import { Plus } from 'lucide-react';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { announce } from '@/components/ui/announcer';
 import { Button } from '@/components/ui/button';
 import { FieldError } from '@/components/ui/field';
@@ -47,7 +47,6 @@ export function EntryList<Name extends ListName>({
   children,
 }: EntryListProps<Name>) {
   const { draft, state } = useDraft();
-  const id = useId();
   const list = useRef<HTMLOListElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const rows: readonly Row<ListInputs[Name]>[] = state.rows[name];
@@ -100,7 +99,7 @@ export function EntryList<Name extends ListName>({
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                   <div className="flex min-w-0 flex-1 basis-60 items-baseline gap-3">
                     <span className="shrink-0 text-small text-graphite tabular">{number}</span>
-                    <div className="min-w-0 break-words" id={`${id}-${row.key}`}>
+                    <div className="min-w-0 break-words">
                       {unfinished ? (
                         <span className="text-graphite">Not finished, so not saved yet</span>
                       ) : (

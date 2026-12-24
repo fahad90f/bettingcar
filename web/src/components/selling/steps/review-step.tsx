@@ -51,7 +51,7 @@ function Missing() {
           key={step.id}
           className="grid gap-x-gutter gap-y-1 border-b border-mineral py-3 sm:grid-cols-[12rem_minmax(0,1fr)]"
         >
-          <dt className="font-medium">
+          <dt className="py-0.5 font-medium">
             <TextLink href={sellingListingStepPath(id, step.id)}>{step.label}</TextLink>
           </dt>
           <dd>

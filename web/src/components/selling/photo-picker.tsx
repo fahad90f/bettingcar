@@ -48,10 +48,11 @@ export function PhotoPicker({
   choose: boolean;
   onChange: (assetId: string | null) => void;
 }) {
+  const { state } = useDraft();
   const photographs = usePhotographs();
   const { error } = useEntryProblem(path);
   const [open, setOpen] = useState(false);
-  const asset = photographs.find((photograph) => photograph.id === assetId);
+  const asset = allAssets(state.media).find((stored) => stored.id === assetId);
   return (
     <div role="group" aria-label={subject}>
       <p className="text-small font-medium text-ink">
@@ -60,7 +61,7 @@ export function PhotoPicker({
       <Text size="small" tone="muted" className="mt-1">
         {hint}
       </Text>
-      {asset && (
+      {asset?.preview && (
         <VehicleImage
           image={asset.preview}
           ratio="4:3"
@@ -69,9 +70,11 @@ export function PhotoPicker({
           className="mt-3 w-48"
         />
       )}
-      {assetId && !asset && (
+      {assetId && !asset?.preview && (
         <Text size="small" className="mt-3">
-          The photograph is no longer available.
+          {asset
+            ? `${photoName(asset)} is there, but it has no picture to show yet.`
+            : 'The photograph was removed from the listing.'}
         </Text>
       )}
       <UploadProgress place={path} className="mt-3" />

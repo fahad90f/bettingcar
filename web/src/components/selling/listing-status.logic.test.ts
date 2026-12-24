@@ -9,7 +9,7 @@ import {
   listingViews,
   readOnlyReason,
 } from './listing-status.logic';
-import { listingTimeline } from './listing-timeline.logic';
+import { listingTimeline, type TimelineSale } from './listing-timeline.logic';
 
 type Listing = Schema<'SellerListing'>;
 
@@ -154,5 +154,55 @@ describe('listingTimeline', () => {
         auction: lot({ phase: 'cancelled', result: 'cancelled' }),
       }).slice(-2),
     ).toEqual(['Done: Auction published', 'Ended: Auction cancelled']);
+  });
+
+  it('says how far the sale has come', () => {
+    const sold = listing({
+      status: 'completed',
+      revision: 1,
+      reviews: [review(1, 'approved')],
+      frozen_at: '2026-12-14T06:00:00Z',
+      auction: lot({ phase: 'closed', result: 'sold', closed_at: '2026-12-24T13:00:01Z' }),
+      settlement_id: '8c1f4a6e-2b7d-4e90-b3a5-6d0e9f1c2b74',
+    });
+    const last = (sale: TimelineSale | null) => listingTimeline(sold, sale).at(-1);
+    const documents = {
+      code: 'documents_ready',
+      label: 'Documents ready',
+      responsible: 'seller',
+    } as const;
+
+    expect(last(null)).toMatchObject({ state: 'current', stateLabel: 'Under way', link: 'sale' });
+    expect(
+      last({
+        status: 'in_handover',
+        completed_at: null,
+        needs_action: true,
+        next_step: documents,
+      }),
+    ).toMatchObject({
+      state: 'blocked',
+      stateLabel: 'Waiting for you',
+      text: 'Next: get the documents ready and confirm it',
+    });
+    expect(
+      last({
+        status: 'awaiting_payment',
+        completed_at: null,
+        needs_action: false,
+        next_step: { code: 'payment', label: 'Payment', responsible: 'buyer' },
+      }),
+    ).toMatchObject({ state: 'current', text: 'Waiting for the buyer: the payment' });
+    expect(
+      last({
+        status: 'completed',
+        completed_at: '2026-12-30T09:00:00Z',
+        needs_action: false,
+        next_step: null,
+      }),
+    ).toMatchObject({ state: 'done', at: '2026-12-30T09:00:00Z' });
+    expect(
+      last({ status: 'cancelled', completed_at: null, needs_action: false, next_step: null }),
+    ).toMatchObject({ state: 'blocked', stateLabel: 'Cancelled' });
   });
 });

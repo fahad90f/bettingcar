@@ -3,6 +3,7 @@
  * what is still to come. Built only from what the API reports; nothing is inferred
  * from the clock.
  */
+import { nextStepLine, settlementStatus } from '@/components/settlement/settlement-words';
 import type { ChecklistState } from '@/components/ui/checklist';
 import type { Schema } from '@/lib/api/types';
 import { formatCount } from '@/lib/format';
@@ -21,6 +22,12 @@ export type TimelineListing = Pick<
   | 'frozen_at'
 >;
 
+/** What the timeline says about the sale that followed. */
+export type TimelineSale = Pick<
+  Schema<'SettlementSummary'>,
+  'status' | 'completed_at' | 'next_step' | 'needs_action'
+>;
+
 export interface TimelineEntry {
   id: string;
   state: ChecklistState;
@@ -33,7 +40,7 @@ export interface TimelineEntry {
   /** The reviewer's itemised requests, which the page links to the steps they concern. */
   requests?: Schema<'ListingReview'>['items'];
   /** Where the entry leads, if anywhere. */
-  link?: 'edit' | 'lot' | 'sale';
+  link?: 'edit' | 'sale';
 }
 
 type Moment = Omit<TimelineEntry, 'state' | 'stateLabel'>;
@@ -84,7 +91,30 @@ const resultTexts: Record<Schema<'AuctionResult'>, string> = {
   cancelled: 'The auction was cancelled.',
 };
 
-function auctionEntries(listing: TimelineListing): TimelineEntry[] {
+function saleEntry(sale: TimelineSale | null): TimelineEntry {
+  const entry: Moment = { id: 'sale', title: 'Payment and handover', link: 'sale' };
+  if (!sale) return now(entry, 'Under way');
+  const { label } = settlementStatus[sale.status];
+  switch (sale.status) {
+    case 'completed':
+      return done({
+        ...entry,
+        at: sale.completed_at ?? undefined,
+        text: 'Paid, handed over and confirmed by both sides.',
+      });
+    case 'cancelled':
+    case 'refunded':
+      return { ...entry, state: 'blocked', stateLabel: label, text: 'This sale did not stand.' };
+    default: {
+      const text = nextStepLine(sale, 'seller') ?? undefined;
+      return sale.needs_action
+        ? { ...entry, text, state: 'blocked', stateLabel: 'Waiting for you' }
+        : now({ ...entry, text }, label);
+    }
+  }
+}
+
+function auctionEntries(listing: TimelineListing, sale: TimelineSale | null): TimelineEntry[] {
   const lot = listing.auction?.lot;
   if (!lot || !listing.frozen_at) return [];
   const published = done({
@@ -92,7 +122,6 @@ function auctionEntries(listing: TimelineListing): TimelineEntry[] {
     title: 'Auction published',
     at: listing.frozen_at,
     text: 'From here on the listing is frozen: what bidders see cannot change.',
-    link: 'lot',
   });
   switch (lot.phase) {
     case 'upcoming':
@@ -110,7 +139,6 @@ function auctionEntries(listing: TimelineListing): TimelineEntry[] {
             title: 'Bidding ends',
             at: lot.ends_at,
             text: `${formatCount(lot.bid_count, 'bid')} so far.`,
-            link: 'lot',
           },
           'Live',
         ),
@@ -130,27 +158,17 @@ function auctionEntries(listing: TimelineListing): TimelineEntry[] {
         title: lot.result === 'sold' ? 'Sold' : 'Not sold',
         at: lot.closed_at ?? lot.ends_at,
         text: lot.result ? resultTexts[lot.result] : undefined,
-        link: 'lot',
       });
-      if (!listing.settlement_id) return [published, closed];
-      return [
-        published,
-        closed,
-        now(
-          {
-            id: 'sale',
-            title: 'Payment and handover',
-            text: 'Every step from here to your proceeds is on the page of the sale.',
-            link: 'sale',
-          },
-          'Under way',
-        ),
-      ];
+      return listing.settlement_id ? [published, closed, saleEntry(sale)] : [published, closed];
     }
   }
 }
 
-export function listingTimeline(listing: TimelineListing): TimelineEntry[] {
+/** `sale` is the settlement of the lot, once there is one and it could be read. */
+export function listingTimeline(
+  listing: TimelineListing,
+  sale: TimelineSale | null = null,
+): TimelineEntry[] {
   const created = done({ id: 'created', title: 'Draft started', at: listing.created_at });
   // Reviews arrive newest first; the story is told oldest first.
   const reviews = [...listing.reviews].reverse().map((review) => reviewEntry(listing, review));
@@ -165,7 +183,6 @@ export function listingTimeline(listing: TimelineListing): TimelineEntry[] {
             id: 'writing',
             title: 'Your submission',
             text: 'Fill in the steps in any order. Everything is saved as you go.',
-            link: 'edit',
           },
           'Waiting for you',
         ),
@@ -205,14 +222,14 @@ export function listingTimeline(listing: TimelineListing): TimelineEntry[] {
       ];
     case 'in_auction':
     case 'completed':
-      return [...past, ...auctionEntries(listing)];
+      return [...past, ...auctionEntries(listing, sale)];
     case 'rejected':
       return past;
     case 'withdrawn':
     case 'cancelled':
       return [
         ...past,
-        ...auctionEntries(listing),
+        ...auctionEntries(listing, sale),
         {
           id: listing.status,
           state: 'blocked',

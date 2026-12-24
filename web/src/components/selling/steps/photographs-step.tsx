@@ -43,7 +43,7 @@ function PhotoFrame({ asset }: { asset?: MediaAsset }) {
       aria-hidden="true"
       className="hidden aspect-4/3 place-items-center rounded-lg border border-dashed border-control text-small text-graphite sm:grid"
     >
-      No photograph yet
+      {asset ? 'No picture to show' : 'No photograph yet'}
     </div>
   );
 }
@@ -147,6 +147,9 @@ function Slot({ slot, assets }: Schema<'ListingSlotMedia'>) {
             >
               Replace
             </UploadButton>
+            <UploadButton place={place} target={target} subject={slot.label} size="sm" multiple>
+              Add another
+            </UploadButton>
           </PhotoActions>
         ) : (
           <div>
@@ -165,20 +168,6 @@ function Slot({ slot, assets }: Schema<'ListingSlotMedia'>) {
           <PhotoActions asset={asset} title={`${slot.label}, photograph ${index + 2}`} />
         </PhotoRow>
       ))}
-      {first && (
-        <div className="sm:pl-54">
-          <UploadButton
-            place={place}
-            target={target}
-            subject={slot.label}
-            variant="quiet"
-            size="sm"
-            multiple
-          >
-            Add another
-          </UploadButton>
-        </div>
-      )}
     </li>
   );
 }
@@ -337,7 +326,8 @@ export function PhotographsStep() {
         <span className="font-medium tabular">
           {taken} of {required.length}
         </span>{' '}
-        required photographs are there. JPEG, PNG or WebP, up to 15 MB each.
+        required photographs are there. JPEG, PNG or WebP, up to 15 MB each. Under “Edit details”
+        you can describe a photograph and mark a number plate or a face to be hidden.
       </p>
       {slotGroups.map((group) => {
         const entries = slots.filter((entry) => entry.slot.category === group.id);

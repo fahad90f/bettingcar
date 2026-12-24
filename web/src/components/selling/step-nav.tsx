@@ -78,7 +78,7 @@ export function StepNav({ listingId, className }: { listingId: string; className
   const states = stepStates(state.completeness, draftContent(state));
   const index = listingSteps.findIndex((entry) => entry.id === step);
   return (
-    <nav aria-label="Steps of this listing" className={className}>
+    <nav aria-label="Steps of this listing" className={cn('mb-8 lg:mb-0', className)}>
       <button
         type="button"
         aria-expanded={open}
@@ -104,7 +104,7 @@ export function StepNav({ listingId, className }: { listingId: string; className
       <ol
         id="listing-steps"
         className={cn(
-          'mb-8 flex-col lg:sticky lg:top-24 lg:mb-0 lg:flex lg:border-l lg:border-mineral lg:pl-6',
+          'flex-col lg:sticky lg:top-24 lg:flex lg:border-l lg:border-mineral lg:pl-6',
           open ? 'flex border-b border-mineral py-2' : 'hidden',
         )}
       >

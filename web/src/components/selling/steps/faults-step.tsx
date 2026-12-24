@@ -30,7 +30,7 @@ function FaultFields({ row, number, change, path }: EntryContext<'findings'>) {
   const markerProblem = useEntryProblem(path('marker')).error;
   return (
     <>
-      <div className="grid gap-x-gutter gap-y-6 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-gutter gap-y-6 sm:grid-cols-2">
         <EntryText
           path={path('area')}
           label="Where on the car?"

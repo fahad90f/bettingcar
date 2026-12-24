@@ -180,7 +180,7 @@ export function isFinished<Name extends ListName>(name: Name, value: ListInputs[
 }
 
 let sequence = 0;
-/** A key for a new entry. */
+/** A key for a new entry, made in the browser. A stored entry goes by its own id. */
 export function rowKey(): string {
   sequence += 1;
   return `row-${sequence}`;
@@ -192,7 +192,7 @@ export function rowsOf(listing: Listing): Rows {
     findings: listing.findings
       .filter((finding) => finding.source === 'seller_statement')
       .map((finding) => ({
-        key: rowKey(),
+        key: finding.id,
         value: {
           area: finding.area,
           finding: finding.finding,
@@ -206,7 +206,7 @@ export function rowsOf(listing: Listing): Rows {
     service_records: listing.service_records
       .filter((record) => record.source === 'seller_statement')
       .map((record) => ({
-        key: rowKey(),
+        key: record.id,
         value: {
           serviced_on: record.serviced_on,
           odometer_km: record.odometer_km,
@@ -218,7 +218,7 @@ export function rowsOf(listing: Listing): Rows {
     disclosures: listing.disclosures
       .filter((disclosure) => disclosure.source === 'seller_statement')
       .map((disclosure) => ({
-        key: rowKey(),
+        key: disclosure.id,
         value: {
           kind: disclosure.kind,
           occurred_on: disclosure.occurred_on,

@@ -68,7 +68,7 @@ function RecordFields(entry: EntryContext<'service_records'>) {
         rows={2}
         onChange={(summary) => change({ summary })}
       />
-      <div className="grid gap-x-gutter gap-y-6 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-gutter gap-y-6 sm:grid-cols-2">
         <EntryDate
           path={path('serviced_on')}
           label="Date"

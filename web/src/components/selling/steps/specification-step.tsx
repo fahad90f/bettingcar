@@ -12,7 +12,7 @@ import { ChoiceField, TextField, WholeNumberField } from '../fields';
 
 export function SpecificationStep() {
   return (
-    <div className="grid gap-x-gutter gap-y-6 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-x-gutter gap-y-6 sm:grid-cols-2">
       <TextField section="specification" name="make" label="Make" maxLength={40} />
       <TextField section="specification" name="model" label="Model" maxLength={60} />
       <TextField

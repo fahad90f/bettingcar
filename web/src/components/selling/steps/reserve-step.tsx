@@ -117,7 +117,7 @@ export function ReserveStep() {
         optional
         className="max-w-xs"
       />
-      <div className="grid gap-x-gutter gap-y-6 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-gutter gap-y-6 sm:grid-cols-2">
         <StartField />
         <WholeNumberField
           section="reserve"

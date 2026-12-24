@@ -72,7 +72,7 @@ export function PhotoDetails({ asset, title }: { asset: MediaAsset; title: strin
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="secondary" size="sm">
-          Describe and hide<span className="sr-only">: {title}</span>
+          Edit details<span className="sr-only">: {title}</span>
         </Button>
       </DialogTrigger>
       <DialogContent
